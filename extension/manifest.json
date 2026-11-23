@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "NH Downloader",
+  "version": "0.1.0",
+  "description": "Send downloads to NH Downloader.",
+  "permissions": ["downloads", "nativeMessaging", "contextMenus", "cookies", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "NH Downloader" }
+}

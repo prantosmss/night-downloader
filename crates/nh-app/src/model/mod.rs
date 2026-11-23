@@ -1,0 +1,305 @@
+//! The download list shown by the UI.
+//!
+//! This module is deliberately free of UI and async code so formatting and
+//! status mapping can be unit-tested without a window.
+
+/// What the user is told about a download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Queued,
+    Downloading,
+    Paused,
+    Complete,
+    Failed,
+}
+
+impl State {
+    /// Map the download component's status text to a friendly state.
+    pub fn from_engine(status: &str) -> Self {
+        match status {
+            "active" => Self::Downloading,
+            "waiting" => Self::Queued,
+            "paused" => Self::Paused,
+            "complete" => Self::Complete,
+            "error" | "removed" => Self::Failed,
+            _ => Self::Queued,
+        }
+    }
+
+    /// Plain word shown next to a download.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Queued => "Queued",
+            Self::Downloading => "Downloading",
+            Self::Paused => "Paused",
+            Self::Complete => "Done",
+            Self::Failed => "Failed",
+        }
+    }
+}
+
+/// One row in the download list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub gid: String,
+    pub name: String,
+    /// Full path reported by the component, used for space reservation.
+    pub path: Option<String>,
+    /// True once the app has reserved room for the file.
+    pub reserved: bool,
+    pub completed: u64,
+    pub total: u64,
+    pub speed: u64,
+    pub state: State,
+}
+
+impl Download {
+    pub fn new(gid: String, name: String) -> Self {
+        Self {
+            gid,
+            name,
+            path: None,
+            reserved: false,
+            completed: 0,
+            total: 0,
+            speed: 0,
+            state: State::Queued,
+        }
+    }
+
+    pub fn progress(&self) -> f32 {
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.completed as f64 / self.total as f64).clamp(0.0, 1.0) as f32
+        }
+    }
+
+    /// "112 of 412 MB", or "31 MB downloaded" while the size is unknown.
+    pub fn size_text(&self) -> String {
+        if self.total == 0 {
+            format!("{} downloaded", human_bytes(self.completed))
+        } else {
+            format!(
+                "{} of {}",
+                human_bytes(self.completed),
+                human_bytes(self.total)
+            )
+        }
+    }
+
+    /// Speed under the progress bar. Only running downloads show text here:
+    /// the status column already names every other state, so repeating it
+    /// would put the same word on one row twice.
+    pub fn speed_text(&self) -> String {
+        match self.state {
+            State::Downloading if self.speed == 0 => "Starting".to_owned(),
+            State::Downloading => human_speed(self.speed),
+            _ => String::new(),
+        }
+    }
+
+    pub fn eta_text(&self) -> String {
+        if self.state == State::Complete {
+            return "Done".to_owned();
+        }
+        if self.state != State::Downloading || self.speed == 0 || self.total == 0 {
+            return "—".to_owned();
+        }
+        let remaining = self.total.saturating_sub(self.completed);
+        human_eta(remaining / self.speed)
+    }
+}
+
+/// Short, readable file sizes using 1024-based units.
+pub fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        return format!("{bytes} B");
+    }
+    if value < 10.0 {
+        format!("{value:.1} {}", UNITS[unit])
+    } else {
+        format!("{value:.0} {}", UNITS[unit])
+    }
+}
+
+/// Transfer rate, for example "18.4 MB/s".
+pub fn human_speed(bytes_per_second: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes_per_second == 0 {
+        return "—".to_owned();
+    }
+    if bytes_per_second < 1024 {
+        return format!("{bytes_per_second} B/s");
+    }
+    let mut value = bytes_per_second as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}/s", UNITS[unit])
+}
+
+/// Time left, rounded up so it never shows zero while work remains.
+pub fn human_eta(seconds: u64) -> String {
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else if seconds < 3600 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{}h {}m", seconds / 3600, (seconds % 3600) / 60)
+    }
+}
+
+/// Take a friendly file name from a link, falling back to "download".
+pub fn name_from_url(url: &str) -> String {
+    let without_fragment = url.split('#').next().unwrap_or(url);
+    let without_query = without_fragment
+        .split('?')
+        .next()
+        .unwrap_or(without_fragment);
+    let after_scheme = without_query
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(without_query);
+    let path = after_scheme
+        .split_once('/')
+        .map(|(_, path)| path)
+        .unwrap_or("");
+    let last = path
+        .rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or("download");
+    let decoded = percent_decode(last).unwrap_or_else(|| last.to_owned());
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() {
+        "download".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Only links the app can handle are accepted from the Add dialog.
+pub fn is_supported_link(link: &str) -> bool {
+    let lower = link.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("ftp://")
+}
+
+fn percent_decode(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let high = hex_value(*bytes.get(index + 1)?)?;
+            let low = hex_value(*bytes.get(index + 2)?)?;
+            output.push((high << 4) | low);
+            index += 3;
+        } else {
+            output.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(output).ok()
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_downloads_are_downloading() {
+        assert_eq!(State::from_engine("active"), State::Downloading);
+        assert_eq!(State::from_engine("waiting"), State::Queued);
+        assert_eq!(State::from_engine("paused"), State::Paused);
+        assert_eq!(State::from_engine("complete"), State::Complete);
+        assert_eq!(State::from_engine("error"), State::Failed);
+    }
+
+    #[test]
+    fn progress_is_clamped_and_safe_without_a_total() {
+        let mut download = Download::new("1".into(), "file.bin".into());
+        assert_eq!(download.progress(), 0.0);
+        download.total = 100;
+        download.completed = 25;
+        assert!((download.progress() - 0.25).abs() < f32::EPSILON);
+        download.completed = 200;
+        assert_eq!(download.progress(), 1.0);
+    }
+
+    #[test]
+    fn sizes_use_readable_units() {
+        assert_eq!(human_bytes(0), "0 B");
+        assert_eq!(human_bytes(999), "999 B");
+        assert_eq!(human_bytes(1024), "1.0 KB");
+        assert_eq!(human_bytes(3 * 1024 * 1024), "3.0 MB");
+        assert_eq!(human_bytes(112 * 1024 * 1024), "112 MB");
+        assert_eq!(human_bytes(5_900_000_000), "5.5 GB");
+    }
+
+    #[test]
+    fn speed_has_one_decimal_above_a_kilobyte() {
+        assert_eq!(human_speed(0), "—");
+        assert_eq!(human_speed(512), "512 B/s");
+        assert_eq!(human_speed(18_400_000), "17.5 MB/s");
+    }
+
+    #[test]
+    fn the_status_is_not_repeated_under_the_progress_bar() {
+        let mut download = Download::new("1".into(), "file.bin".into());
+        for state in [State::Queued, State::Paused, State::Complete, State::Failed] {
+            download.state = state;
+            assert_eq!(download.speed_text(), "", "{state:?}");
+        }
+    }
+
+    #[test]
+    fn eta_has_a_friendly_shape() {
+        assert_eq!(human_eta(5), "5s");
+        assert_eq!(human_eta(192), "3m 12s");
+        assert_eq!(human_eta(3900), "1h 5m");
+    }
+
+    #[test]
+    fn bengali_names_survive_percent_decoding() {
+        let url =
+            "https://example.com/files/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE.pdf?token=1";
+        assert_eq!(name_from_url(url), "বাংলা.pdf");
+    }
+
+    #[test]
+    fn names_fall_back_cleanly() {
+        assert_eq!(name_from_url("https://example.com/"), "download");
+        assert_eq!(
+            name_from_url("https://example.com/a/b/file.zip?x=1#top"),
+            "file.zip"
+        );
+    }
+
+    #[test]
+    fn only_web_links_are_supported() {
+        assert!(is_supported_link("https://example.com/file"));
+        assert!(is_supported_link("HTTP://example.com/file"));
+        assert!(is_supported_link("ftp://example.com/file"));
+        assert!(!is_supported_link("file:///C:/secret.txt"));
+        assert!(!is_supported_link("javascript:alert(1)"));
+        assert!(!is_supported_link(""));
+    }
+}

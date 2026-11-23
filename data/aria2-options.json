@@ -1,0 +1,69 @@
+[
+  {
+    "name": "max-connection-per-server",
+    "label": "Connections per website",
+    "description": "How many connections to open to the same website for one file.",
+    "type": "int",
+    "default": "1",
+    "category": "Speed & connections",
+    "scope": "each_download"
+  },
+  {
+    "name": "split",
+    "label": "Pieces per file",
+    "description": "Fetch each file in this many pieces at the same time.",
+    "type": "int",
+    "default": "5",
+    "category": "Speed & connections",
+    "scope": "each_download"
+  },
+  {
+    "name": "min-split-size",
+    "label": "Smallest piece size",
+    "description": "Small files are not cut into pieces smaller than this.",
+    "type": "size",
+    "default": "20M",
+    "category": "Speed & connections",
+    "scope": "each_download"
+  },
+  {
+    "name": "max-concurrent-downloads",
+    "label": "Downloads at once",
+    "description": "How many files download at the same time.",
+    "type": "int",
+    "default": "5",
+    "category": "Speed & connections",
+    "scope": "instant"
+  },
+  {
+    "name": "file-allocation",
+    "label": "Reserve disk space",
+    "description": "Keep a file's full size ready before its pieces arrive.",
+    "type": "enum",
+    "default": "none",
+    "category": "Disk space",
+    "scope": "each_download",
+    "choices": [
+      { "value": "none", "label": "Smart (recommended)" },
+      { "value": "prealloc", "label": "Standard" }
+    ]
+  },
+  {
+    "name": "continue",
+    "label": "Resume unfinished files",
+    "description": "Pick up where an earlier download stopped.",
+    "type": "bool",
+    "default": "false",
+    "category": "General",
+    "scope": "each_download"
+  },
+  {
+    "name": "disk-cache",
+    "label": "Write buffer",
+    "description": "Memory used to save files in bigger batches.",
+    "type": "size",
+    "default": "16M",
+    "category": "Advanced",
+    "scope": "after_restart"
+  }
+]

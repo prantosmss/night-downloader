@@ -1,0 +1,4 @@
+/target
+crates/nh-app/resources/
+*.log
+.DS_Store

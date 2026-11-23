@@ -1,0 +1,142 @@
+# AGENTS.md: NH Downloader
+
+Read this file fully before changing anything. It is the source of truth for product rules, architecture, design and workflow. If code and this file disagree, ask the owner or fix whichever is wrong in the same change.
+
+## 1. What this is
+
+NH Downloader is a fast, very lightweight download manager for Windows (first target), in the spirit of Internet Download Manager but modern and beautiful. It uses aria2 as its download engine, with a native Rust + Slint UI (no browser engine), smart disk-space allocation, and a browser extension that works without setup.
+
+The owner's priorities, in order:
+1. Lightweight like IDM: small installer, small idle memory, fast start.
+2. Visually pleasing and calm: strictly monochrome brand (see section 5).
+3. Friendly to normal people. The engine is a black box (see section 2).
+4. Fully tweakable for power users, without showing them technical jargon by default.
+
+## 2. Product rules (non-negotiable)
+
+**The technical stack is invisible to users.** Everything below applies to every string the user can see: labels, tooltips, errors, notifications, installer text, extension popups, log lines shown in the UI.
+
+- Never show the words "aria2", "engine", "RPC", "sidecar", "native messaging", "falloc", "prealloc", "trunc", "split", "segment", "daemon", "conf", or any `--flag-name` in normal UI.
+- Use everyday names. Examples: "Pieces per file" (not split), "Connections per website" (not max-connection-per-server), "Reserve disk space" with options Smart / Standard (not file-allocation modes), "Downloads at once" (not max-concurrent-downloads), "Resume unfinished files" (not continue).
+- Describe what a setting does in one plain sentence. Show the default as "Default: 5".
+- Errors say what happened and what to do ("Connection lost · trying again (3 of 5)"), never raw error codes or exception text. Keep raw details in the log file for support.
+- Power features (raw option editor, config import/export) live under an "Advanced" area and may use technical names there only if clearly marked as advanced. The default path never does.
+- Settings still expose every engine option, generated from a schema that carries a friendly name and description for each (section 4.3).
+
+When adding any UI text, ask: would my non-technical relative understand this? If not, rewrite it.
+
+## 3. Stack and architecture
+
+- Language: Rust (stable). UI: Slint (native, one process, no webview).
+- Engine: `aria2c` as a child process (bundled binary), controlled over JSON-RPC on WebSocket, bound to `127.0.0.1` only, with a random secret per session. Only the Rust core talks to it. The UI and the browser extension never touch it directly.
+- Use aria2's push notifications (download started, paused, completed, error) plus throttled `tellActive` polling. Do not poll when the window is hidden.
+- Close to tray destroys the window. When the window is closed only the small core and the engine stay alive.
+- Extension: Manifest V3 plus Native Messaging, talking to a tiny `nh-host` binary that forwards to the running app (starting it if needed). The installer registers the host for Chrome, Edge, Brave and Firefox so users never copy IDs or set ports.
+- Windows first. Keep OS-specific code behind small modules (`platform/`) so macOS/Linux can follow, but do not spend time on them yet.
+
+### 3.1 Workspace layout
+
+```
+Cargo.toml                  workspace
+crates/nh-app/              the application (UI, core, engine supervisor)
+  build.rs                  compiles Slint
+  ui/                       .slint files (tokens.slint is the design tokens)
+  src/main.rs               startup, tray, window lifecycle
+  src/engine/               start/stop the engine, build its arguments
+  src/rpc/                  JSON-RPC client (requests, notifications)
+  src/settings/             option schema, load/save, friendly names
+  src/model/                download list model shown by the UI
+crates/nh-host/             tiny native messaging host for the extension
+data/aria2-options.json     option schema (friendly names, scope, defaults)
+extension/                  MV3 browser extension (Chrome/Edge/Brave, Firefox)
+assets/                     logo files (dark and light)
+design/                     design notes and link to the UI mock
+AGENT_PROMPT.md             the task prompt for the implementing agent
+```
+
+## 4. Key behaviours
+
+### 4.1 Smart disk-space allocation
+Default to the fast "reserve space instantly" method where the drive supports it (NTFS and similar), and fall back automatically for drives that do not (FAT32, some network drives). Users see only "Reserve disk space: Smart (recommended) / Standard". Risk to verify early: how stock aria2 behaves on Windows with the fast method (privileges, silent fallback to slow). If it is not good enough, either build a custom aria2 or reserve the file from the Rust side first. Record the finding in `design/notes.md`.
+
+### 4.2 Downloads
+Multi-connection downloads, pause/resume, queue, categories with save folders, per-file speed limit and a global limit. Download rows show a bar divided into pieces (one per connection) without ever naming them in text. Status is shown by icon, label and fill style, not color (solid = downloading, striped = paused, dashed outline = failed, hollow = queued).
+
+### 4.3 Settings schema
+`data/aria2-options.json` lists every engine option with: `name` (internal), `label` (friendly), `description` (one plain sentence), `type` (bool, int, enum, size, path, list, url, text), `default`, `category` (friendly group), `scope` (`instant` = changeable while running, `each_download` = set per download, `after_restart` = needs restart), and optional `choices`. The settings UI is generated from this file: search, group list, "Changed" filter, per-row Reset, restart banner. Generate the full file from the aria2 manual with a script in `tools/` and then review labels by hand. Never hand-build one screen per option.
+
+### 4.4 Extension
+Intercept browser downloads, cancel the browser's own, and hand over URL, referrer, cookies, user agent and headers so signed and logged-in links work. Right-click "Download with NH". Rules by file type, minimum size, and site allow/ignore lists. If the app is not running, start it through the host. If that fails, let the browser download normally. MV3 limits blocking `webRequest`, so use the downloads API.
+
+## 5. Design system
+
+The UI mock lives in the design canvas linked in `design/README.md`. Match it. Tokens (also in `crates/nh-app/ui/tokens.slint`):
+
+| Token | Dark | Light |
+|---|---|---|
+| bg (app, inputs) | #080808 | #ffffff |
+| surface (cards, dialogs) | #141414 | #f5f5f5 |
+| border (1px hairlines) | #303030 | #e5e5e5 |
+| text | #ffffff | #080808 |
+| text-2 (body, labels) | #a3a3a3 | #666666 |
+| text-3 (hints) | #8a8a8a | #6b6b6b |
+| primary button bg / fg | #ffffff / #080808 | #080808 / #ffffff |
+
+Rules:
+- Strictly monochrome. No accent colors, no gradients, no glow. Hierarchy comes from contrast and 1px borders.
+- Exactly one white (primary) button per screen. Everything else is outlined or ghost.
+- Inputs are cut into their card: input background is `bg`, card background is `surface`.
+- Uppercase monospace micro-labels with wide letter spacing (for example SPEED, ETA) and numbered section tags like `NH / 01`.
+- Tight bold sans for headlines, gray body text. Inter plus JetBrains Mono. Bengali text must render correctly (check shaping and font fallback on day one).
+- Corners: about 8 to 12 px on cards and dialogs, 6 px on buttons and inputs.
+- Progress: white fill on a #303030 (border) track.
+- Follow the system theme by default with a manual dark/light override. Respect reduced motion.
+- Text contrast must meet 4.5:1.
+
+## 6. Performance budgets (measure, do not guess)
+
+Track these in `design/notes.md` at every milestone, measured as private working set in Windows Task Manager:
+- Idle in tray (no window): target under 20 MB for the app (the download engine counted separately).
+- Window open, 8 rows: target under 60 MB.
+- Cold start to tray: under 1 second.
+- Installer: as small as possible; record the size per milestone.
+Compare against IDM on the same machine. If a budget is missed, say so plainly and propose a fix; do not quietly relax the budget.
+
+## 7. Working agreements
+
+- Windows is the primary platform. Test on real NTFS drives.
+- Keep dependencies few. Justify each new crate in the PR/commit message. Prefer the standard library and small crates.
+- No `unwrap()` or `expect()` outside tests and startup invariants. Use `anyhow` in the app and `thiserror` for library-style modules.
+- Never block the UI thread. All engine and network work runs on the async runtime and updates the UI through Slint's `invoke_from_event_loop` or weak handles.
+- Log with `tracing` to a file. Log lines are for support, not for users.
+- Secrets (engine session token) are generated per run, never logged, never stored.
+- Keep functions small and testable. Unit-test pure logic: argument building, schema parsing, status mapping, rule matching.
+- Formatting and lints must pass: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`.
+- Run `cargo test --workspace` before saying a task is done. If something could not be run (no network, no Windows), say exactly what was not verified.
+- Commits: small, imperative subject line, one logical change each. Do not bundle formatting changes with logic.
+- Do not add telemetry or any network calls other than downloads, the optional update check, and local engine control.
+
+## 8. Do not
+
+- Do not use Electron, Tauri, a webview, or any browser engine in the app.
+- Do not add colors outside the palette (not even for errors; use icon, label and dashed style).
+- Do not show technical terms to users (section 2).
+- Do not hand-write per-option settings screens.
+- Do not expose the engine's control port beyond localhost or without the secret.
+- Do not change the logo geometry. Use the files in `assets/`.
+
+## 9. Open decisions (ask the owner, do not assume)
+
+1. Windows-only first release, or cross-platform from day one? Default assumption: Windows first.
+2. Torrents and magnet links in the first release? Default assumption: HTTP/HTTPS/FTP first, torrents next.
+3. Slint license: confirm which option (GPLv3, royalty-free desktop license, or commercial) fits how the owner will distribute, before the first public release.
+4. Tray icon at 16 px needs a simplified mark (the three bars get too thin). Design it before shipping.
+
+## 10. Milestones
+
+1. Spike: Slint window with the dark tokens and a Bengali filename row; start the engine; add one download and watch it progress; test fast space reservation on NTFS; measure memory.
+2. Core: download list, Add dialog, queue, categories, tray and close-to-tray, pause/resume.
+3. Settings: schema generator, generated settings screens, Reset, Changed filter, restart banner.
+4. Extension: host binary, per-browser registration in the installer, Chrome and Edge first, then Firefox.
+5. Polish: light theme, motion, reduced motion, performance pass against the budgets.
+6. Release: installer, auto-update, store submissions.
