@@ -64,8 +64,11 @@ pub fn animations_enabled() -> bool {
     true
 }
 
-/// The largest visible top-level window owned by this process. Helper windows
-/// such as tooltips and IME frames are too small to match.
+/// The largest top-level window owned by this process. Helper windows such as
+/// tooltips and IME frames are too small to match. A visible window wins; the
+/// hidden fallback covers startup, when Slint has created the window but the
+/// event loop has not mapped it yet, so centring and the title-bar theme can
+/// still be applied on time.
 #[cfg(windows)]
 fn main_window() -> windows_sys::Win32::Foundation::HWND {
     use windows_sys::core::BOOL;
@@ -77,8 +80,10 @@ fn main_window() -> windows_sys::Win32::Foundation::HWND {
 
     struct Search {
         pid: u32,
-        hwnd: HWND,
-        area: i64,
+        visible: HWND,
+        visible_area: i64,
+        hidden: HWND,
+        hidden_area: i64,
     }
 
     unsafe extern "system" fn find(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -90,10 +95,6 @@ fn main_window() -> windows_sys::Win32::Foundation::HWND {
         // is valid.
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
         if pid != search.pid {
-            return TRUE;
-        }
-        // SAFETY: `hwnd` is a window handle supplied by the system.
-        if unsafe { IsWindowVisible(hwnd) } == 0 {
             return TRUE;
         }
         let mut rect = RECT {
@@ -112,9 +113,15 @@ fn main_window() -> windows_sys::Win32::Foundation::HWND {
             return TRUE;
         }
         let area = (width as i64) * (height as i64);
-        if area > search.area {
-            search.hwnd = hwnd;
-            search.area = area;
+        // SAFETY: `hwnd` is a window handle supplied by the system.
+        if unsafe { IsWindowVisible(hwnd) } != 0 {
+            if area > search.visible_area {
+                search.visible = hwnd;
+                search.visible_area = area;
+            }
+        } else if area > search.hidden_area {
+            search.hidden = hwnd;
+            search.hidden_area = area;
         }
         TRUE
     }
@@ -122,15 +129,21 @@ fn main_window() -> windows_sys::Win32::Foundation::HWND {
     let mut search = Search {
         // SAFETY: no arguments and no side effects.
         pid: unsafe { GetCurrentProcessId() },
-        hwnd: std::ptr::null_mut(),
-        area: 0,
+        visible: std::ptr::null_mut(),
+        visible_area: 0,
+        hidden: std::ptr::null_mut(),
+        hidden_area: 0,
     };
     // SAFETY: the callback only touches the `Search` behind `lparam`, which
     // outlives this call.
     unsafe {
         EnumWindows(Some(find), &mut search as *mut Search as LPARAM);
     }
-    search.hwnd
+    if search.visible.is_null() {
+        search.hidden
+    } else {
+        search.visible
+    }
 }
 
 /// Put the window in the middle of the usable desktop, above the taskbar.
