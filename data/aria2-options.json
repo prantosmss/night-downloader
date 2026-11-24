@@ -9,10 +9,10 @@
         "scope":  "each_download"
     },
     {
-        "name":  "max-file-not-found",
-        "label":  "Missing-file limit",
-        "description":  "Stop after this many file-not-found answers. 0 means no limit.",
-        "type":  "int",
+        "name":  "lowest-speed-limit",
+        "label":  "Give up on slow downloads",
+        "description":  "Stop when a download stays below this speed. 0 means never.",
+        "type":  "size",
         "default":  "0",
         "category":  "General",
         "scope":  "each_download"
@@ -27,10 +27,10 @@
         "scope":  "each_download"
     },
     {
-        "name":  "lowest-speed-limit",
-        "label":  "Stop when slower than",
-        "description":  "Give up when a download stays below this speed. 0 means never.",
-        "type":  "size",
+        "name":  "max-file-not-found",
+        "label":  "Stop after missing files",
+        "description":  "Stop trying after this many file-not-found answers. 0 means no limit.",
+        "type":  "int",
         "default":  "0",
         "category":  "General",
         "scope":  "each_download"

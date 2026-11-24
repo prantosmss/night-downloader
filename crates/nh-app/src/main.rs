@@ -66,6 +66,15 @@ impl AppCore {
         ui.set_changed_only(self.view.changed_only);
         ui.set_advanced(self.view.advanced);
         ui.set_restart_needed(self.view.restart_needed());
+        let changed = self.view.changed_count();
+        ui.set_changed_label(
+            if changed == 0 {
+                "Changed".to_owned()
+            } else {
+                format!("Changed · {changed}")
+            }
+            .into(),
+        );
         ui.set_categories(ModelRc::new(VecModel::from(self.view.categories())));
     }
 
@@ -182,6 +191,12 @@ fn main() -> Result<()> {
     ui.set_summary("".into());
     ui.set_notice("".into());
     ui.set_add_error("".into());
+    ui.set_total_downloads(0);
+    ui.set_selected_gid("".into());
+    ui.set_confirm_open(false);
+    ui.set_confirm_gid("".into());
+    ui.set_confirm_name("".into());
+    ui.set_confirm_note("".into());
 
     let core = Rc::new(RefCell::new(AppCore {
         view,
@@ -291,7 +306,14 @@ fn main() -> Result<()> {
                 core.view.set_value(name.trim(), value.trim());
             }
         }
+        ui.set_dark(core.view.dark());
+        ui.set_motion(core.view.motion());
+        platform::set_window_theme(core.view.dark());
         core.sync(&ui, true);
+    }
+    if std::env::var("NH_SPIKE_CHANGED").as_deref() == Ok("1") {
+        core.borrow_mut().view.changed_only = true;
+        core.borrow_mut().sync(&ui, true);
     }
     if let Ok(group) = std::env::var("NH_SPIKE_GROUP") {
         let mut core = core.borrow_mut();
@@ -438,26 +460,77 @@ fn wire_download_callbacks(
         }
     });
 
-    ui.on_row_action({
+    ui.on_row_selected({
+        let ui = ui.as_weak();
+        move |gid: slint::SharedString| {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_selected_gid(gid);
+            }
+        }
+    });
+
+    ui.on_row_toggle({
         let ui = ui.as_weak();
         let handle = handle.clone();
         move |gid: slint::SharedString| {
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
-                if !handle.row_action(gid.to_string()) {
+                if !handle.row_toggle(gid.to_string()) {
                     ui.set_notice(app::STARTUP_NOTICE.into());
                 }
             }
         }
     });
 
-    ui.on_row_cancel({
+    ui.on_row_retry({
         let ui = ui.as_weak();
         let handle = handle.clone();
         move |gid: slint::SharedString| {
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
-                if !handle.cancel(gid.to_string()) {
+                if !handle.row_retry(gid.to_string()) {
+                    ui.set_notice(app::STARTUP_NOTICE.into());
+                }
+            }
+        }
+    });
+
+    ui.on_row_remove({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            if ui.get_selected_gid() == gid {
+                ui.set_selected_gid("".into());
+            }
+            if let Some(handle) = &handle {
+                if !handle.row_remove(gid.to_string()) {
+                    ui.set_notice(app::STARTUP_NOTICE.into());
+                }
+            }
+        }
+    });
+
+    ui.on_row_open({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            if let Some(handle) = &handle {
+                if !handle.row_open(gid.to_string()) {
+                    ui.set_notice(app::STARTUP_NOTICE.into());
+                }
+            }
+        }
+    });
+
+    ui.on_row_show({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            if let Some(handle) = &handle {
+                if !handle.row_show_in_folder(gid.to_string()) {
                     ui.set_notice(app::STARTUP_NOTICE.into());
                 }
             }

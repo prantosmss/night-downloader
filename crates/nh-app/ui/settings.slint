@@ -8,60 +8,216 @@ component GroupItem inherits Rectangle {
     in property <int> count;
     in property <bool> selected: false;
     callback clicked;
-    height: 34px;
+    height: 40px;
     border-radius: Theme.radius-control;
     background: selected ? Theme.surface : (touch.has-hover ? Theme.hover : transparent);
     animate background { duration: Theme.motion ? 120ms : 0ms; }
 
+    Rectangle {
+        x: 0;
+        y: 10px;
+        width: 2px;
+        height: parent.height - 20px;
+        background: selected ? Theme.text : transparent;
+    }
     Text {
-        x: 12px;
-        width: parent.width - 52px;
+        x: 14px;
+        width: parent.width - 64px;
         height: parent.height;
         text: root.label;
         color: selected ? Theme.text : Theme.text-2;
         font-family: Theme.sans;
-        font-size: 12px;
+        font-size: Theme.size-body;
+        font-weight: 500;
         vertical-alignment: center;
         overflow: elide;
     }
     Text {
-        x: parent.width - 40px;
-        width: 28px;
+        x: parent.width - 46px;
+        width: 34px;
         height: parent.height;
         text: root.count;
-        color: Theme.text-3;
+        color: Theme.text-2;
         font-family: Theme.mono;
-        font-size: 9px;
+        font-size: Theme.size-micro;
+        font-weight: 500;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
-    touch := TouchArea {
-        accessible-role: button;
-        accessible-label: root.label;
-        clicked => { root.clicked(); }
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+        touch := TouchArea {
+            accessible-role: button;
+            accessible-label: root.label + ", " + root.count;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+component GroupChip inherits Rectangle {
+    in property <string> label;
+    in property <int> count: 0;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 34px;
+    width: label-text.preferred-width + count-text.preferred-width + 38px;
+    border-radius: Theme.radius-control;
+    background: selected ? Theme.surface : (touch.has-hover ? Theme.hover : transparent);
+    border-width: 1px;
+    border-color: selected || focus.has-focus ? Theme.text : Theme.border;
+
+    label-text := Text {
+        x: 12px;
+        height: parent.height;
+        text: root.label;
+        color: selected ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    count-text := Text {
+        x: parent.width - count-text.preferred-width - 10px;
+        height: parent.height;
+        text: root.count;
+        color: Theme.text-2;
+        font-family: Theme.mono;
+        font-size: Theme.size-micro;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+        touch := TouchArea {
+            accessible-role: button;
+            accessible-label: root.label + ", " + root.count;
+            clicked => { root.clicked(); }
+        }
     }
 }
 
 component Tag inherits Rectangle {
     in property <string> label;
-    height: 18px;
-    width: label-text.preferred-width + 12px;
+    height: 22px;
+    width: label-text.preferred-width + 14px;
     border-radius: 3px;
     background: transparent;
     border-width: 1px;
     border-color: Theme.border;
 
     label-text := Text {
-        x: 6px;
-        width: parent.width - 12px;
+        x: 7px;
+        width: parent.width - 14px;
         height: parent.height;
         text: root.label;
-        color: Theme.text-3;
+        color: Theme.text-2;
         font-family: Theme.mono;
-        font-size: 8px;
-        letter-spacing: 0.7px;
+        font-size: Theme.size-micro;
+        font-weight: 500;
+        letter-spacing: 0.4px;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+}
+
+component SettingsToolbar inherits Rectangle {
+    in property <bool> compact: false;
+    in property <string> search;
+    in property <string> changed-label;
+    in property <bool> changed-only;
+    in property <bool> advanced;
+    callback search-edited(string);
+    callback changed-toggled(bool);
+    callback advanced-toggled(bool);
+    height: compact ? 96px : 44px;
+    background: transparent;
+
+    if !compact : HorizontalLayout {
+        spacing: 10px;
+        Field {
+            width: 320px;
+            value: root.search;
+            placeholder: "Search settings";
+            edited(value) => { root.search-edited(value); }
+            committed(value) => { root.search-edited(value); }
+        }
+        Chip {
+            width: 128px;
+            label: root.changed-label;
+            selected: root.changed-only;
+            filled: true;
+            clicked => { root.changed-toggled(!root.changed-only); }
+        }
+        Rectangle { horizontal-stretch: 1; background: transparent; }
+        Text {
+            text: "Show technical names";
+            color: Theme.text-2;
+            font-family: Theme.sans;
+            font-size: Theme.size-body;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+        Toggle {
+            checked: root.advanced;
+            label: "Show technical names";
+            toggled(value) => { root.advanced-toggled(value); }
+        }
+    }
+
+    if compact : VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Field {
+                horizontal-stretch: 1;
+                value: root.search;
+                placeholder: "Search settings";
+                edited(value) => { root.search-edited(value); }
+                committed(value) => { root.search-edited(value); }
+            }
+            Chip {
+                width: 128px;
+                label: root.changed-label;
+                selected: root.changed-only;
+                filled: true;
+                clicked => { root.changed-toggled(!root.changed-only); }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 10px;
+            Text {
+                text: "Show technical names";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+            Toggle {
+                checked: root.advanced;
+                label: "Show technical names";
+                toggled(value) => { root.advanced-toggled(value); }
+            }
+        }
     }
 }
 
@@ -71,26 +227,29 @@ component SettingItem inherits Rectangle {
     callback commit(string, string);
     callback reset(string);
 
-    height: data.kind == 3 ? 42px : (data.kind == 0 ? 70px : (data.advanced ? 104px : 92px));
+    height: data.kind == 3
+        ? 42px
+        : (data.kind == 2 && data.choices.length > 2 ? 132px : (data.advanced ? 112px : 100px));
     background: transparent;
 
     if data.kind == 3 : Text {
-        x: 18px;
-        width: parent.width - 36px;
+        x: 20px;
+        width: parent.width - 40px;
         height: parent.height;
         text: root.data.label;
-        color: Theme.text-3;
+        color: Theme.text-2;
         font-family: Theme.mono;
-        font-size: 9px;
-        letter-spacing: 1.2px;
+        font-size: Theme.size-micro;
+        font-weight: 500;
+        letter-spacing: 0.5px;
         vertical-alignment: bottom;
         y: -4px;
     }
 
     if data.kind != 3 : HorizontalLayout {
-        padding-left: 18px;
-        padding-right: 18px;
-        spacing: 18px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 20px;
 
         VerticalLayout {
             horizontal-stretch: 1;
@@ -104,68 +263,139 @@ component SettingItem inherits Rectangle {
                     text: root.data.label;
                     color: Theme.text;
                     font-family: Theme.sans;
-                    font-size: 13px;
-                    font-weight: 500;
+                    font-size: Theme.size-label;
+                    font-weight: 600;
                     overflow: elide;
                 }
                 if root.data.advanced : Tag { label: "ADVANCED"; }
                 if root.data.restart : Tag { label: "RESTART"; }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                LinkButton {
+                    width: 52px;
+                    height: 24px;
+                    label: "Reset";
+                    visible: root.data.changed;
+                    clicked => { root.reset(root.data.name); }
+                }
             }
             Text {
-                text: root.data.description;
-                color: Theme.text-3;
+                text: root.data.description
+                    + (root.data.default != "" ? "  ·  Default: " + root.data.default : "");
+                color: Theme.text-2;
                 font-family: Theme.sans;
-                font-size: 11px;
+                font-size: Theme.size-small;
+                font-weight: 500;
                 wrap: word-wrap;
-                height: 30px;
-                overflow: elide;
-            }
-            if root.data.default != "" : Text {
-                text: "Default: " + root.data.default;
-                color: Theme.text-3;
-                font-family: Theme.mono;
-                font-size: 9px;
+                height: 38px;
                 overflow: elide;
             }
         }
 
         if root.data.kind == 0 : Toggle {
             checked: root.data.value == "true";
+            label: root.data.label;
             toggled(value) => { root.commit(root.data.name, value ? "true" : "false"); }
         }
 
         if root.data.kind == 1 : Field {
-            width: root.data.wide ? 360px : 220px;
+            width: root.data.wide
+                ? max(220px, min(360px, root.width - 260px))
+                : 140px;
             value: root.data.value;
             placeholder: root.data.default;
             edited(value) => { root.change(root.data.name, value); }
             committed(value) => { root.commit(root.data.name, value); }
         }
 
-        if root.data.kind == 2 : HorizontalLayout {
-            spacing: 4px;
+        if root.data.kind == 2 : GridLayout {
+            width: max(220px, min(340px, root.width - 260px));
+            spacing: 6px;
             for choice[i] in root.data.choices : Chip {
-                height: 28px;
+                row: i / 2;
+                col: Math.mod(i, 2);
+                height: 30px;
                 label: choice;
                 selected: root.data.value == root.data.choice-values[i];
                 clicked => { root.commit(root.data.name, root.data.choice-values[i]); }
             }
         }
-
-        LinkButton {
-            width: 50px;
-            label: "RESET";
-            visible: root.data.changed;
-            clicked => { root.reset(root.data.name); }
-        }
     }
 
     if data.kind != 3 : Rectangle {
-        x: 18px;
+        x: 20px;
         y: parent.height - 1px;
-        width: parent.width - 36px;
+        width: parent.width - 40px;
         height: 1px;
         background: Theme.border;
+    }
+}
+
+component SettingsCard inherits Rectangle {
+    in property <[SettingRow]> rows;
+    callback setting-changed(string, string);
+    callback setting-committed(string, string);
+    callback setting-reset(string);
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    if root.rows.length == 0 : Rectangle {
+        background: transparent;
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text {
+                text: "No settings match";
+                color: Theme.text;
+                font-family: Theme.sans;
+                font-size: Theme.size-heading;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Try a different word or clear the filters.";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-body;
+                font-weight: 500;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    flick := Flickable {
+        visible: root.rows.length > 0;
+        content-width: self.width - 12px;
+        content-height: list.preferred-height;
+
+        list := VerticalLayout {
+            width: flick.content-width;
+            for row in root.rows : SettingItem {
+                data: row;
+                change(name, value) => { root.setting-changed(name, value); }
+                commit(name, value) => { root.setting-committed(name, value); }
+                reset(name) => { root.setting-reset(name); }
+            }
+        }
+    }
+
+    if root.rows.length > 0 : Rectangle {
+        x: parent.width - 8px;
+        width: 8px;
+        height: parent.height;
+        border-radius: 4px;
+        background: Theme.border;
+        visible: flick.content-height > flick.height;
+
+        Rectangle {
+            width: 8px;
+            height: max(28px, flick.height * flick.height / max(flick.content-height, 1px));
+            y: (-flick.content-y / max(flick.content-height - flick.height, 1px)) * (flick.height - self.height);
+            border-radius: 4px;
+            background: Theme.text-3;
+        }
     }
 }
 
@@ -174,6 +404,7 @@ export component SettingsScreen inherits Rectangle {
     in property <[GroupRow]> groups;
     in property <int> selected-group: 0;
     in property <string> search;
+    in property <string> changed-label: "Changed";
     in property <bool> changed-only;
     in property <bool> advanced;
     in property <bool> restart-needed;
@@ -190,7 +421,7 @@ export component SettingsScreen inherits Rectangle {
     background: transparent;
 
     VerticalLayout {
-        padding: 24px;
+        padding: root.width < 900px ? 16px : 24px;
         spacing: 16px;
 
         HorizontalLayout {
@@ -198,32 +429,31 @@ export component SettingsScreen inherits Rectangle {
             spacing: 18px;
 
             VerticalLayout {
-                spacing: 6px;
-                MicroLabel { text: "NH / 04"; }
+                spacing: 4px;
                 Text {
                     text: "Settings";
                     color: Theme.text;
                     font-family: Theme.sans;
-                    font-size: 30px;
+                    font-size: Theme.size-hero;
                     font-weight: 700;
                 }
                 Text {
                     text: "Changes save as you go.";
-                    color: Theme.text-3;
-                    font-family: Theme.mono;
-                    font-size: 10px;
-                    letter-spacing: 0.4px;
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: 500;
                 }
             }
             PrimaryButton {
-                width: 152px;
+                width: 160px;
                 label: "Back to downloads";
                 clicked => { root.back-clicked(); }
             }
         }
 
         if root.restart-needed : Rectangle {
-            height: 48px;
+            height: 52px;
             border-radius: Theme.radius-control;
             background: Theme.surface;
             border-width: 1px;
@@ -238,55 +468,36 @@ export component SettingsScreen inherits Rectangle {
                     text: "Some changes apply the next time you open NH Downloader.";
                     color: Theme.text-2;
                     font-family: Theme.sans;
-                    font-size: 12px;
+                    font-size: Theme.size-body;
+                    font-weight: 500;
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                MicroLabel { text: "RESTART NEEDED"; vertical-alignment: center; }
+                Tag { label: "RESTART NEEDED"; }
             }
         }
 
-        HorizontalLayout {
-            spacing: 10px;
-
-            Field {
-                width: 300px;
-                value: root.search;
-                placeholder: "Search settings";
-                edited(value) => {
-                    root.search-edited(value);
-                }
-                committed(value) => {
-                    root.search-edited(value);
-                }
-            }
-            Chip {
-                width: 88px;
-                label: "Changed";
-                selected: root.changed-only;
-                clicked => { root.changed-toggled(!root.changed-only); }
-            }
-            Rectangle { horizontal-stretch: 1; background: transparent; }
-            MicroLabel {
-                text: "SHOW TECHNICAL NAMES";
-                vertical-alignment: center;
-            }
-            Toggle {
-                checked: root.advanced;
-                toggled(value) => { root.advanced-toggled(value); }
-            }
+        SettingsToolbar {
+            compact: root.width < 900px;
+            search: root.search;
+            changed-label: root.changed-label;
+            changed-only: root.changed-only;
+            advanced: root.advanced;
+            search-edited(value) => { root.search-edited(value); }
+            changed-toggled(value) => { root.changed-toggled(value); }
+            advanced-toggled(value) => { root.advanced-toggled(value); }
         }
 
-        HorizontalLayout {
+        if root.width >= 900px : HorizontalLayout {
             vertical-stretch: 1;
             spacing: 18px;
 
             VerticalLayout {
-                width: 186px;
+                width: 216px;
                 spacing: 3px;
                 MicroLabel {
                     text: "GROUPS";
-                    height: 22px;
+                    height: 24px;
                     vertical-alignment: bottom;
                 }
                 for group[i] in root.groups : GroupItem {
@@ -298,71 +509,80 @@ export component SettingsScreen inherits Rectangle {
                 Rectangle { vertical-stretch: 1; background: transparent; }
                 Text {
                     text: "Options with a technical name are marked Advanced.";
-                    color: Theme.text-3;
+                    color: Theme.text-2;
                     font-family: Theme.sans;
-                    font-size: 10px;
+                    font-size: Theme.size-small;
+                    font-weight: 500;
                     wrap: word-wrap;
                 }
             }
 
             Rectangle {
-                vertical-stretch: 1;
-                border-radius: Theme.radius-card;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                clip: true;
+                horizontal-stretch: 1;
+                background: transparent;
 
-                if root.rows.length == 0 : Rectangle {
-                    background: transparent;
-                    VerticalLayout {
-                        alignment: center;
+                SettingsCard {
+                    width: min(parent.width, 720px);
+                    x: (parent.width - self.width) / 2;
+                    height: parent.height;
+                    rows: root.rows;
+                    setting-changed(name, value) => { root.setting-changed(name, value); }
+                    setting-committed(name, value) => { root.setting-committed(name, value); }
+                    setting-reset(name) => { root.setting-reset(name); }
+                }
+            }
+        }
+
+        if root.width < 900px : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+
+            Rectangle {
+                height: 46px;
+                background: transparent;
+
+                compact-groups-flick := Flickable {
+                    width: parent.width;
+                    height: 38px;
+                    content-width: compact-groups.preferred-width;
+                    content-height: self.height;
+                    compact-groups := HorizontalLayout {
                         spacing: 8px;
-                        Text {
-                            text: "No settings match";
-                            color: Theme.text;
-                            font-family: Theme.sans;
-                            font-size: 16px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: "Try a different word or clear the filters.";
-                            color: Theme.text-3;
-                            font-family: Theme.sans;
-                            font-size: 12px;
-                            horizontal-alignment: center;
+                        for group[i] in root.groups : GroupChip {
+                            label: group.name;
+                            count: group.count;
+                            selected: root.selected-group == i;
+                            clicked => { root.group-clicked(i); }
                         }
                     }
                 }
 
-                if root.rows.length > 0 : flick := Flickable {
-                    content-width: self.width;
-                    content-height: list.preferred-height;
+                // The group rail is too wide for a narrow window, so the chips
+                // scroll sideways. A visible 8 px track makes that obvious.
+                if compact-groups-flick.content-width > compact-groups-flick.width : Rectangle {
+                    y: 38px;
+                    width: parent.width;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.border;
 
-                    list := VerticalLayout {
-                        width: flick.content-width;
-                        for row in root.rows : SettingItem {
-                            data: row;
-                            change(name, value) => { root.setting-changed(name, value); }
-                            commit(name, value) => { root.setting-committed(name, value); }
-                            reset(name) => { root.setting-reset(name); }
-                        }
-                    }
-
-                    // Thin monochrome scroll indicator.
-                    property <length> bar-size: max(28px, self.height * self.height / max(flick.content-height, 1px));
                     Rectangle {
-                        x: parent.width - 5px;
-                        width: 2px;
-                        y: (-flick.content-y / max(flick.content-height - flick.height, 1px)) * (flick.height - flick.bar-size);
-                        height: flick.bar-size;
-                        border-radius: 1px;
+                        width: max(40px, parent.width * parent.width / max(compact-groups-flick.content-width, 1px));
+                        height: 8px;
+                        x: (-compact-groups-flick.content-x / max(compact-groups-flick.content-width - compact-groups-flick.width, 1px)) * (parent.width - self.width);
+                        border-radius: 4px;
                         background: Theme.text-3;
-                        opacity: 0.5;
-                        visible: flick.content-height > flick.height;
                     }
                 }
+            }
+
+            SettingsCard {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+                rows: root.rows;
+                setting-changed(name, value) => { root.setting-changed(name, value); }
+                setting-committed(name, value) => { root.setting-committed(name, value); }
+                setting-reset(name) => { root.setting-reset(name); }
             }
         }
     }

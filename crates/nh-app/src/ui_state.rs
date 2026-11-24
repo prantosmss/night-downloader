@@ -104,6 +104,7 @@ impl SettingsView {
             .map(|category| crate::CategoryRow {
                 name: category.name.clone().into(),
                 folder: category.folder.display().to_string().into(),
+                count: 0,
             })
             .collect()
     }
@@ -111,6 +112,22 @@ impl SettingsView {
     pub fn restart_needed(&self) -> bool {
         self.settings
             .restart_needed(&self.schema, &self.startup_restart)
+    }
+
+    /// How many settings differ from their defaults. Used by the Changed chip.
+    pub fn changed_count(&self) -> usize {
+        self.schema
+            .iter()
+            .filter(|option| self.settings.is_changed(option))
+            .count()
+            + usize::from(self.settings.theme != ThemeChoice::System)
+            + usize::from(self.settings.reduce_motion)
+            + self
+                .settings
+                .categories
+                .iter()
+                .filter(|category| category.folder != default_folder(&category.name))
+                .count()
     }
 
     /// Row list for the selected group. In the "all" view each section starts
@@ -653,6 +670,17 @@ mod tests {
         assert!(kinds(&rows)
             .iter()
             .any(|(name, kind)| name == "file-allocation" && *kind == 2));
+    }
+
+    #[test]
+    fn changed_count_matches_the_visible_kind_of_change() {
+        let mut view = view();
+        assert_eq!(view.changed_count(), 0);
+        view.set_value("max-tries", "9").expect("number");
+        view.set_value(THEME_OPTION, "light").expect("theme");
+        assert_eq!(view.changed_count(), 2);
+        view.reset_value("max-tries").expect("reset");
+        assert_eq!(view.changed_count(), 1);
     }
 
     #[test]

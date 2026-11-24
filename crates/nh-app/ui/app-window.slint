@@ -5,6 +5,7 @@ import { DownloadRow, CategoryRow, SettingRow, GroupRow } from "types.slint";
 import { DownloadsScreen } from "downloads.slint";
 import { SettingsScreen } from "settings.slint";
 import { AddDialog } from "add-dialog.slint";
+import { ConfirmDialog } from "confirm-dialog.slint";
 
 import "fonts/Inter-Variable.ttf";
 import "fonts/JetBrainsMono-Variable.ttf";
@@ -13,7 +14,7 @@ export component AppWindow inherits Window {
     title: "NH Downloader";
     preferred-width: 1120px;
     preferred-height: 656px;
-    min-width: 960px;
+    min-width: 680px;
     min-height: 536px;
     background: Theme.bg;
     default-font-family: Theme.sans;
@@ -27,6 +28,8 @@ export component AppWindow inherits Window {
     in-out property <string> summary;
     in-out property <int> selected-category: -1;
     in-out property <string> notice;
+    in-out property <int> total-downloads: 0;
+    in-out property <string> selected-gid: "";
     in-out property <bool> add-open;
     in-out property <string> add-error;
 
@@ -37,9 +40,16 @@ export component AppWindow inherits Window {
     in-out property <[GroupRow]> groups;
     in-out property <int> selected-group: 0;
     in-out property <string> settings-search;
+    in-out property <string> changed-label: "Changed";
     in-out property <bool> changed-only;
     in-out property <bool> advanced;
     in-out property <bool> restart-needed;
+
+    // Removal always stops for confirmation first.
+    in-out property <bool> confirm-open;
+    in-out property <string> confirm-gid;
+    in-out property <string> confirm-name;
+    in-out property <string> confirm-note;
 
     callback add-clicked();
     callback cancel-add();
@@ -48,8 +58,12 @@ export component AppWindow inherits Window {
     callback settings-clicked();
     callback back-clicked();
     callback category-clicked(int);
-    callback row-action(string);
-    callback row-cancel(string);
+    callback row-selected(string);
+    callback row-toggle(string);
+    callback row-retry(string);
+    callback row-open(string);
+    callback row-show(string);
+    callback row-remove(string);
     callback pause-all();
     callback resume-all();
 
@@ -74,13 +88,24 @@ export component AppWindow inherits Window {
         summary: root.summary;
         selected-category: root.selected-category;
         notice: root.notice;
+        total-downloads: root.total-downloads;
+        selected-gid: root.selected-gid;
 
         add-clicked => { root.add-clicked(); }
         settings-clicked => { root.settings-clicked(); }
         dismiss-notice => { root.dismiss-notice(); }
         category-clicked(index) => { root.category-clicked(index); }
-        row-action(gid) => { root.row-action(gid); }
-        row-cancel(gid) => { root.row-cancel(gid); }
+        row-selected(gid) => { root.row-selected(gid); }
+        row-toggle(gid) => { root.row-toggle(gid); }
+        row-retry(gid) => { root.row-retry(gid); }
+        row-open(gid) => { root.row-open(gid); }
+        row-show(gid) => { root.row-show(gid); }
+        row-remove-requested(gid, name, note) => {
+            root.confirm-gid = gid;
+            root.confirm-name = name;
+            root.confirm-note = note;
+            root.confirm-open = true;
+        }
         pause-all => { root.pause-all(); }
         resume-all => { root.resume-all(); }
     }
@@ -90,6 +115,7 @@ export component AppWindow inherits Window {
         groups: root.groups;
         selected-group: root.selected-group;
         search: root.settings-search;
+        changed-label: root.changed-label;
         changed-only: root.changed-only;
         advanced: root.advanced;
         restart-needed: root.restart-needed;
@@ -109,6 +135,18 @@ export component AppWindow inherits Window {
         error: root.add-error;
         cancel => { root.cancel-add(); }
         submit(url, category) => { root.submit-add(url, category); }
+    }
+
+    if root.confirm-open : ConfirmDialog {
+        width: root.width;
+        height: root.height;
+        name: root.confirm-name;
+        note: root.confirm-note;
+        cancel => { root.confirm-open = false; }
+        confirm => {
+            root.confirm-open = false;
+            root.row-remove(root.confirm-gid);
+        }
     }
 }
 

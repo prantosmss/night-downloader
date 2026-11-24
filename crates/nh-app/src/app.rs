@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 use tokio::time::MissedTickBehavior;
 use tracing::{debug, info, warn};
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use crate::engine::{self, Engine, EngineConfig};
 use crate::model::{self, Download, State};
@@ -27,6 +27,10 @@ pub const STARTUP_NOTICE: &str =
 const ADD_FAILED: &str = "That link couldn't be added. Check it and try again.";
 const ACTION_FAILED: &str = "That action didn't work. Try again in a moment.";
 const SETTINGS_FAILED: &str = "Some settings couldn't be applied. Try again.";
+const RETRY_FAILED: &str = "This download can't be tried again. Add the link again.";
+const OPEN_FAILED: &str = "That file couldn't be opened. It may have been moved.";
+const FOLDER_FAILED: &str = "That folder couldn't be opened. The file may have been moved.";
+const NOT_READY: &str = "This download isn't ready to open yet.";
 const LIST_LOST: &str = "The download list stopped updating · reopen NH Downloader to reconnect.";
 const RESERVE_FAILED: &str =
     "This download can't be saved. Check that the folder has enough free space.";
@@ -79,12 +83,24 @@ impl BackendHandle {
             .is_ok()
     }
 
-    pub fn row_action(&self, gid: String) -> bool {
-        self.commands.send(Command::RowAction(gid)).is_ok()
+    pub fn row_toggle(&self, gid: String) -> bool {
+        self.commands.send(Command::RowToggle(gid)).is_ok()
     }
 
-    pub fn cancel(&self, gid: String) -> bool {
-        self.commands.send(Command::Cancel(gid)).is_ok()
+    pub fn row_retry(&self, gid: String) -> bool {
+        self.commands.send(Command::RowRetry(gid)).is_ok()
+    }
+
+    pub fn row_remove(&self, gid: String) -> bool {
+        self.commands.send(Command::RowRemove(gid)).is_ok()
+    }
+
+    pub fn row_open(&self, gid: String) -> bool {
+        self.commands.send(Command::RowOpen(gid)).is_ok()
+    }
+
+    pub fn row_show_in_folder(&self, gid: String) -> bool {
+        self.commands.send(Command::RowShowInFolder(gid)).is_ok()
     }
 
     pub fn pause_all(&self) -> bool {
@@ -316,8 +332,11 @@ pub(crate) enum Command {
         reply: Option<oneshot::Sender<Result<(), String>>>,
     },
     ApplySettings(Box<Settings>),
-    RowAction(String),
-    Cancel(String),
+    RowToggle(String),
+    RowRetry(String),
+    RowRemove(String),
+    RowOpen(String),
+    RowShowInFolder(String),
     PauseAll,
     ResumeAll,
     Refresh,
@@ -379,47 +398,66 @@ async fn run_worker(
                             }
                         }
                     }
-                    Some(Command::RowAction(gid)) => {
-                        let target = downloads
-                            .iter()
-                            .find(|download| download.gid == gid)
-                            .cloned();
-                        match row_action(&client, &downloads, &gid, &ui).await {
-                            Ok(()) => {
-                                if let Some(target) = target {
-                                    if matches!(target.state, State::Complete | State::Failed) {
-                                        remove_unfinished_files(&target).await;
-                                        downloads.retain(|download| download.gid != gid);
-                                        ui.set_downloads(&downloads, filter.as_deref());
-                                    }
-                                }
-                            }
+                    Some(Command::RowToggle(gid)) => {
+                        match toggle(&client, &downloads, &gid).await {
+                            Ok(()) => {}
                             Err(error) => {
-                                warn!(%error, "row action failed");
+                                warn!(%error, "pausing or resuming a row failed");
                                 ui.set_notice(ACTION_FAILED.to_owned());
                             }
                         }
                         refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
                     }
-                    Some(Command::Cancel(gid)) => {
+                    Some(Command::RowRetry(gid)) => {
                         let target = downloads
                             .iter()
                             .find(|download| download.gid == gid)
                             .cloned();
-                        match cancel(&client, &gid).await {
-                            Ok(()) => {
-                                if let Some(target) = &target {
-                                    remove_unfinished_files(target).await;
+                        match target {
+                            Some(target) => match retry(&client, &settings, &schema, &target).await {
+                                Ok(download) => {
+                                    if let Some(slot) = downloads
+                                        .iter_mut()
+                                        .find(|existing| existing.gid == gid)
+                                    {
+                                        *slot = download;
+                                    }
+                                    ui.set_downloads(&downloads, filter.as_deref());
                                 }
-                                downloads.retain(|download| download.gid != gid);
-                                ui.set_downloads(&downloads, filter.as_deref());
-                            }
-                            Err(error) => {
-                                warn!(%error, "cancel failed");
-                                ui.set_notice(ACTION_FAILED.to_owned());
-                            }
+                                Err(error) => {
+                                    warn!(%error, "retrying a row failed");
+                                    ui.set_notice(RETRY_FAILED.to_owned());
+                                }
+                            },
+                            None => ui.set_notice(ACTION_FAILED.to_owned()),
                         }
                         refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                    }
+                    Some(Command::RowRemove(gid)) => {
+                        let target = downloads
+                            .iter()
+                            .find(|download| download.gid == gid)
+                            .cloned();
+                        match target {
+                            Some(target) => match remove_download(&client, &target).await {
+                                Ok(()) => {
+                                    downloads.retain(|download| download.gid != gid);
+                                    ui.set_downloads(&downloads, filter.as_deref());
+                                }
+                                Err(error) => {
+                                    warn!(%error, "removing a row failed");
+                                    ui.set_notice(ACTION_FAILED.to_owned());
+                                }
+                            },
+                            None => ui.set_notice(ACTION_FAILED.to_owned()),
+                        }
+                        refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                    }
+                    Some(Command::RowOpen(gid)) => {
+                        open_row(&downloads, &gid, false, &ui).await;
+                    }
+                    Some(Command::RowShowInFolder(gid)) => {
+                        open_row(&downloads, &gid, true, &ui).await;
                     }
                     Some(Command::PauseAll) => {
                         if let Err(error) = client.call("aria2.pauseAll", Vec::new()).await {
@@ -531,6 +569,7 @@ async fn add(
     };
     let reserve = settings.reserve_space(schema);
     let mut download = Download::new(gid.to_owned(), filename, category);
+    download.url = request.url.clone();
     if let Some(def) = settings::find(schema, "split") {
         download.set_pieces(settings.value(def));
     }
@@ -579,12 +618,7 @@ async fn apply_instant_options(
     Ok(())
 }
 
-async fn row_action(
-    client: &RpcClient,
-    downloads: &[Download],
-    gid: &str,
-    _ui: &UiUpdater,
-) -> Result<()> {
+async fn toggle(client: &RpcClient, downloads: &[Download], gid: &str) -> Result<()> {
     let Some(download) = downloads.iter().find(|download| download.gid == gid) else {
         bail!("download is no longer in the list");
     };
@@ -595,13 +629,84 @@ async fn row_action(
         State::Paused => {
             client.call("aria2.unpause", vec![json!(gid)]).await?;
         }
-        State::Complete | State::Failed => {
-            client
-                .call("aria2.removeDownloadResult", vec![json!(gid)])
-                .await?;
-        }
+        State::Complete | State::Failed => {}
     }
     Ok(())
+}
+
+async fn retry(
+    client: &RpcClient,
+    settings: &Settings,
+    schema: &[OptionDef],
+    download: &Download,
+) -> Result<Download> {
+    if download.url.is_empty() {
+        bail!("no source link was saved for this download");
+    }
+    if let Err(error) = client
+        .call("aria2.removeDownloadResult", vec![json!(download.gid)])
+        .await
+    {
+        debug!(%error, "could not clear the failed result before retrying");
+    }
+    let request = AddRequest {
+        url: download.url.clone(),
+        category: Some(download.category.clone()),
+        filename: Some(download.name.clone()),
+        ..AddRequest::default()
+    };
+    add(client, settings, schema, &request).await
+}
+
+async fn remove_download(client: &RpcClient, download: &Download) -> Result<()> {
+    if matches!(download.state, State::Complete | State::Failed) {
+        client
+            .call("aria2.removeDownloadResult", vec![json!(download.gid)])
+            .await?;
+    } else {
+        cancel(client, &download.gid).await?;
+        remove_unfinished_files(download).await;
+    }
+    Ok(())
+}
+
+async fn open_row(downloads: &[Download], gid: &str, show_folder: bool, ui: &UiUpdater) {
+    let Some(path) = downloads
+        .iter()
+        .find(|download| download.gid == gid)
+        .and_then(|download| download.path.clone())
+    else {
+        ui.set_notice(NOT_READY.to_owned());
+        return;
+    };
+    let task_path = path.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        if show_folder {
+            platform::show_in_folder(Path::new(&task_path))
+        } else {
+            platform::open_path(Path::new(&task_path))
+        }
+    })
+    .await;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            warn!(%error, %path, "opening a finished file failed");
+            ui.set_notice(if show_folder {
+                FOLDER_FAILED.to_owned()
+            } else {
+                OPEN_FAILED.to_owned()
+            });
+        }
+        Err(error) => {
+            warn!(%error, %path, "opening task failed");
+            ui.set_notice(if show_folder {
+                FOLDER_FAILED.to_owned()
+            } else {
+                OPEN_FAILED.to_owned()
+            });
+        }
+    }
 }
 
 async fn cancel(client: &RpcClient, gid: &str) -> Result<()> {
@@ -779,6 +884,22 @@ fn apply_status(download: &mut Download, value: &Value) {
         }
         download.path = Some(path.to_owned());
     }
+
+    if download.url.is_empty() {
+        if let Some(url) = value
+            .get("files")
+            .and_then(Value::as_array)
+            .and_then(|files| files.first())
+            .and_then(|file| file.get("uris"))
+            .and_then(Value::as_array)
+            .and_then(|uris| uris.first())
+            .and_then(|uri| uri.get("uri"))
+            .and_then(Value::as_str)
+            .filter(|url| !url.is_empty())
+        {
+            download.url = url.to_owned();
+        }
+    }
 }
 
 fn status_name(value: &Value) -> Option<String> {
@@ -866,43 +987,35 @@ impl UiUpdater {
             .cloned()
             .collect();
 
-        let downloading = visible
-            .iter()
-            .filter(|download| download.state == State::Downloading)
-            .count();
-        let waiting = visible
-            .iter()
-            .filter(|download| download.state == State::Queued)
-            .count();
-        let paused = visible
-            .iter()
-            .filter(|download| download.state == State::Paused)
-            .count();
         let done = visible
             .iter()
             .filter(|download| download.state == State::Complete)
             .count();
-        let failed = visible
-            .iter()
-            .filter(|download| download.state == State::Failed)
-            .count();
-        let mut parts = Vec::new();
-        if downloading > 0 {
-            parts.push(format!("{downloading} downloading"));
-        }
-        if waiting > 0 {
-            parts.push(format!("{waiting} waiting"));
-        }
-        if paused > 0 {
-            parts.push(format!("{paused} paused"));
-        }
-        if failed > 0 {
-            parts.push(format!("{failed} failed"));
-        }
-        if done > 0 {
-            parts.push(format!("{done} done"));
-        }
-        let summary = parts.join("  ·  ");
+        let total = visible.len();
+        let summary = format!(
+            "{total} {} · {done} completed",
+            if total == 1 { "download" } else { "downloads" }
+        );
+
+        let category_counts: Vec<(String, i32)> = {
+            let mut names = Vec::new();
+            for download in downloads {
+                if !names.iter().any(|name| name == &download.category) {
+                    names.push(download.category.clone());
+                }
+            }
+            names
+                .into_iter()
+                .map(|name| {
+                    let count = downloads
+                        .iter()
+                        .filter(|download| download.category == name)
+                        .count();
+                    (name, count as i32)
+                })
+                .collect()
+        };
+        let total_downloads = downloads.len() as i32;
 
         let weak = self.ui.clone();
         let result = slint::invoke_from_event_loop(move || {
@@ -914,21 +1027,37 @@ impl UiUpdater {
                     .map(|download| crate::DownloadRow {
                         gid: download.gid.clone().into(),
                         name: download.name.clone().into(),
-                        meta: format!("{}  ·  {}", download.size_text(), download.category).into(),
+                        meta: download.meta_text().into(),
+                        meta_short: download.meta_short().into(),
                         category: download.category.clone().into(),
+                        icon: model::category_short(&download.category).into(),
                         progress: download.progress(),
                         pieces: slint::ModelRc::new(slint::VecModel::from(pieces(download))),
-                        speed: download.speed_text().into(),
-                        eta: if download.state == State::Downloading {
-                            download.eta_text().into()
+                        percent: download.percent_text().into(),
+                        status: download.state.label().into(),
+                        state: download.state_code(),
+                        failure: if download.state == State::Failed {
+                            model::failure_reason(download.error_code).into()
                         } else {
                             "".into()
                         },
-                        status: download.state.label().into(),
-                        action: download.action_label().into(),
-                        can_cancel: download.can_cancel(),
                     })
                     .collect();
+
+                let categories: Vec<crate::CategoryRow> = ui
+                    .get_categories()
+                    .iter()
+                    .map(|mut category| {
+                        category.count = category_counts
+                            .iter()
+                            .find(|(name, _)| name == category.name.as_str())
+                            .map(|(_, count)| *count)
+                            .unwrap_or(0);
+                        category
+                    })
+                    .collect();
+                ui.set_categories(slint::ModelRc::new(slint::VecModel::from(categories)));
+                ui.set_total_downloads(total_downloads);
                 ui.set_downloads(slint::ModelRc::new(slint::VecModel::from(rows)));
                 ui.set_summary(summary.into());
             }

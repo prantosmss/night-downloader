@@ -74,15 +74,15 @@
     "scope": "each_download"
   },
   "lowest-speed-limit": {
-    "label": "Stop when slower than",
-    "description": "Give up when a download stays below this speed. 0 means never.",
+    "label": "Give up on slow downloads",
+    "description": "Stop when a download stays below this speed. 0 means never.",
     "type": "size",
     "category": "General",
     "scope": "each_download"
   },
   "max-file-not-found": {
-    "label": "Missing-file limit",
-    "description": "Stop after this many file-not-found answers. 0 means no limit.",
+    "label": "Stop after missing files",
+    "description": "Stop trying after this many file-not-found answers. 0 means no limit.",
     "type": "int",
     "category": "General",
     "scope": "each_download"

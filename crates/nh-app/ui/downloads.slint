@@ -1,32 +1,117 @@
 // The download list, its category rail, and the queue controls.
 import { ListView } from "std-widgets.slint";
 import { Theme } from "tokens.slint";
-import { MicroLabel, PrimaryButton, GhostButton, LinkButton } from "components.slint";
+import { MicroLabel, PrimaryButton, GhostButton, LinkButton, Chip, IconButton, Glyph, TooltipBubble } from "components.slint";
 import { DownloadRow, CategoryRow } from "types.slint";
 
 component RailItem inherits Rectangle {
     in property <string> label;
+    in property <int> count: 0;
     in property <bool> selected: false;
     callback clicked;
-    height: 34px;
+    height: 40px;
     border-radius: Theme.radius-control;
     background: selected ? Theme.surface : (touch.has-hover ? Theme.hover : transparent);
     animate background { duration: Theme.motion ? 120ms : 0ms; }
+
+    Rectangle {
+        x: 0;
+        y: 10px;
+        width: 2px;
+        height: parent.height - 20px;
+        background: selected ? Theme.text : transparent;
+    }
     Text {
-        x: 12px;
-        width: parent.width - 24px;
+        x: 14px;
+        width: parent.width - 64px;
         height: parent.height;
         text: root.label;
         color: selected ? Theme.text : Theme.text-2;
         font-family: Theme.sans;
-        font-size: 12px;
+        font-size: Theme.size-body;
+        font-weight: 500;
         vertical-alignment: center;
         overflow: elide;
     }
-    touch := TouchArea {
-        accessible-role: button;
-        accessible-label: root.label;
-        clicked => { root.clicked(); }
+    Text {
+        x: parent.width - 46px;
+        width: 34px;
+        height: parent.height;
+        text: root.count;
+        color: Theme.text-2;
+        font-family: Theme.mono;
+        font-size: Theme.size-micro;
+        font-weight: 500;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+        touch := TouchArea {
+            accessible-role: button;
+            accessible-label: root.label + ", " + root.count;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+component CategoryChip inherits Rectangle {
+    in property <string> label;
+    in property <int> count: 0;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 34px;
+    width: label-text.preferred-width + count-text.preferred-width + 34px;
+    border-radius: Theme.radius-control;
+    background: selected ? Theme.surface : (touch.has-hover ? Theme.hover : transparent);
+    border-width: 1px;
+    border-color: selected || focus.has-focus ? Theme.text : Theme.border;
+
+    label-text := Text {
+        x: 12px;
+        height: parent.height;
+        text: root.label;
+        color: selected ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    count-text := Text {
+        x: parent.width - count-text.preferred-width - 10px;
+        height: parent.height;
+        text: root.count;
+        color: Theme.text-2;
+        font-family: Theme.mono;
+        font-size: Theme.size-micro;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+        touch := TouchArea {
+            accessible-role: button;
+            accessible-label: root.label + ", " + root.count;
+            clicked => { root.clicked(); }
+        }
     }
 }
 
@@ -37,14 +122,14 @@ component BarPiece inherits Rectangle {
     in property <float> fill: 0;
     in property <string> status: "";
 
-    height: 5px;
-    border-radius: 1px;
+    height: 7px;
+    border-radius: 2px;
     clip: true;
     background: root.status == "Queued" || root.status == "Failed" ? transparent : Theme.border;
     border-width: root.status == "Queued" ? 1px : 0px;
     border-color: Theme.border;
 
-    if root.status != "Paused" && root.status != "Failed" && root.status != "Queued" : Rectangle {
+    if root.status == "Downloading" : Rectangle {
         width: parent.width * root.fill;
         height: parent.height;
         background: Theme.text;
@@ -56,22 +141,402 @@ component BarPiece inherits Rectangle {
         clip: true;
         HorizontalLayout {
             spacing: 3px;
-            for i in 6 : Rectangle {
-                width: 3px;
+            for i in 40 : Rectangle {
+                width: 2px;
                 height: parent.height;
-                background: Theme.text;
+                background: Theme.text-2;
             }
         }
     }
 
-    if root.status == "Failed" : HorizontalLayout {
-        y: 2px;
+    if root.status == "Failed" : Path {
+        width: parent.width;
+        height: 7px;
+        commands: "M 0 0.5 L 100 0.5 M 0 6.5 L 100 6.5";
+        fill: transparent;
+        stroke: Theme.text-2;
+        stroke-width: 1px;
+        stroke-dash-array: [2px, 2px];
+    }
+}
+
+component ProgressArea inherits Rectangle {
+    in property <[float]> pieces;
+    in property <string> status;
+    in property <string> percent;
+    in property <length> bar-width: 150px;
+    height: 24px;
+    background: transparent;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 10px;
+        HorizontalLayout {
+            width: root.bar-width;
+            height: 7px;
+            spacing: 3px;
+            for fill in root.pieces : BarPiece {
+                horizontal-stretch: 1;
+                fill: fill;
+                status: root.status;
+            }
+        }
+        if root.status == "Downloading" || root.status == "Paused" : Text {
+            width: 42px;
+            text: root.percent;
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: Theme.size-small;
+            font-weight: 500;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component StatusBadge inherits Rectangle {
+    in property <string> status;
+    in property <string> failure;
+    width: 132px;
+    height: 28px;
+    border-radius: 14px;
+    clip: true;
+    background: status == "Downloading" ? Theme.text : transparent;
+    border-width: status == "Queued" ? 1px : 0px;
+    border-color: Theme.border;
+
+    if status == "Paused" : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        HorizontalLayout {
+            spacing: 3px;
+            for i in 48 : Rectangle {
+                width: 2px;
+                height: parent.height;
+                background: Theme.text-3;
+                opacity: 0.4;
+            }
+        }
+    }
+
+    if status == "Failed" : Path {
+        width: parent.width;
+        height: parent.height;
+        commands: "M 14 0.5 L 118 0.5 Q 131.5 0.5 131.5 14 Q 131.5 27.5 118 27.5 L 14 27.5 Q 0.5 27.5 0.5 14 Q 0.5 0.5 14 0.5 Z";
+        fill: transparent;
+        stroke: Theme.text-2;
+        stroke-width: 1px;
+        stroke-dash-array: [3px, 3px];
+    }
+
+    Glyph {
+        x: 10px;
+        y: 6px;
+        kind: status == "Downloading" ? "down"
+            : status == "Paused" ? "pause"
+            : status == "Queued" ? "clock"
+            : status == "Failed" ? "alert"
+            : "check";
+        tint: status == "Downloading" ? Theme.primary-fg : Theme.text;
+    }
+    Text {
+        x: 30px;
+        width: parent.width - 38px;
+        height: parent.height;
+        text: root.status;
+        color: status == "Downloading" ? Theme.primary-fg : Theme.text;
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Tooltip {
+        TooltipBubble { label: root.failure != "" ? root.failure : root.status; }
+    }
+}
+
+component RowActions inherits Rectangle {
+    in property <string> status;
+    callback toggle();
+    callback retry();
+    callback open();
+    callback show();
+    callback remove();
+    width: 104px;
+    height: 32px;
+    background: transparent;
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: end;
+        spacing: 4px;
+
+        if status == "Downloading" || status == "Queued" : IconButton {
+            icon: "pause";
+            label: "Pause";
+            clicked => { root.toggle(); }
+        }
+        if status == "Paused" : IconButton {
+            icon: "play";
+            label: "Resume";
+            clicked => { root.toggle(); }
+        }
+        if status == "Failed" : IconButton {
+            icon: "retry";
+            label: "Retry";
+            clicked => { root.retry(); }
+        }
+        if status == "Done" : IconButton {
+            icon: "open";
+            label: "Open file";
+            clicked => { root.open(); }
+        }
+        if status == "Done" : IconButton {
+            icon: "folder";
+            label: "Show in folder";
+            clicked => { root.show(); }
+        }
+        IconButton {
+            icon: "trash";
+            label: "Remove download";
+            quiet: true;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+component DownloadItem inherits Rectangle {
+    in property <DownloadRow> data;
+    in property <bool> selected: false;
+    in property <bool> compact: false;
+    callback selected-row();
+    callback toggle();
+    callback retry();
+    callback open();
+    callback show();
+    callback remove();
+    height: root.compact ? 88px : 76px;
+    background: touch.has-hover ? Theme.hover : Theme.surface;
+
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.selected-row();
+                accept
+            } else {
+                reject
+            }
+        }
+        touch := TouchArea {
+            accessible-role: button;
+            accessible-label: root.data.name + ", " + root.data.status + ", " + root.data.percent;
+            clicked => { root.selected-row(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            background: transparent;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.data.icon;
+                color: Theme.text-2;
+                font-family: Theme.mono;
+                font-size: Theme.size-micro;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Tooltip {
+                TooltipBubble { label: root.data.category; }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            max-width: root.width;
+            alignment: center;
+            spacing: 4px;
+
+            Rectangle {
+                height: 20px;
+                clip: true;
+                background: transparent;
+                name-text := Text {
+                    width: parent.width;
+                    text: root.data.name;
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-file;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Tooltip {
+                    TooltipBubble { label: root.data.name; }
+                }
+            }
+            Text {
+                text: root.compact ? root.data.meta-short : root.data.meta;
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: 500;
+                overflow: elide;
+            }
+            if root.compact && root.data.status != "Done" && root.data.status != "Failed" : ProgressArea {
+                pieces: root.data.pieces;
+                status: root.data.status;
+                percent: root.data.percent;
+                bar-width: 230px;
+            }
+        }
+
+        if !root.compact && root.data.status != "Done" : ProgressArea {
+            width: 200px;
+            pieces: root.data.pieces;
+            status: root.data.status;
+            percent: root.data.percent;
+            bar-width: 148px;
+        }
+        if !root.compact && root.data.status == "Done" : Rectangle {
+            width: 200px;
+            height: 24px;
+            background: transparent;
+        }
+
+        StatusBadge {
+            status: root.data.status;
+            failure: root.data.failure;
+        }
+
+        RowActions {
+            status: root.data.status;
+            toggle => { root.toggle(); }
+            retry => { root.retry(); }
+            open => { root.open(); }
+            show => { root.show(); }
+            remove => { root.remove(); }
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
         height: 1px;
-        spacing: 3px;
-        for i in 8 : Rectangle {
-            width: 4px;
-            height: 1px;
-            background: Theme.text-2;
+        background: Theme.border;
+    }
+
+    if root.selected || focus.has-focus : Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        background: transparent;
+        border-width: 2px;
+        border-color: Theme.text;
+    }
+}
+
+component DownloadsList inherits Rectangle {
+    in property <[DownloadRow]> downloads;
+    in property <int> selected-category: -1;
+    in property <string> selected-gid: "";
+    in property <bool> compact: false;
+    callback row-selected(string);
+    callback row-toggle(string);
+    callback row-retry(string);
+    callback row-open(string);
+    callback row-show(string);
+    callback row-remove-requested(string, string, string);
+    background: transparent;
+
+    if root.downloads.length == 0 : Rectangle {
+        background: transparent;
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text {
+                text: root.selected-category < 0 ? "No downloads yet" : "Nothing in this category";
+                color: Theme.text;
+                font-family: Theme.sans;
+                font-size: Theme.size-heading;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Paste a link to start your first download.";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-body;
+                font-weight: 500;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    if root.downloads.length > 0 : Rectangle {
+        background: transparent;
+
+        list := ListView {
+            width: parent.width - 10px;
+            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+
+            for row in root.downloads : DownloadItem {
+                data: row;
+                selected: root.selected-gid == row.gid;
+                compact: root.compact;
+                selected-row => { root.row-selected(row.gid); }
+                toggle => { root.row-toggle(row.gid); }
+                retry => { root.row-retry(row.gid); }
+                open => { root.row-open(row.gid); }
+                show => { root.row-show(row.gid); }
+                remove => {
+                    root.row-remove-requested(
+                        row.gid,
+                        row.name,
+                        row.state == 3 ? "The downloaded file stays on your PC." : "The unfinished file will be deleted."
+                    );
+                }
+            }
+        }
+
+        // The default scrollbar is hidden above so the track and thumb can be
+        // 8 px wide and carry the monochrome tokens in both themes.
+        if list.content-height > list.height : Rectangle {
+            x: parent.width - 8px;
+            y: 4px;
+            width: 8px;
+            height: parent.height - 8px;
+            border-radius: 4px;
+            background: Theme.border;
+
+            Rectangle {
+                width: 8px;
+                height: max(28px, list.height * list.height / max(list.content-height, 1px));
+                y: (-list.content-y / max(list.content-height - list.height, 1px)) * (list.height - self.height);
+                border-radius: 4px;
+                background: Theme.text-3;
+            }
         }
     }
 }
@@ -82,46 +547,47 @@ export component DownloadsScreen inherits Rectangle {
     in property <string> summary;
     in property <int> selected-category: -1;
     in property <string> notice;
+    in property <int> total-downloads: 0;
+    in property <string> selected-gid: "";
 
     callback add-clicked();
     callback settings-clicked();
     callback dismiss-notice();
     callback category-clicked(int);
-    callback row-action(string);
-    callback row-cancel(string);
+    callback row-selected(string);
+    callback row-toggle(string);
+    callback row-retry(string);
+    callback row-open(string);
+    callback row-show(string);
+    callback row-remove-requested(string, string, string);
     callback pause-all();
     callback resume-all();
 
     background: transparent;
 
     VerticalLayout {
-        padding: 24px;
+        padding: root.width < 900px ? 16px : 24px;
         spacing: 16px;
 
-        HorizontalLayout {
+        if root.width >= 900px : HorizontalLayout {
             alignment: space-between;
             spacing: 18px;
 
             VerticalLayout {
-                spacing: 6px;
-                HorizontalLayout {
-                    spacing: 12px;
-                    alignment: start;
-                    MicroLabel { text: "NH / 03"; }
-                }
+                spacing: 4px;
                 Text {
                     text: "Downloads";
                     color: Theme.text;
                     font-family: Theme.sans;
-                    font-size: 30px;
+                    font-size: Theme.size-hero;
                     font-weight: 700;
                 }
                 Text {
                     text: root.summary == "" ? "Nothing moving right now" : root.summary;
-                    color: Theme.text-3;
-                    font-family: Theme.mono;
-                    font-size: 10px;
-                    letter-spacing: 0.4px;
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: 500;
                     visible: root.downloads.length > 0;
                 }
             }
@@ -129,20 +595,68 @@ export component DownloadsScreen inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
                 spacing: 8px;
-                LinkButton {
-                    width: 76px;
-                    label: "PAUSE ALL";
+                GhostButton {
+                    width: 104px;
+                    label: "Pause all";
                     active: root.downloads.length > 0;
                     clicked => { root.pause-all(); }
                 }
-                LinkButton {
-                    width: 84px;
-                    label: "RESUME ALL";
+                GhostButton {
+                    width: 112px;
+                    label: "Resume all";
                     active: root.downloads.length > 0;
                     clicked => { root.resume-all(); }
                 }
                 GhostButton {
-                    width: 88px;
+                    width: 92px;
+                    label: "Settings";
+                    clicked => { root.settings-clicked(); }
+                }
+                PrimaryButton {
+                    width: 116px;
+                    label: "Add link";
+                    clicked => { root.add-clicked(); }
+                }
+            }
+        }
+
+        if root.width < 900px : VerticalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Downloads";
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-hero;
+                    font-weight: 700;
+                }
+                Text {
+                    text: root.summary == "" ? "Nothing moving right now" : root.summary;
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: 500;
+                    visible: root.downloads.length > 0;
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                GhostButton {
+                    width: 100px;
+                    label: "Pause all";
+                    active: root.downloads.length > 0;
+                    clicked => { root.pause-all(); }
+                }
+                GhostButton {
+                    width: 108px;
+                    label: "Resume all";
+                    active: root.downloads.length > 0;
+                    clicked => { root.resume-all(); }
+                }
+                GhostButton {
+                    width: 90px;
                     label: "Settings";
                     clicked => { root.settings-clicked(); }
                 }
@@ -155,7 +669,7 @@ export component DownloadsScreen inherits Rectangle {
         }
 
         if root.notice != "" : Rectangle {
-            height: 44px;
+            height: 48px;
             border-radius: Theme.radius-control;
             background: Theme.surface;
             border-width: 1px;
@@ -163,60 +677,63 @@ export component DownloadsScreen inherits Rectangle {
 
             HorizontalLayout {
                 padding-left: 14px;
-                padding-right: 8px;
+                padding-right: 6px;
                 spacing: 12px;
                 alignment: space-between;
                 Text {
                     text: root.notice;
                     color: Theme.text-2;
                     font-family: Theme.sans;
-                    font-size: 12px;
+                    font-size: Theme.size-body;
+                    font-weight: 500;
                     vertical-alignment: center;
                     wrap: word-wrap;
                     overflow: elide;
                 }
                 LinkButton {
-                    width: 62px;
-                    label: "DISMISS";
+                    width: 72px;
+                    label: "Dismiss";
                     clicked => { root.dismiss-notice(); }
                 }
             }
         }
 
-        HorizontalLayout {
+        if root.width >= 900px : HorizontalLayout {
             vertical-stretch: 1;
             spacing: 18px;
 
             // Category rail.
             VerticalLayout {
-                width: 164px;
+                width: 176px;
                 spacing: 4px;
                 MicroLabel {
-                    text: "SAVED IN";
-                    height: 22px;
+                    text: "CATEGORIES";
+                    height: 24px;
                     vertical-alignment: bottom;
                 }
                 RailItem {
                     label: "All downloads";
+                    count: root.total-downloads;
                     selected: root.selected-category < 0;
                     clicked => { root.category-clicked(-1); }
                 }
                 for category[i] in root.categories : RailItem {
                     label: category.name;
+                    count: category.count;
                     selected: root.selected-category == i;
                     clicked => { root.category-clicked(i); }
                 }
                 Rectangle { vertical-stretch: 1; background: transparent; }
                 Text {
                     text: "Each category keeps its own folder.";
-                    color: Theme.text-3;
+                    color: Theme.text-2;
                     font-family: Theme.sans;
-                    font-size: 10px;
+                    font-size: Theme.size-small;
+                    font-weight: 500;
                     wrap: word-wrap;
                 }
             }
 
-            // List card.
             Rectangle {
                 vertical-stretch: 1;
                 border-radius: Theme.radius-card;
@@ -224,118 +741,63 @@ export component DownloadsScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 clip: true;
+                DownloadsList {
+                    downloads: root.downloads;
+                    selected-category: root.selected-category;
+                    selected-gid: root.selected-gid;
+                    row-selected(gid) => { root.row-selected(gid); }
+                    row-toggle(gid) => { root.row-toggle(gid); }
+                    row-retry(gid) => { root.row-retry(gid); }
+                    row-open(gid) => { root.row-open(gid); }
+                    row-show(gid) => { root.row-show(gid); }
+                    row-remove-requested(gid, name, note) => { root.row-remove-requested(gid, name, note); }
+                }
+            }
+        }
 
-                if root.downloads.length == 0 : Rectangle {
-                    background: transparent;
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 8px;
-                        Text {
-                            text: root.selected-category < 0 ? "No downloads yet" : "Nothing in this category";
-                            color: Theme.text;
-                            font-family: Theme.sans;
-                            font-size: 16px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: "Paste a link to start your first download.";
-                            color: Theme.text-3;
-                            font-family: Theme.sans;
-                            font-size: 12px;
-                            horizontal-alignment: center;
-                        }
+        if root.width < 900px : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+
+            Flickable {
+                height: 38px;
+                content-width: compact-categories.preferred-width;
+                content-height: self.height;
+                compact-categories := HorizontalLayout {
+                    spacing: 6px;
+                    CategoryChip {
+                        label: "All downloads";
+                        count: root.total-downloads;
+                        selected: root.selected-category < 0;
+                        clicked => { root.category-clicked(-1); }
+                    }
+                    for category[i] in root.categories : CategoryChip {
+                        label: category.name;
+                        count: category.count;
+                        selected: root.selected-category == i;
+                        clicked => { root.category-clicked(i); }
                     }
                 }
+            }
 
-                if root.downloads.length > 0 : ListView {
-                    for row in root.downloads : Rectangle {
-                        height: 80px;
-
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            spacing: 18px;
-
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                spacing: 5px;
-                                Text {
-                                    text: row.name;
-                                    color: Theme.text;
-                                    font-family: Theme.sans;
-                                    font-size: 13px;
-                                    font-weight: 500;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: row.meta;
-                                    color: Theme.text-3;
-                                    font-family: Theme.mono;
-                                    font-size: 10px;
-                                    overflow: elide;
-                                }
-                            }
-
-                            VerticalLayout {
-                                width: 220px;
-                                alignment: center;
-                                spacing: 7px;
-                                HorizontalLayout {
-                                    height: 5px;
-                                    spacing: 2px;
-                                    for fill in row.pieces : BarPiece {
-                                        horizontal-stretch: 1;
-                                        fill: fill;
-                                        status: row.status;
-                                    }
-                                }
-                                Text {
-                                    text: (row.eta == "" || row.eta == "—") ? row.speed : row.speed + "  ·  " + row.eta;
-                                    color: Theme.text-2;
-                                    font-family: Theme.mono;
-                                    font-size: 10px;
-                                    overflow: elide;
-                                }
-                            }
-
-                            HorizontalLayout {
-                                width: 112px;
-                                alignment: end;
-                                spacing: 2px;
-                                LinkButton {
-                                    width: 54px;
-                                    label: row.action;
-                                    clicked => { root.row-action(row.gid); }
-                                }
-                                LinkButton {
-                                    width: 52px;
-                                    label: "CANCEL";
-                                    visible: row.can-cancel;
-                                    clicked => { root.row-cancel(row.gid); }
-                                }
-                            }
-
-                            Text {
-                                width: 96px;
-                                text: row.status;
-                                color: row.status == "Failed" ? Theme.text-2 : Theme.text-3;
-                                font-family: Theme.mono;
-                                font-size: 9px;
-                                letter-spacing: 0.7px;
-                                horizontal-alignment: right;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                        }
-
-                        Rectangle {
-                            y: parent.height - 1px;
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                    }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.radius-card;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+                DownloadsList {
+                    downloads: root.downloads;
+                    selected-category: root.selected-category;
+                    selected-gid: root.selected-gid;
+                    compact: true;
+                    row-selected(gid) => { root.row-selected(gid); }
+                    row-toggle(gid) => { root.row-toggle(gid); }
+                    row-retry(gid) => { root.row-retry(gid); }
+                    row-open(gid) => { root.row-open(gid); }
+                    row-show(gid) => { root.row-show(gid); }
+                    row-remove-requested(gid, name, note) => { root.row-remove-requested(gid, name, note); }
                 }
             }
         }

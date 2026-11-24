@@ -168,6 +168,57 @@ Installer (milestone 6):
   archive and the installer unpacks it. Setup is not code-signed yet, so
   SmartScreen can warn (documented in the README).
 
+Redesign pass (after milestone 6):
+
+- Scope: the Downloads and Settings screens only, still native Slint with the
+  existing monochrome tokens. No webview, CSS, accent colour or semantic colour
+  was added. Each screen still has exactly one filled primary button.
+- Type scale: body 14 px, file names 16 px, meta and hints 13 px, hero 30 px.
+  Nothing is below 12 px. Uppercase mono labels are reserved for 12 px section
+  tags; mono is otherwise used only for counts, percentages and speeds.
+- Download rows are 76 px high (88 px in the narrow stacked layout) and follow
+  `[icon tile] [name + meta] [pieces + percent] [status] [actions]`, centred on
+  the cross axis. The tile is a 36 px outlined square with a short category
+  label. Active meta is size, speed and time left; completed rows show the
+  final size once and never repeat "4.0 KB of 4.0 KB".
+- Status is never colour-only. Downloading uses a solid fill and down arrow,
+  paused a striped fill and pause mark, queued a hollow outline and clock,
+  failed a dashed outline, `!` and a plain reason, and completed a check with no
+  bar. Remove opens a confirmation modal and is visually separate from status.
+- Rows have hover, a 2 px selection/focus outline, a divider, 32 px icon actions
+  with tooltips and accessible labels, and a custom 8 px scrollbar. The header
+  summary is the two-part "N downloads · N completed". The category rail shows
+  counts, an active surface and a 2 px left bar.
+- Settings keeps a 720 px card and a 216 px group rail on wide windows. Defaults
+  sit inline with the description, Reset appears only on changed rows, and the
+  Changed filter is outlined when off and filled with its count when on. The
+  list has an 8 px scrollbar. The toggle is a filled light track in dark mode
+  and a dark filled track in light mode, with the knob always contrasting.
+- Responsive breakpoint is 900 px. At 700 px the Downloads sidebar becomes a
+  chip strip that fits all six categories without clipping, and the progress
+  area stacks inside the name column. The Settings toolbar wraps, the group
+  rail becomes a horizontally scrollable chip strip with its own 8 px track,
+  and the card takes the full width. No text overlaps or clips at 1136/1116 or
+  700 px.
+- Token contrast was checked with the WCAG relative-luminance formula. The
+  lowest text pair is light-theme `text-3` on `surface` at **4.89:1**; all other
+  text pairs are higher, so every body, meta and hint token clears 4.5:1 in both
+  themes.
+- Verified at 0, 4, 5, 6, 9, 150 and 200 rows, in dark and light themes, at
+  1136/1116 and 700 px. The 200-row run exercised ListView scrolling and the
+  custom thumb. Downloading, paused, queued, failed and completed states were
+  captured, as were selection/focus, the remove confirmation, the empty state
+  and the Changed filter with Reset rows.
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D
+  warnings` and `cargo test --workspace` pass (58 app tests and 6 host tests).
+- Screenshots: `design/screenshots/redesign-downloads-*.png`,
+  `redesign-settings*.png` and `redesign-confirm-remove.png`. Before captures
+  remain in the milestone 2/3/5 files.
+- The 200-row debug build used about 141 MB of private working set. That is a
+  debug-build number with a large row model, not a release budget measurement;
+  the release figures in the table above still come from the pre-redesign
+  8-row run. Re-measure a release build before treating the redesign as free.
+
 ## Verification gaps
 
 - Store publishing, Firefox signing, code signing and auto-update hosting need

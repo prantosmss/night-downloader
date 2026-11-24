@@ -2,21 +2,28 @@
 export struct DownloadRow {
     gid: string,
     name: string,
+    // Size and category, plus speed and time left while a download is moving.
     meta: string,
+    // The same line without speed and time left, for narrow windows.
+    meta-short: string,
     category: string,
+    // Short tile label chosen from the category, for example "DOC".
+    icon: string,
     progress: float,
     // Fill amount for each piece of the bar, one per connection.
     pieces: [float],
-    speed: string,
-    eta: string,
+    percent: string,
     status: string,
-    action: string,
-    can-cancel: bool,
+    // 0 = queued, 1 = downloading, 2 = paused, 3 = complete, 4 = failed.
+    state: int,
+    // Plain-language reason, only set for failed rows.
+    failure: string,
 }
 
 export struct CategoryRow {
     name: string,
     folder: string,
+    count: int,
 }
 
 export struct SettingRow {

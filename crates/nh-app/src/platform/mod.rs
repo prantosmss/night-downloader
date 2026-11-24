@@ -1,7 +1,7 @@
 //! Small OS-specific helpers. Windows is the first target; other platforms
 //! fall back to harmless defaults until they are supported properly.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
@@ -56,6 +56,49 @@ pub fn default_download_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     home.join("Downloads").join("NH Downloader")
+}
+
+/// Ask Windows to open a finished file with whatever app owns it.
+pub fn open_path(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(path)
+            .spawn()
+            .with_context(|| format!("opening {}", path.display()))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .with_context(|| format!("opening {}", path.display()))?;
+        Ok(())
+    }
+}
+
+/// Open the containing folder with the file selected.
+pub fn show_in_folder(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let mut argument = std::ffi::OsString::from("/select,");
+        argument.push(path);
+        std::process::Command::new("explorer.exe")
+            .arg(argument)
+            .spawn()
+            .with_context(|| format!("showing {}", path.display()))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let folder = path.parent().unwrap_or(path);
+        std::process::Command::new("xdg-open")
+            .arg(folder)
+            .spawn()
+            .with_context(|| format!("showing {}", folder.display()))?;
+        Ok(())
+    }
 }
 
 /// Locate the bundled download component. Never shown to users.

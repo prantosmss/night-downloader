@@ -45,6 +45,8 @@ pub struct Download {
     pub name: String,
     /// Friendly category name, chosen when the download was added.
     pub category: String,
+    /// Original link, kept so a failed row can be tried again.
+    pub url: String,
     /// Full path reported by the component, used for space reservation.
     pub path: Option<String>,
     /// True once the app has reserved room for the file.
@@ -67,6 +69,7 @@ impl Download {
             gid,
             name,
             category: category.into(),
+            url: String::new(),
             path: None,
             reserved: false,
             completed: 0,
@@ -94,26 +97,28 @@ impl Download {
         }
     }
 
-    /// The one action offered on this row. Cancel/remove is offered separately.
-    pub fn action_label(&self) -> &'static str {
+    /// Stable number handed to the UI, which draws the matching shape.
+    pub fn state_code(&self) -> i32 {
         match self.state {
-            State::Downloading | State::Queued => "Pause",
-            State::Paused => "Resume",
-            State::Complete | State::Failed => "Remove",
+            State::Queued => 0,
+            State::Downloading => 1,
+            State::Paused => 2,
+            State::Complete => 3,
+            State::Failed => 4,
         }
     }
 
-    pub fn can_cancel(&self) -> bool {
-        matches!(
-            self.state,
-            State::Downloading | State::Queued | State::Paused
-        )
-    }
-
-    /// "112 of 412 MB", or "31 MB downloaded" while the size is unknown.
+    /// "112 of 412 MB", or a single size once the file is finished.
     pub fn size_text(&self) -> String {
+        if self.state == State::Complete {
+            return human_bytes(self.total.max(self.completed));
+        }
         if self.total == 0 {
-            format!("{} downloaded", human_bytes(self.completed))
+            if self.completed == 0 {
+                "Size unknown".to_owned()
+            } else {
+                format!("{} downloaded", human_bytes(self.completed))
+            }
         } else {
             format!(
                 "{} of {}",
@@ -123,7 +128,7 @@ impl Download {
         }
     }
 
-    /// Speed under the progress bar. Only running downloads show text here:
+    /// Speed beside the progress bar. Only running downloads show text here:
     /// the status column already names every other state, so repeating it
     /// would put the same word on one row twice.
     pub fn speed_text(&self) -> String {
@@ -136,16 +141,65 @@ impl Download {
 
     pub fn eta_text(&self) -> String {
         if self.state != State::Downloading || self.speed == 0 || self.total == 0 {
-            return "—".to_owned();
+            return String::new();
         }
         let remaining = self.total.saturating_sub(self.completed);
-        human_eta(remaining / self.speed)
+        format!("{} left", human_eta(remaining / self.speed))
+    }
+
+    /// The line under a file name. Speed and time left only appear while a
+    /// download is moving, and the category makes every row scannable.
+    pub fn meta_text(&self) -> String {
+        match self.state {
+            State::Downloading => {
+                let mut parts = vec![self.size_text()];
+                let speed = self.speed_text();
+                if !speed.is_empty() {
+                    parts.push(speed);
+                }
+                let eta = self.eta_text();
+                if !eta.is_empty() {
+                    parts.push(eta);
+                }
+                parts.push(self.category.clone());
+                parts.join(" · ")
+            }
+            State::Failed => {
+                format!("{} · {}", self.category, failure_reason(self.error_code))
+            }
+            _ => format!("{} · {}", self.size_text(), self.category),
+        }
+    }
+
+    /// The same line without speed and time left, for narrow windows.
+    pub fn meta_short(&self) -> String {
+        match self.state {
+            State::Failed => {
+                format!("{} · {}", self.category, failure_reason(self.error_code))
+            }
+            _ => format!("{} · {}", self.size_text(), self.category),
+        }
+    }
+
+    pub fn percent_text(&self) -> String {
+        format!("{}%", (self.progress() * 100.0).round() as u32)
     }
 
     /// A plain sentence for a failed download, never a raw code.
     pub fn failure_text(&self, error_code: u64) -> String {
         let reason = failure_reason(error_code);
         format!("{} · {reason}", self.name)
+    }
+}
+
+/// A short tile label that tells the file type at a glance.
+pub fn category_short(category: &str) -> &'static str {
+    match category {
+        "Documents" => "DOC",
+        "Music" => "MUS",
+        "Video" => "VID",
+        "Programs" => "APP",
+        _ => "FILE",
     }
 }
 
@@ -327,6 +381,55 @@ mod tests {
         assert_eq!(human_eta(5), "5s");
         assert_eq!(human_eta(192), "3m 12s");
         assert_eq!(human_eta(3900), "1h 5m");
+        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
+        download.state = State::Downloading;
+        download.total = 4_000;
+        download.completed = 1_000;
+        download.speed = 1_000;
+        assert_eq!(download.eta_text(), "3s left");
+    }
+
+    #[test]
+    fn finished_rows_show_one_size_and_no_repeated_total() {
+        let mut download = Download::new("1".into(), "file.bin".into(), "Documents");
+        download.state = State::Complete;
+        download.total = 4_096;
+        download.completed = 4_096;
+        assert_eq!(download.size_text(), "4.0 KB");
+        assert_eq!(download.meta_text(), "4.0 KB · Documents");
+        assert!(!download.meta_text().contains("of 4.0 KB"));
+    }
+
+    #[test]
+    fn active_rows_show_size_speed_time_and_category() {
+        let mut download = Download::new("1".into(), "file.bin".into(), "Video");
+        download.state = State::Downloading;
+        download.total = 4 * 1024 * 1024;
+        download.completed = 1024 * 1024;
+        download.speed = 850 * 1024;
+        let meta = download.meta_text();
+        assert!(meta.starts_with("1.0 MB of 4.0 MB · 850.0 KB/s · "));
+        assert!(meta.ends_with(" · Video"));
+        assert_eq!(download.percent_text(), "25%");
+    }
+
+    #[test]
+    fn short_meta_drops_speed_and_time_but_keeps_category() {
+        let mut download = Download::new("1".into(), "file.bin".into(), "Programs");
+        download.state = State::Downloading;
+        download.total = 4 * 1024 * 1024;
+        download.completed = 1024 * 1024;
+        download.speed = 850 * 1024;
+        assert_eq!(download.meta_short(), "1.0 MB of 4.0 MB · Programs");
+    }
+
+    #[test]
+    fn tile_labels_are_short_and_monochrome() {
+        assert_eq!(category_short("Documents"), "DOC");
+        assert_eq!(category_short("Music"), "MUS");
+        assert_eq!(category_short("Video"), "VID");
+        assert_eq!(category_short("Programs"), "APP");
+        assert_eq!(category_short("Other"), "FILE");
     }
 
     #[test]

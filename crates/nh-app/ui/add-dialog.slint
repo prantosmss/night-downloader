@@ -28,8 +28,8 @@ export component AddDialog inherits Rectangle {
             alignment: center;
 
             Rectangle {
-                width: 500px;
-                height: 352px;
+                width: 540px;
+                height: 430px;
             border-radius: Theme.radius-card;
             background: Theme.surface;
             border-width: 1px;
@@ -40,8 +40,8 @@ export component AddDialog inherits Rectangle {
             TouchArea { }
 
             VerticalLayout {
-                padding: 22px;
-                spacing: 13px;
+                padding: 26px;
+                spacing: 14px;
 
                 HorizontalLayout {
                     alignment: space-between;
@@ -60,18 +60,18 @@ export component AddDialog inherits Rectangle {
                     text: "Add a download";
                     color: Theme.text;
                     font-family: Theme.sans;
-                    font-size: 24px;
+                    font-size: Theme.size-title;
                     font-weight: 700;
                 }
                 Text {
                     text: "Paste a link. It is saved in the folder for its type.";
                     color: Theme.text-3;
                     font-family: Theme.sans;
-                    font-size: 11px;
+                    font-size: Theme.size-small;
                 }
 
                 Field {
-                    height: 44px;
+                    height: 48px;
                     value: root.url;
                     placeholder: "https://example.com/file.zip";
                     edited(value) => { root.url = value; }
@@ -94,14 +94,13 @@ export component AddDialog inherits Rectangle {
                     }
                 }
 
-                Text {
+                if root.error != "" : Text {
                     text: root.error;
                     color: Theme.text-2;
                     font-family: Theme.sans;
-                    font-size: 11px;
+                    font-size: Theme.size-small;
                     wrap: word-wrap;
-                    height: 28px;
-                    visible: root.error != "";
+                    height: 32px;
                 }
 
                 Rectangle { vertical-stretch: 1; background: transparent; }
@@ -110,12 +109,12 @@ export component AddDialog inherits Rectangle {
                     alignment: end;
                     spacing: 8px;
                     GhostButton {
-                        width: 92px;
+                        width: 104px;
                         label: "Cancel";
                         clicked => { root.cancel(); }
                     }
                     PrimaryButton {
-                        width: 148px;
+                        width: 164px;
                         label: "Start download";
                         clicked => { root.submit(root.url, root.selected-category); }
                     }
