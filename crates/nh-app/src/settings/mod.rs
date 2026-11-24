@@ -61,6 +61,12 @@ pub struct OptionDef {
     /// Raw options are hidden until the user asks for them.
     #[serde(default)]
     pub advanced: bool,
+    /// "caution" marks an option that can overwrite files or weaken safety.
+    #[serde(default)]
+    pub risk: Option<String>,
+    /// One plain sentence shown when the option is risky.
+    #[serde(default)]
+    pub warning: String,
 }
 
 pub fn load_embedded() -> Result<Vec<OptionDef>> {

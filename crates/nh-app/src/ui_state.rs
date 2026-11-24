@@ -226,6 +226,13 @@ impl SettingsView {
         }
     }
 
+    /// Empty-state action: drop every filter so the list has content again.
+    pub fn clear_filters(&mut self) {
+        self.search.clear();
+        self.changed_only = false;
+        self.group = ALL.to_owned();
+    }
+
     /// The selected rail index, always valid for `groups`.
     pub fn selected_group(&self, groups: &[GroupRow]) -> i32 {
         groups
@@ -404,6 +411,8 @@ impl SettingsView {
                 default: "Like Windows".into(),
                 advanced: false,
                 restart: false,
+                caution: false,
+                warning: "".into(),
                 wide: false,
             });
         }
@@ -427,6 +436,8 @@ impl SettingsView {
                 default: "Off".into(),
                 advanced: false,
                 restart: false,
+                caution: false,
+                warning: "".into(),
                 wide: false,
             });
         }
@@ -461,6 +472,8 @@ impl SettingsView {
                 default: default_folder(&category.name).display().to_string().into(),
                 advanced: false,
                 restart: false,
+                caution: false,
+                warning: "".into(),
                 wide: true,
             })
             .collect()
@@ -484,6 +497,8 @@ impl SettingsView {
             default: display_default(option).into(),
             advanced: option.advanced,
             restart: option.scope == Scope::AfterRestart,
+            caution: option.risk.as_deref() == Some("caution"),
+            warning: option.warning.clone().into(),
             wide: matches!(
                 option.kind,
                 OptionKind::Path | OptionKind::List | OptionKind::Url | OptionKind::Text
@@ -515,6 +530,8 @@ fn heading(name: &str) -> SettingRow {
         default: "".into(),
         advanced: false,
         restart: false,
+        caution: false,
+        warning: "".into(),
         wide: false,
     }
 }

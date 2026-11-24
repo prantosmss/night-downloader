@@ -74,14 +74,14 @@
     "scope": "each_download"
   },
   "lowest-speed-limit": {
-    "label": "Give up on slow downloads",
+    "label": "Minimum speed",
     "description": "Stop when a download stays below this speed. 0 means never.",
     "type": "size",
     "category": "General",
     "scope": "each_download"
   },
   "max-file-not-found": {
-    "label": "Stop after missing files",
+    "label": "Give up after repeated missing files",
     "description": "Stop trying after this many file-not-found answers. 0 means no limit.",
     "type": "int",
     "category": "General",
@@ -106,7 +106,9 @@
     "description": "Refuse secure sites with an invalid certificate.",
     "type": "bool",
     "category": "Network",
-    "scope": "after_restart"
+    "scope": "after_restart",
+    "risk": "caution",
+    "warning": "Turning this off lets downloads accept unsafe websites."
   },
   "min-tls-version": {
     "label": "Oldest secure connection",
@@ -114,6 +116,8 @@
     "type": "enum",
     "category": "Network",
     "scope": "after_restart",
+    "risk": "caution",
+    "warning": "Older security versions are less safe. Keep TLS 1.2 or newer.",
     "choices": [
       { "value": "TLSv1.1", "label": "TLS 1.1 (older)" },
       { "value": "TLSv1.2", "label": "TLS 1.2 (recommended)" },
@@ -144,7 +148,9 @@
     "description": "Start again instead of keeping what was already downloaded.",
     "type": "bool",
     "category": "Saving files",
-    "scope": "each_download"
+    "scope": "each_download",
+    "risk": "caution",
+    "warning": "This can replace a file you already have."
   },
   "auto-file-renaming": {
     "label": "Rename duplicate files",

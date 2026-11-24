@@ -9,8 +9,17 @@
         "scope":  "each_download"
     },
     {
+        "name":  "max-file-not-found",
+        "label":  "Give up after repeated missing files",
+        "description":  "Stop trying after this many file-not-found answers. 0 means no limit.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "General",
+        "scope":  "each_download"
+    },
+    {
         "name":  "lowest-speed-limit",
-        "label":  "Give up on slow downloads",
+        "label":  "Minimum speed",
         "description":  "Stop when a download stays below this speed. 0 means never.",
         "type":  "size",
         "default":  "0",
@@ -23,15 +32,6 @@
         "description":  "Pick up where an earlier download stopped.",
         "type":  "bool",
         "default":  "true",
-        "category":  "General",
-        "scope":  "each_download"
-    },
-    {
-        "name":  "max-file-not-found",
-        "label":  "Stop after missing files",
-        "description":  "Stop trying after this many file-not-found answers. 0 means no limit.",
-        "type":  "int",
-        "default":  "0",
         "category":  "General",
         "scope":  "each_download"
     },
@@ -489,7 +489,9 @@
         "type":  "bool",
         "default":  "false",
         "category":  "Saving files",
-        "scope":  "each_download"
+        "scope":  "each_download",
+        "risk":  "caution",
+        "warning":  "This can replace a file you already have."
     },
     {
         "name":  "remote-time",
@@ -507,7 +509,9 @@
         "type":  "bool",
         "default":  "true",
         "category":  "Network",
-        "scope":  "after_restart"
+        "scope":  "after_restart",
+        "risk":  "caution",
+        "warning":  "Turning this off lets downloads accept unsafe websites."
     },
     {
         "name":  "timeout",
@@ -539,7 +543,9 @@
                             "value":  "TLSv1.3",
                             "label":  "TLS 1.3 (newest)"
                         }
-                    ]
+                    ],
+        "risk":  "caution",
+        "warning":  "Older security versions are less safe. Keep TLS 1.2 or newer."
     },
     {
         "name":  "connect-timeout",

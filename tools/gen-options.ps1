@@ -118,6 +118,8 @@ foreach ($block in $blocks) {
                 [ordered]@{ value = [string]$_.value; label = [string]$_.label }
             })
         }
+        if ($copy.risk) { $entry.risk = [string]$copy.risk }
+        if ($copy.warning) { $entry.warning = [string]$copy.warning }
     } else {
         $entry.advanced = $true
     }
