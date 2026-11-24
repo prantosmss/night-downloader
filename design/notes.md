@@ -126,7 +126,7 @@ Core and UI (milestone 2):
 
 Settings (milestone 3):
 
-- The generated list has 165 download options plus 7 app rows (172 total). 23
+- The generated list has 165 download options plus 8 app rows (173 total). 23
   options have friendly first-class labels; the other 142 are behind Advanced.
 - Search, group rail, Changed filter, per-row reset, restart banner, Appearance
   and Folders screens work, with unit tests covering filtering, validation,
@@ -160,13 +160,14 @@ Installer (milestone 6):
   Chromium and Firefox add-on folders were present.
 - The portable ZIP was extracted and installed separately with `-NoLaunch`, and
   the same checks passed.
-- `uninstall.ps1 -Quiet -RemoveSettings` removed the app, data, shortcuts,
-  registrations and uninstall entry after both paths. The
-  `Downloads\NH Downloader` files survived, as promised.
-- Setup is an IExpress package around the same files as the portable ZIP.
-  IExpress flattens folders, so the setup carries the add-on as one small
-  archive and the installer unpacks it. Setup is not code-signed yet, so
-  SmartScreen can warn (documented in the README).
+- The Inno Setup 6 setup was installed and uninstalled silently. App files,
+  Start Menu and desktop shortcuts, uninstall entry, native-host registrations
+  and both the Chromium and Firefox add-on folders were present. Uninstall
+  removed the app, shortcuts, registrations and generated manifests while
+  keeping settings and downloads.
+- Setup is an Inno Setup 6 per-user package. It uses the dark wizard images,
+  follows the system theme, and is not code-signed yet, so SmartScreen can warn
+  (documented in the README).
 
 Redesign pass (after milestone 6, partly superseded by the design-system pass below):
 
@@ -254,7 +255,7 @@ Design-system pass (Parts A to E, after milestone 6):
   present in `data/aria2-options.json`. Risky rows show a warning triangle and a
   plain warning line; friendly wording was corrected ("Give up after repeated
   missing files", "Minimum speed"). The generated list still has 165 download
-  options plus 7 app rows, 23 with friendly first-class labels.
+  options plus 8 app rows, 23 with friendly first-class labels.
 - Extension: `ui.css` now uses the same semantic tokens, 14px body, 12px minimum,
   flat outlined choice pills and a warning banner. The popup keeps one primary
   button ("Open NH Downloader"); Settings stays outlined. A failure status uses
@@ -276,7 +277,7 @@ Design-system pass (Parts A to E, after milestone 6):
   light-theme `text-3` on `surface` at **4.89:1**; all body, meta, hint and
   semantic text pairs clear 4.5:1 in both themes.
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
-  and `cargo test --workspace` pass (59 app tests and 6 host tests).
+  and `cargo test --workspace` pass (64 app tests and 6 host tests).
 - Screenshots: `progress-before-dark/light.png` and
   `progress-after-dark/light.png` show the bar fix; `progress-scale-dark/light.png`
   shows the exact stops; `ds-downloads-states-*`, `ds-settings-*`,
@@ -287,6 +288,40 @@ Design-system pass (Parts A to E, after milestone 6):
   table above are still the pre-redesign release numbers; the 141 MB figure is a
   debug build with 200 rows and is not a budget result.
 
+Browser setup in the app (after milestone 6):
+
+- Chrome 158 shows its profile picker when `chrome://extensions` is launched
+  while Chrome is not running. The setup dialog therefore asks the user to open
+  a new tab in their browser first. The extension page then opens in the profile
+  the user already chose. This also works when the browser uses a custom user
+  data folder set by policy or a registry entry: the app launches the browser's
+  own executable, so that folder is used, and the new-tab step only selects the
+  profile before the page opens.
+- Chrome, Edge and Brave block silent local add-on installs. The dialog is a
+  guide, not automation: it opens the browser page and the add-on folder, and
+  the user completes the browser's own Load unpacked step. No enterprise policy
+  is written, so the browser never looks managed.
+- The add-on sends a `hello` message through the native host after it loads.
+  The dialog changes from "Waiting for the extension" to "Connected". The
+  message only updates the setup state; the add-on does not start the app on
+  browser startup.
+- The setup installs the add-on files and native-host registrations, then
+  launches the app. It no longer has a browser page of its own.
+- The installed app was opened through Settings > Browser > Set up. It detected
+  Chrome, opened `chrome://extensions` and the installed
+  `%LOCALAPPDATA%\Programs\NH Downloader\browser` folder, and showed that folder
+  in the dialog rather than the repository copy.
+- A framed `hello` message through `nh-host` returned `{"ok":true}` and changed
+  the live dialog to "Connected" (`browser-connected-live.png`). A fresh
+  `--load-extension` run with branded Chrome 158 was blocked, so loading the
+  unpacked add-on and its own install-time hello still needs a manual browser
+  check (see Verification gaps).
+- Screenshots: `browser-settings-dark.png`, `browser-step0-dark/light.png`,
+  `browser-step1-dark/light.png`, `browser-connected-dark/light.png`,
+  `browser-step0-dark-700.png`, `browser-step1-dark-700.png`,
+  `browser-firefox-dark.png`, `browser-real-step0/1.png`,
+  `browser-installed-step0/1.png` and `browser-connected-live.png`.
+
 ## Verification gaps
 
 - Store publishing, Firefox signing, code signing and auto-update hosting need
@@ -294,6 +329,10 @@ Design-system pass (Parts A to E, after milestone 6):
 - Chrome and Edge 157/158 branded builds no longer accept unpacked extensions
   from `--load-extension`. The browser tests used Chrome for Testing 158 with
   the same Chromium manifest. Final store-install behavior still needs a check.
+- The add-on's own install-time `hello` was not observed in branded Chrome
+  because an unpacked add-on cannot be loaded from the command line here. The
+  app's handling was verified with a framed `hello` through `nh-host`; a manual
+  Load unpacked run should confirm the call from `background.js`.
 - FAT32, exFAT and SMB reservation paths, and post-reboot cold start remain
   untested. Internet Download Manager is not installed here, so no direct
   comparison was possible; run both on the same machine before treating the

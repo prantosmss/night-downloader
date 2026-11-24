@@ -31,7 +31,7 @@ When adding any UI text, ask: would my non-technical relative understand this? I
 - Engine: `aria2c` as a child process (bundled binary), controlled over JSON-RPC on WebSocket, bound to `127.0.0.1` only, with a random secret per session. Only the Rust core talks to it. The UI and the browser extension never touch it directly.
 - Use aria2's push notifications (download started, paused, completed, error) plus throttled `tellActive` polling. Do not poll when the window is hidden.
 - Close to tray destroys the window. When the window is closed only the small core and the engine stay alive.
-- Extension: Manifest V3 plus Native Messaging, talking to a tiny `nh-host` binary that forwards to the running app (starting it if needed). The installer registers the host for Chrome, Edge, Brave and Firefox so users never copy IDs or set ports.
+- Extension: Manifest V3 plus Native Messaging, talking to a tiny `nh-host` binary that forwards to the running app (starting it if needed). The setup registers the host for Chrome, Edge, Brave and Firefox so users never copy IDs or set ports. Chrome, Edge and Brave do not let a setup program add a local extension silently, so the app's Settings > Browser flow opens the browser's own page and the add-on folder for the one-time "Load unpacked" step; a store listing removes that step.
 - Windows first. Keep OS-specific code behind small modules (`platform/`) so macOS/Linux can follow, but do not spend time on them yet.
 
 ### 3.1 Workspace layout
@@ -48,12 +48,12 @@ crates/nh-app/              the application (UI, core, engine supervisor)
   src/model/                download list model shown by the UI
   src/ui_state.rs           settings screen state (search, groups, reset)
   src/ipc.rs                local pipe used by the browser helper
-  src/platform/             Windows helpers (theme, reservation, instance)
+  src/platform/             Windows helpers (theme, reservation, instance, browsers)
 crates/nh-host/             tiny native messaging host for the extension
 data/aria2-options.json     option schema (friendly names, scope, defaults)
 data/option-friendly.json   reviewed labels and descriptions for everyday options
 extension/                  MV3 browser extension (Chrome/Edge/Brave, Firefox)
-installer/                  per-user install/uninstall and release packaging
+installer/                  per-user Inno Setup script, portable ZIP installer, release packaging
 tools/                      schema generator and asset helpers
 assets/                     logo files (dark and light)
 design/                     design notes and link to the UI mock
@@ -74,6 +74,8 @@ Multi-connection downloads, pause/resume, queue, categories with save folders, p
 
 ### 4.4 Extension
 Intercept browser downloads, cancel the browser's own, and hand over URL, referrer, cookies, user agent and headers so signed and logged-in links work. Right-click "Download with NH". Rules by file type, minimum size, and site allow/ignore lists. If the app is not running, start it through the host. If that fails, let the browser download normally. MV3 limits blocking `webRequest`, so use the downloads API.
+
+The setup installs the add-on files and registers the native host. The app owns the guided connection flow: Settings > Browser > Set up. The dialog first asks the user to open a new tab in their browser, so the browser is already running on the right profile; otherwise Chrome can show its profile picker. Then it opens that browser's extension page and the add-on folder. The user completes the browser's own "Load unpacked" step. When the add-on loads, it sends a small "hello" through the host and the dialog shows "Connected". Do not fake this with UI automation or enterprise policy: Chrome and Edge block silent local extension installs, and a policy would make the app look managed. The manual step goes away when the add-on is in each store.
 
 ## 5. Design system
 
@@ -151,6 +153,6 @@ Compare against IDM on the same machine. If a budget is missed, say so plainly a
 1. Spike: Slint window with the dark tokens and a Bengali filename row; start the engine; add one download and watch it progress; test fast space reservation on NTFS; measure memory.
 2. Core: download list, Add dialog, queue, categories, tray and close-to-tray, pause/resume.
 3. Settings: schema generator, generated settings screens, Reset, Changed filter, restart banner.
-4. Extension: host binary, per-browser registration in the installer, Chrome and Edge first, then Firefox.
+4. Extension: host binary, per-browser registration in the setup, a guided add-on step, Chrome and Edge first, then Firefox.
 5. Polish: light theme, motion, reduced motion, performance pass against the budgets.
 6. Release: installer, auto-update, store submissions.
