@@ -1,6 +1,6 @@
 // Modal that asks for a link and an optional category.
 import { Theme } from "tokens.slint";
-import { MicroLabel, PrimaryButton, GhostButton, LinkButton, Chip, Field } from "components.slint";
+import { SectionLabel, PrimaryButton, SecondaryButton, Chip, TextField, Banner, DialogShell } from "components.slint";
 import { CategoryRow } from "types.slint";
 
 export component AddDialog inherits Rectangle {
@@ -14,113 +14,84 @@ export component AddDialog inherits Rectangle {
     // Empty means "choose the folder from the file type".
     in-out property <string> selected-category: "";
 
-    background: Theme.scrim;
+    DialogShell {
+        title: "Add a download";
+        dialog-width: 540px;
+        dialog-height: 470px;
+        cancel => { root.cancel(); }
 
-    TouchArea {
-        clicked => { root.cancel(); }
-    }
+        Text {
+            text: "Paste a link. It is saved in the folder for its type.";
+            color: Theme.text-2;
+            font-family: Theme.sans;
+            font-size: Theme.size-small;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+        }
 
-    VerticalLayout {
-        alignment: center;
-        padding: 24px;
-
-        HorizontalLayout {
-            alignment: center;
-
-            Rectangle {
-                width: 540px;
-                height: 430px;
-            border-radius: Theme.radius-card;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
-
-            // Absorbs clicks on empty card space so the veil behind does not
-            // treat them as "cancel".
-            TouchArea { }
-
-            VerticalLayout {
-                padding: 26px;
-                spacing: 14px;
-
-                HorizontalLayout {
-                    alignment: space-between;
-                    MicroLabel {
-                        text: "NH / ADD";
-                        vertical-alignment: center;
-                    }
-                    LinkButton {
-                        width: 48px;
-                        label: "CLOSE";
-                        clicked => { root.cancel(); }
-                    }
-                }
-
-                Text {
-                    text: "Add a download";
-                    color: Theme.text;
-                    font-family: Theme.sans;
-                    font-size: Theme.size-title;
-                    font-weight: 700;
-                }
-                Text {
-                    text: "Paste a link. It is saved in the folder for its type.";
-                    color: Theme.text-3;
-                    font-family: Theme.sans;
-                    font-size: Theme.size-small;
-                }
-
-                Field {
-                    height: 48px;
-                    value: root.url;
-                    placeholder: "https://example.com/file.zip";
-                    edited(value) => { root.url = value; }
-                    committed(value) => { root.url = value; }
-                }
-
-                MicroLabel { text: "SAVED IN"; }
-
-                HorizontalLayout {
-                    spacing: 4px;
-                    Chip {
-                        label: "Automatic";
-                        selected: root.selected-category == "";
-                        clicked => { root.selected-category = ""; }
-                    }
-                    for category[i] in root.categories : Chip {
-                        label: category.name;
-                        selected: root.selected-category == category.name;
-                        clicked => { root.selected-category = category.name; }
-                    }
-                }
-
-                if root.error != "" : Text {
-                    text: root.error;
-                    color: Theme.text-2;
-                    font-family: Theme.sans;
-                    font-size: Theme.size-small;
-                    wrap: word-wrap;
-                    height: 32px;
-                }
-
-                Rectangle { vertical-stretch: 1; background: transparent; }
-
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-                    GhostButton {
-                        width: 104px;
-                        label: "Cancel";
-                        clicked => { root.cancel(); }
-                    }
-                    PrimaryButton {
-                        width: 164px;
-                        label: "Start download";
-                        clicked => { root.submit(root.url, root.selected-category); }
-                    }
-                }
+        VerticalLayout {
+            spacing: Theme.space-1;
+            Text {
+                text: "Link";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-semibold;
+            }
+            TextField {
+                value: root.url;
+                placeholder: "https://example.com/file.zip";
+                invalid: root.error != "";
+                edited(value) => { root.url = value; }
+                committed(value) => { root.url = value; }
             }
         }
+
+        if root.error != "" : Banner {
+            tone: 2;
+            message: root.error;
+        }
+
+        SectionLabel { text: "Save in"; }
+
+        GridLayout {
+            spacing: Theme.space-2;
+            for choice[i] in root.categories : Chip {
+                row: i / 3;
+                col: Math.mod(i, 3);
+                label: choice.name;
+                centered: true;
+                selected: root.selected-category == choice.name;
+                clicked => { root.selected-category = choice.name; }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Chip {
+                width: 120px;
+                label: "Automatic";
+                centered: true;
+                selected: root.selected-category == "";
+                clicked => { root.selected-category = ""; }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; background: transparent; }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-2;
+            SecondaryButton {
+                width: 104px;
+                label: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            PrimaryButton {
+                width: 120px;
+                label: "Add";
+                clicked => { root.submit(root.url, root.selected-category); }
+            }
         }
     }
 }

@@ -1,91 +1,76 @@
-// A small confirmation before a download leaves the list. Removing an
-// unfinished download also deletes its partial file, so it deserves a stop.
+// A small confirmation before a download leaves the list. Finished files can
+// also be deleted, but only when the user ticks that choice.
 import { Theme } from "tokens.slint";
-import { PrimaryButton, GhostButton } from "components.slint";
+import { PrimaryButton, SecondaryButton, Toggle, DialogShell } from "components.slint";
 
 export component ConfirmDialog inherits Rectangle {
     in property <string> name;
     in property <string> note;
+    in property <bool> can-delete: false;
     callback cancel();
-    callback confirm();
+    callback confirm(bool);
 
-    background: Theme.scrim;
-    init => { focus.focus(); }
+    in-out property <bool> delete-file: false;
 
-    TouchArea {
-        clicked => { }
-    }
+    DialogShell {
+        title: "Remove download?";
+        tone: 2;
+        dialog-width: 460px;
+        dialog-height: root.can-delete ? 340px : 300px;
+        cancel => { root.cancel(); }
 
-    focus := FocusScope {
-        width: parent.width;
-        height: parent.height;
-        key-pressed(event) => {
-            if (event.text == Key.Escape) {
-                root.cancel();
-                accept
-            } else if (event.text == "\n") {
-                root.confirm();
-                accept
-            } else {
-                reject
-            }
+        Text {
+            text: root.name;
+            color: Theme.text;
+            font-family: Theme.sans;
+            font-size: Theme.size-label;
+            font-weight: Theme.weight-semibold;
+            wrap: word-wrap;
+            height: 44px;
+            overflow: elide;
         }
-    }
+        Text {
+            text: root.note;
+            color: Theme.text-2;
+            font-family: Theme.sans;
+            font-size: Theme.size-small;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+            height: 38px;
+        }
 
-    Rectangle {
-        width: 430px;
-        height: 248px;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        border-radius: Theme.radius-card;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.border;
-
-        VerticalLayout {
-            padding: 26px;
-            spacing: 14px;
-
+        if root.can-delete : HorizontalLayout {
+            spacing: Theme.space-3;
             Text {
-                text: "Remove download?";
-                color: Theme.text;
-                font-family: Theme.sans;
-                font-size: 22px;
-                font-weight: 700;
-            }
-            Text {
-                text: root.name;
+                horizontal-stretch: 1;
+                text: "Also delete the file from my PC";
                 color: Theme.text;
                 font-family: Theme.sans;
                 font-size: Theme.size-body;
-                font-weight: 600;
-                wrap: word-wrap;
-                height: 42px;
-                overflow: elide;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
             }
-            Text {
-                text: root.note;
-                color: Theme.text-2;
-                font-family: Theme.sans;
-                font-size: Theme.size-small;
-                font-weight: 500;
-                wrap: word-wrap;
-                height: 38px;
+            Toggle {
+                checked: root.delete-file;
+                label: "Also delete the file from my PC";
+                toggled(value) => { root.delete-file = value; }
             }
-            Rectangle { vertical-stretch: 1; background: transparent; }
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                GhostButton {
-                    width: 100px;
-                    label: "Cancel";
-                    clicked => { root.cancel(); }
-                }
-                PrimaryButton {
-                    width: 144px;
-                    label: "Remove download";
-                    clicked => { root.confirm(); }
-                }
+        }
+
+        Rectangle { vertical-stretch: 1; background: transparent; }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-2;
+            SecondaryButton {
+                width: 100px;
+                label: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            PrimaryButton {
+                width: 144px;
+                label: "Remove download";
+                clicked => { root.confirm(root.delete-file); }
             }
         }
     }
