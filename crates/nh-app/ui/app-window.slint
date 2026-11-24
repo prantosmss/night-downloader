@@ -1,6 +1,7 @@
-// The application window: two screens, one shared monochrome theme, and a
-// tray component that keeps the app available after the window is closed.
+// The application window: two screens, one shared theme, and a tray component
+// that keeps the app available after the window is closed.
 import { Theme } from "tokens.slint";
+import { ProgressBar } from "components.slint";
 import { DownloadRow, CategoryRow, SettingRow, GroupRow } from "types.slint";
 import { DownloadsScreen } from "downloads.slint";
 import { SettingsScreen } from "settings.slint";
@@ -14,8 +15,8 @@ export component AppWindow inherits Window {
     title: "NH Downloader";
     preferred-width: 1120px;
     preferred-height: 656px;
-    min-width: 680px;
-    min-height: 536px;
+    min-width: 640px;
+    min-height: 520px;
     background: Theme.bg;
     default-font-family: Theme.sans;
     icon: @image-url("../../../assets/nh-downloader-mark-dark-512.png");
@@ -28,6 +29,7 @@ export component AppWindow inherits Window {
     in-out property <string> summary;
     in-out property <int> selected-category: -1;
     in-out property <string> notice;
+    in-out property <int> notice-tone: 0;
     in-out property <int> total-downloads: 0;
     in-out property <string> selected-gid: "";
     in-out property <bool> add-open;
@@ -40,7 +42,7 @@ export component AppWindow inherits Window {
     in-out property <[GroupRow]> groups;
     in-out property <int> selected-group: 0;
     in-out property <string> settings-search;
-    in-out property <string> changed-label: "Changed";
+    in-out property <int> changed-count: 0;
     in-out property <bool> changed-only;
     in-out property <bool> advanced;
     in-out property <bool> restart-needed;
@@ -50,6 +52,7 @@ export component AppWindow inherits Window {
     in-out property <string> confirm-gid;
     in-out property <string> confirm-name;
     in-out property <string> confirm-note;
+    in-out property <bool> confirm-can-delete;
 
     callback add-clicked();
     callback cancel-add();
@@ -63,7 +66,7 @@ export component AppWindow inherits Window {
     callback row-retry(string);
     callback row-open(string);
     callback row-show(string);
-    callback row-remove(string);
+    callback row-remove(string, bool);
     callback pause-all();
     callback resume-all();
 
@@ -74,20 +77,33 @@ export component AppWindow inherits Window {
     callback setting-changed(string, string);
     callback setting-committed(string, string);
     callback setting-reset(string);
+    callback clear-filters();
+    callback restart-now();
 
     init => {
         Theme.dark = root.dark;
         Theme.motion = root.motion;
+        initial-focus.focus();
     }
     changed dark => { Theme.dark = root.dark; }
     changed motion => { Theme.motion = root.motion; }
 
+    // Keeps the first paint free of a focus ring. Tab moves into the real
+    // controls in reading order.
+    initial-focus := FocusScope {
+        width: 0;
+        height: 0;
+    }
+
     if root.screen == 0 : DownloadsScreen {
+        width: root.width;
+        height: root.height;
         downloads: root.downloads;
         categories: root.categories;
         summary: root.summary;
         selected-category: root.selected-category;
         notice: root.notice;
+        notice-tone: root.notice-tone;
         total-downloads: root.total-downloads;
         selected-gid: root.selected-gid;
 
@@ -100,10 +116,11 @@ export component AppWindow inherits Window {
         row-retry(gid) => { root.row-retry(gid); }
         row-open(gid) => { root.row-open(gid); }
         row-show(gid) => { root.row-show(gid); }
-        row-remove-requested(gid, name, note) => {
+        row-remove-requested(gid, name, note, can-delete) => {
             root.confirm-gid = gid;
             root.confirm-name = name;
             root.confirm-note = note;
+            root.confirm-can-delete = can-delete;
             root.confirm-open = true;
         }
         pause-all => { root.pause-all(); }
@@ -111,11 +128,13 @@ export component AppWindow inherits Window {
     }
 
     if root.screen == 1 : SettingsScreen {
+        width: root.width;
+        height: root.height;
         rows: root.settings-rows;
         groups: root.groups;
         selected-group: root.selected-group;
         search: root.settings-search;
-        changed-label: root.changed-label;
+        changed-count: root.changed-count;
         changed-only: root.changed-only;
         advanced: root.advanced;
         restart-needed: root.restart-needed;
@@ -128,9 +147,13 @@ export component AppWindow inherits Window {
         setting-changed(name, value) => { root.setting-changed(name, value); }
         setting-committed(name, value) => { root.setting-committed(name, value); }
         setting-reset(name) => { root.setting-reset(name); }
+        clear-filters => { root.clear-filters(); }
+        restart-now => { root.restart-now(); }
     }
 
     if root.add-open : AddDialog {
+        width: root.width;
+        height: root.height;
         categories: root.categories;
         error: root.add-error;
         cancel => { root.cancel-add(); }
@@ -142,10 +165,11 @@ export component AppWindow inherits Window {
         height: root.height;
         name: root.confirm-name;
         note: root.confirm-note;
+        can-delete: root.confirm-can-delete;
         cancel => { root.confirm-open = false; }
-        confirm => {
+        confirm(delete-file) => {
             root.confirm-open = false;
-            root.row-remove(root.confirm-gid);
+            root.row-remove(root.confirm-gid, delete-file);
         }
     }
 }
@@ -180,5 +204,28 @@ export component AppTray inherits SystemTrayIcon {
             title: "Quit NH Downloader";
             activated => { root.quit-app(); }
         }
+    }
+}
+
+// Test-only probe used by `progress_geometry` in main.rs. It renders one
+// ProgressBar at a known size so a test can compare the fill and track edges.
+export component ProgressProbe inherits Window {
+    in-out property <bool> dark: true;
+    in property <float> progress: 0;
+    in property <string> status: "Downloading";
+    width: 240px;
+    height: 24px;
+    background: Theme.bg;
+
+    init => { Theme.dark = root.dark; }
+    changed dark => { Theme.dark = root.dark; }
+
+    bar := ProgressBar {
+        width: parent.width;
+        height: parent.height;
+        progress: root.progress;
+        percent: "";
+        status: root.status;
+        show-percent: false;
     }
 }

@@ -91,8 +91,10 @@ impl BackendHandle {
         self.commands.send(Command::RowRetry(gid)).is_ok()
     }
 
-    pub fn row_remove(&self, gid: String) -> bool {
-        self.commands.send(Command::RowRemove(gid)).is_ok()
+    pub fn row_remove(&self, gid: String, delete_file: bool) -> bool {
+        self.commands
+            .send(Command::RowRemove { gid, delete_file })
+            .is_ok()
     }
 
     pub fn row_open(&self, gid: String) -> bool {
@@ -159,7 +161,7 @@ pub async fn start(
         match wait_until_ready(&mut engine, port, secret, notification_tx).await {
             Ok(client) => {
                 info!(port, "download component is ready");
-                let downloads = restore_downloads(&client, &settings, &schema).await;
+                let downloads = restore_downloads(&client, &settings).await;
                 let (command_tx, command_rx) = mpsc::unbounded_channel();
                 let updater = UiUpdater::new(ui);
                 tokio::spawn(run_worker(
@@ -246,11 +248,7 @@ async fn wait_until_ready(
 }
 
 /// Read downloads saved by an earlier run.
-async fn restore_downloads(
-    client: &RpcClient,
-    settings: &Settings,
-    schema: &[OptionDef],
-) -> Vec<Download> {
+async fn restore_downloads(client: &RpcClient, settings: &Settings) -> Vec<Download> {
     let keys = json!([
         "gid",
         "status",
@@ -291,9 +289,6 @@ async fn restore_downloads(
                     let name = status_name(entry).unwrap_or_else(|| "download".to_owned());
                     let category = category_for_path(settings, entry);
                     let mut download = Download::new(gid.to_owned(), name, category);
-                    if let Some(def) = settings::find(schema, "split") {
-                        download.set_pieces(settings.value(def));
-                    }
                     apply_status(&mut download, entry);
                     downloads.push(download);
                 }
@@ -334,7 +329,10 @@ pub(crate) enum Command {
     ApplySettings(Box<Settings>),
     RowToggle(String),
     RowRetry(String),
-    RowRemove(String),
+    RowRemove {
+        gid: String,
+        delete_file: bool,
+    },
     RowOpen(String),
     RowShowInFolder(String),
     PauseAll,
@@ -377,11 +375,12 @@ async fn run_worker(
                                 info!("download added");
                                 downloads.push(download);
                                 ui.set_downloads(&downloads, filter.as_deref());
+                                ui.notify("Download added", 0);
                                 Ok(())
                             }
                             Err(error) => {
                                 warn!(%error, "adding a download failed");
-                                ui.set_notice(ADD_FAILED.to_owned());
+                                ui.notify(ADD_FAILED, 2);
                                 Err("could-not-add".to_owned())
                             }
                         };
@@ -394,7 +393,7 @@ async fn run_worker(
                             Ok(()) => settings = *next,
                             Err(error) => {
                                 warn!(%error, "applying settings failed");
-                                ui.set_notice(SETTINGS_FAILED.to_owned());
+                                ui.notify(SETTINGS_FAILED, 2);
                             }
                         }
                     }
@@ -403,7 +402,7 @@ async fn run_worker(
                             Ok(()) => {}
                             Err(error) => {
                                 warn!(%error, "pausing or resuming a row failed");
-                                ui.set_notice(ACTION_FAILED.to_owned());
+                                ui.notify(ACTION_FAILED, 2);
                             }
                         }
                         refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
@@ -426,30 +425,31 @@ async fn run_worker(
                                 }
                                 Err(error) => {
                                     warn!(%error, "retrying a row failed");
-                                    ui.set_notice(RETRY_FAILED.to_owned());
+                                    ui.notify(RETRY_FAILED, 2);
                                 }
                             },
-                            None => ui.set_notice(ACTION_FAILED.to_owned()),
+                            None => ui.notify(ACTION_FAILED, 2),
                         }
                         refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
                     }
-                    Some(Command::RowRemove(gid)) => {
+                    Some(Command::RowRemove { gid, delete_file }) => {
                         let target = downloads
                             .iter()
                             .find(|download| download.gid == gid)
                             .cloned();
                         match target {
-                            Some(target) => match remove_download(&client, &target).await {
+                            Some(target) => match remove_download(&client, &target, delete_file).await {
                                 Ok(()) => {
                                     downloads.retain(|download| download.gid != gid);
                                     ui.set_downloads(&downloads, filter.as_deref());
+                                    ui.notify("Download removed", 0);
                                 }
                                 Err(error) => {
                                     warn!(%error, "removing a row failed");
-                                    ui.set_notice(ACTION_FAILED.to_owned());
+                                    ui.notify(ACTION_FAILED, 2);
                                 }
                             },
-                            None => ui.set_notice(ACTION_FAILED.to_owned()),
+                            None => ui.notify(ACTION_FAILED, 2),
                         }
                         refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
                     }
@@ -462,14 +462,14 @@ async fn run_worker(
                     Some(Command::PauseAll) => {
                         if let Err(error) = client.call("aria2.pauseAll", Vec::new()).await {
                             warn!(%error, "pausing all downloads failed");
-                            ui.set_notice(ACTION_FAILED.to_owned());
+                            ui.notify(ACTION_FAILED, 2);
                         }
                         refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
                     }
                     Some(Command::ResumeAll) => {
                         if let Err(error) = client.call("aria2.unpauseAll", Vec::new()).await {
                             warn!(%error, "resuming all downloads failed");
-                            ui.set_notice(ACTION_FAILED.to_owned());
+                            ui.notify(ACTION_FAILED, 2);
                         }
                         refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
                     }
@@ -570,9 +570,6 @@ async fn add(
     let reserve = settings.reserve_space(schema);
     let mut download = Download::new(gid.to_owned(), filename, category);
     download.url = request.url.clone();
-    if let Some(def) = settings::find(schema, "split") {
-        download.set_pieces(settings.value(def));
-    }
     download.reserved = !reserve;
     Ok(download)
 }
@@ -623,7 +620,7 @@ async fn toggle(client: &RpcClient, downloads: &[Download], gid: &str) -> Result
         bail!("download is no longer in the list");
     };
     match download.state {
-        State::Downloading | State::Queued => {
+        State::Downloading | State::Queued | State::Retrying => {
             client.call("aria2.pause", vec![json!(gid)]).await?;
         }
         State::Paused => {
@@ -658,8 +655,20 @@ async fn retry(
     add(client, settings, schema, &request).await
 }
 
-async fn remove_download(client: &RpcClient, download: &Download) -> Result<()> {
+async fn remove_download(client: &RpcClient, download: &Download, delete_file: bool) -> Result<()> {
     if matches!(download.state, State::Complete | State::Failed) {
+        if delete_file {
+            if let Some(path) = download.path.as_deref() {
+                match std::fs::remove_file(path) {
+                    Ok(()) => info!(%path, "deleted a finished file"),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        warn!(%error, %path, "could not delete a finished file");
+                        bail!("the file could not be deleted");
+                    }
+                }
+            }
+        }
         client
             .call("aria2.removeDownloadResult", vec![json!(download.gid)])
             .await?;
@@ -676,7 +685,7 @@ async fn open_row(downloads: &[Download], gid: &str, show_folder: bool, ui: &UiU
         .find(|download| download.gid == gid)
         .and_then(|download| download.path.clone())
     else {
-        ui.set_notice(NOT_READY.to_owned());
+        ui.notify(NOT_READY, 1);
         return;
     };
     let task_path = path.clone();
@@ -692,19 +701,25 @@ async fn open_row(downloads: &[Download], gid: &str, show_folder: bool, ui: &UiU
         Ok(Ok(())) => {}
         Ok(Err(error)) => {
             warn!(%error, %path, "opening a finished file failed");
-            ui.set_notice(if show_folder {
-                FOLDER_FAILED.to_owned()
-            } else {
-                OPEN_FAILED.to_owned()
-            });
+            ui.notify(
+                if show_folder {
+                    FOLDER_FAILED
+                } else {
+                    OPEN_FAILED
+                },
+                2,
+            );
         }
         Err(error) => {
             warn!(%error, %path, "opening task failed");
-            ui.set_notice(if show_folder {
-                FOLDER_FAILED.to_owned()
-            } else {
-                OPEN_FAILED.to_owned()
-            });
+            ui.notify(
+                if show_folder {
+                    FOLDER_FAILED
+                } else {
+                    OPEN_FAILED
+                },
+                2,
+            );
         }
     }
 }
@@ -780,7 +795,7 @@ async fn refresh(
                     && !download.reported_error
                 {
                     download.reported_error = true;
-                    ui.set_notice(download.failure_text(download.error_code));
+                    ui.notify(&download.failure_text(download.error_code), 2);
                 }
                 reserve_space(download, ui, reserve).await;
             }
@@ -793,7 +808,7 @@ async fn refresh(
 
     if failed && !*list_lost {
         *list_lost = true;
-        ui.set_notice(LIST_LOST.to_owned());
+        ui.notify(LIST_LOST, 2);
     } else if !failed {
         *list_lost = false;
     }
@@ -834,12 +849,12 @@ async fn reserve_space(download: &mut Download, ui: &UiUpdater, enabled: bool) {
         Ok(Err(error)) => {
             download.reserved = true;
             warn!(%error, %path, "could not reserve space");
-            ui.set_notice(RESERVE_FAILED.to_owned());
+            ui.notify(RESERVE_FAILED, 1);
         }
         Err(error) => {
             download.reserved = true;
             warn!(%error, "space reservation task failed");
-            ui.set_notice(RESERVE_FAILED.to_owned());
+            ui.notify(RESERVE_FAILED, 1);
         }
     }
 }
@@ -953,20 +968,14 @@ fn number(value: Option<&Value>) -> u64 {
         .unwrap_or(0)
 }
 
-/// Split the overall progress across the pieces drawn on the row.
-fn pieces(download: &Download) -> Vec<f32> {
-    let count = download.pieces.clamp(1, 16) as usize;
-    let progress = download.progress();
-    (0..count)
-        .map(|index| (progress * count as f32 - index as f32).clamp(0.0, 1.0))
-        .collect()
-}
-
 /// The only place the worker touches the UI. All updates run on the UI thread.
 #[derive(Clone)]
 struct UiUpdater {
     ui: slint::Weak<crate::AppWindow>,
     filter: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    // Progress never moves backwards on normal updates. A retried download
+    // gets a new identifier, and a restart starts with an empty map.
+    progress: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, f32>>>,
 }
 
 impl UiUpdater {
@@ -974,6 +983,7 @@ impl UiUpdater {
         Self {
             ui,
             filter: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            progress: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
 
@@ -991,11 +1001,40 @@ impl UiUpdater {
             .iter()
             .filter(|download| download.state == State::Complete)
             .count();
+        let active = visible
+            .iter()
+            .filter(|download| download.state == State::Downloading)
+            .count();
+        let retrying = visible
+            .iter()
+            .filter(|download| download.state == State::Retrying)
+            .count();
         let total = visible.len();
-        let summary = format!(
+        let mut summary = format!(
             "{total} {} · {done} completed",
             if total == 1 { "download" } else { "downloads" }
         );
+        if active > 0 {
+            summary.push_str(&format!(" · {active} downloading"));
+        }
+        if retrying > 0 {
+            summary.push_str(&format!(" · {retrying} retrying"));
+        }
+
+        let mut progress_values = Vec::with_capacity(visible.len());
+        if let Ok(mut progress) = self.progress.lock() {
+            for download in &visible {
+                let raw = download.progress();
+                let stored = progress.entry(download.gid.clone()).or_insert(raw);
+                if raw > *stored {
+                    *stored = raw;
+                }
+                progress_values.push(*stored);
+            }
+            progress.retain(|gid, _| downloads.iter().any(|download| &download.gid == gid));
+        } else {
+            progress_values = visible.iter().map(Download::progress).collect();
+        }
 
         let category_counts: Vec<(String, i32)> = {
             let mut names = Vec::new();
@@ -1020,27 +1059,26 @@ impl UiUpdater {
         let weak = self.ui.clone();
         let result = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
-                // The piece model is not safe to move between threads, so
-                // build the rows here on the UI thread.
                 let rows: Vec<crate::DownloadRow> = visible
                     .iter()
-                    .map(|download| crate::DownloadRow {
+                    .zip(progress_values)
+                    .map(|(download, progress)| crate::DownloadRow {
                         gid: download.gid.clone().into(),
                         name: download.name.clone().into(),
                         meta: download.meta_text().into(),
                         meta_short: download.meta_short().into(),
                         category: download.category.clone().into(),
-                        icon: model::category_short(&download.category).into(),
-                        progress: download.progress(),
-                        pieces: slint::ModelRc::new(slint::VecModel::from(pieces(download))),
+                        icon: model::category_icon(&download.category).into(),
+                        progress,
                         percent: download.percent_text().into(),
                         status: download.state.label().into(),
                         state: download.state_code(),
-                        failure: if download.state == State::Failed {
+                        failure: if matches!(download.state, State::Failed | State::Retrying) {
                             model::failure_reason(download.error_code).into()
                         } else {
                             "".into()
                         },
+                        can_delete: download.can_delete(),
                     })
                     .collect();
 
@@ -1067,10 +1105,13 @@ impl UiUpdater {
         }
     }
 
-    fn set_notice(&self, notice: String) {
+    /// Show a short message. Tone: 0 info, 1 warning, 2 danger.
+    fn notify(&self, notice: &str, tone: i32) {
+        let notice = notice.to_owned();
         let weak = self.ui.clone();
         let result = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
+                ui.set_notice_tone(tone);
                 ui.set_notice(notice.into());
             }
         });
@@ -1156,20 +1197,6 @@ mod tests {
         );
         assert_eq!(download.state, State::Failed);
         assert!(download.failure_text(9).contains("free space"));
-    }
-
-    #[test]
-    fn progress_bars_split_the_fill_across_pieces() {
-        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
-        download.total = 100;
-        download.completed = 50;
-        download.pieces = 4;
-        assert_eq!(pieces(&download), vec![1.0, 1.0, 0.0, 0.0]);
-        download.completed = 62;
-        let split = pieces(&download);
-        assert_eq!(&split[..2], &[1.0, 1.0]);
-        assert!((split[2] - 0.48).abs() < 0.001);
-        assert_eq!(split[3], 0.0);
     }
 
     #[test]

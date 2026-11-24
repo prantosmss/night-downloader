@@ -1,5 +1,11 @@
 fn main() {
-    slint_build::compile("ui/app-window.slint").expect("failed to compile the Slint UI");
+    // The progress-geometry test reads element ids through the testing backend,
+    // which needs compiler debug info. Keep it out of release builds so the
+    // shipped binary stays small.
+    let debug_info = std::env::var("PROFILE").as_deref() == Ok("debug");
+    let config = slint_build::CompilerConfiguration::new().with_debug_info(debug_info);
+    slint_build::compile_with_config("ui/app-window.slint", config)
+        .expect("failed to compile the Slint UI");
 
     // A real icon and name in Explorer, the taskbar and the installer.
     #[cfg(windows)]

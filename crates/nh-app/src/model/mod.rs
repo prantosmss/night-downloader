@@ -11,6 +11,7 @@ pub enum State {
     Paused,
     Complete,
     Failed,
+    Retrying,
 }
 
 impl State {
@@ -22,6 +23,7 @@ impl State {
             "paused" => Self::Paused,
             "complete" => Self::Complete,
             "error" | "removed" => Self::Failed,
+            "retrying" => Self::Retrying,
             _ => Self::Queued,
         }
     }
@@ -34,6 +36,7 @@ impl State {
             Self::Paused => "Paused",
             Self::Complete => "Done",
             Self::Failed => "Failed",
+            Self::Retrying => "Retrying",
         }
     }
 }
@@ -55,8 +58,6 @@ pub struct Download {
     pub total: u64,
     pub speed: u64,
     pub state: State,
-    /// How many pieces the row's progress bar shows.
-    pub pieces: u32,
     /// Last error code reported by the component, kept for a friendly notice.
     pub error_code: u64,
     /// True once the user has been told about this failure.
@@ -76,16 +77,8 @@ impl Download {
             total: 0,
             speed: 0,
             state: State::Queued,
-            pieces: 5,
             error_code: 0,
             reported_error: false,
-        }
-    }
-
-    /// Take the piece count from the "Pieces per file" setting.
-    pub fn set_pieces(&mut self, value: &str) {
-        if let Ok(pieces) = value.trim().parse::<u32>() {
-            self.pieces = pieces.clamp(1, 16);
         }
     }
 
@@ -105,7 +98,14 @@ impl Download {
             State::Paused => 2,
             State::Complete => 3,
             State::Failed => 4,
+            State::Retrying => 5,
         }
+    }
+
+    /// Removing a finished row may also delete its file. Unfinished rows
+    /// already clean up their partial file, so there is nothing extra to ask.
+    pub fn can_delete(&self) -> bool {
+        self.state == State::Complete
     }
 
     /// "112 of 412 MB", or a single size once the file is finished.
@@ -167,6 +167,14 @@ impl Download {
             State::Failed => {
                 format!("{} · {}", self.category, failure_reason(self.error_code))
             }
+            State::Retrying => {
+                format!(
+                    "{} · {} · {}",
+                    self.size_text(),
+                    self.category,
+                    failure_reason(self.error_code)
+                )
+            }
             _ => format!("{} · {}", self.size_text(), self.category),
         }
     }
@@ -175,6 +183,9 @@ impl Download {
     pub fn meta_short(&self) -> String {
         match self.state {
             State::Failed => {
+                format!("{} · {}", self.category, failure_reason(self.error_code))
+            }
+            State::Retrying => {
                 format!("{} · {}", self.category, failure_reason(self.error_code))
             }
             _ => format!("{} · {}", self.size_text(), self.category),
@@ -192,14 +203,14 @@ impl Download {
     }
 }
 
-/// A short tile label that tells the file type at a glance.
-pub fn category_short(category: &str) -> &'static str {
+/// A short glyph name that tells the file type at a glance.
+pub fn category_icon(category: &str) -> &'static str {
     match category {
-        "Documents" => "DOC",
-        "Music" => "MUS",
-        "Video" => "VID",
-        "Programs" => "APP",
-        _ => "FILE",
+        "Documents" => "doc",
+        "Music" => "music",
+        "Video" => "video",
+        "Programs" => "app",
+        _ => "file",
     }
 }
 
@@ -424,12 +435,12 @@ mod tests {
     }
 
     #[test]
-    fn tile_labels_are_short_and_monochrome() {
-        assert_eq!(category_short("Documents"), "DOC");
-        assert_eq!(category_short("Music"), "MUS");
-        assert_eq!(category_short("Video"), "VID");
-        assert_eq!(category_short("Programs"), "APP");
-        assert_eq!(category_short("Other"), "FILE");
+    fn tile_icons_name_the_category() {
+        assert_eq!(category_icon("Documents"), "doc");
+        assert_eq!(category_icon("Music"), "music");
+        assert_eq!(category_icon("Video"), "video");
+        assert_eq!(category_icon("Programs"), "app");
+        assert_eq!(category_icon("Other"), "file");
     }
 
     #[test]

@@ -7,17 +7,18 @@ export struct DownloadRow {
     // The same line without speed and time left, for narrow windows.
     meta-short: string,
     category: string,
-    // Short tile label chosen from the category, for example "DOC".
+    // Glyph name for the category tile, for example "video".
     icon: string,
     progress: float,
-    // Fill amount for each piece of the bar, one per connection.
-    pieces: [float],
     percent: string,
     status: string,
-    // 0 = queued, 1 = downloading, 2 = paused, 3 = complete, 4 = failed.
+    // 0 = queued, 1 = downloading, 2 = paused, 3 = complete, 4 = failed,
+    // 5 = retrying.
     state: int,
-    // Plain-language reason, only set for failed rows.
+    // Plain-language reason, only set for failed and retrying rows.
     failure: string,
+    // True when removing the row can also delete a finished file.
+    can-delete: bool,
 }
 
 export struct CategoryRow {
@@ -39,6 +40,9 @@ export struct SettingRow {
     default: string,
     advanced: bool,
     restart: bool,
+    // Risky options show a warning triangle and this plain-language line.
+    caution: bool,
+    warning: string,
     // Long values such as folders need more room in their field.
     wide: bool,
 }

@@ -7,6 +7,9 @@ mod rpc;
 mod settings;
 mod ui_state;
 
+#[cfg(debug_assertions)]
+mod preview;
+
 slint::include_modules!();
 
 use std::cell::RefCell;
@@ -24,6 +27,13 @@ use ui_state::SettingsView;
 
 const INVALID_SETTING: &str = "That value isn't valid. Try another one.";
 const SAVE_FAILED: &str = "Settings couldn't be saved. Check that the folder is writable.";
+
+/// Show a short message with the right state colour. Tone: 0 info, 1 warning,
+/// 2 danger. The tone only tints the icon and border, never a solid block.
+fn show_notice(ui: &AppWindow, message: &str, tone: i32) {
+    ui.set_notice_tone(tone);
+    ui.set_notice(message.into());
+}
 
 /// Everything the UI callbacks need. All fields stay on the UI thread.
 struct AppCore {
@@ -67,14 +77,7 @@ impl AppCore {
         ui.set_advanced(self.view.advanced);
         ui.set_restart_needed(self.view.restart_needed());
         let changed = self.view.changed_count();
-        ui.set_changed_label(
-            if changed == 0 {
-                "Changed".to_owned()
-            } else {
-                format!("Changed · {changed}")
-            }
-            .into(),
-        );
+        ui.set_changed_count(changed as i32);
         ui.set_categories(ModelRc::new(VecModel::from(self.view.categories())));
     }
 
@@ -90,7 +93,7 @@ impl AppCore {
         if applied.changed {
             if let Err(error) = self.save() {
                 warn!(%error, "settings could not be saved while editing");
-                ui.set_notice(SAVE_FAILED.into());
+                show_notice(ui, SAVE_FAILED, 2);
             }
             if applied.theme || applied.motion {
                 ui.set_dark(self.view.dark());
@@ -104,7 +107,7 @@ impl AppCore {
 
     fn commit(&mut self, ui: &AppWindow, handle: Option<&BackendHandle>, name: &str, value: &str) {
         let Some(applied) = self.view.set_value(name, value) else {
-            ui.set_notice(INVALID_SETTING.into());
+            show_notice(ui, INVALID_SETTING, 1);
             // Rebuild the row so a rejected value disappears from its field.
             self.sync(ui, true);
             return;
@@ -112,7 +115,7 @@ impl AppCore {
         if applied.changed {
             if let Err(error) = self.save() {
                 warn!(%error, "settings could not be saved");
-                ui.set_notice(SAVE_FAILED.into());
+                show_notice(ui, SAVE_FAILED, 2);
             }
             if applied.theme || applied.motion {
                 ui.set_dark(self.view.dark());
@@ -135,7 +138,7 @@ impl AppCore {
         if applied.changed {
             if let Err(error) = self.save() {
                 warn!(%error, "settings could not be saved");
-                ui.set_notice(SAVE_FAILED.into());
+                show_notice(ui, SAVE_FAILED, 2);
             }
             if applied.theme || applied.motion {
                 ui.set_dark(self.view.dark());
@@ -162,7 +165,20 @@ fn main() -> Result<()> {
     let _log_guard = init_logging();
     info!("starting NH Downloader");
 
-    if platform::already_running() {
+    // A restart spawned by the "Restart now" banner waits for the previous
+    // copy to release the single-instance lock before taking over.
+    let mut owns_instance = false;
+    if std::env::var_os("NH_RESTARTING").is_some() {
+        for _ in 0..50 {
+            if !platform::already_running() {
+                owns_instance = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
+    if !owns_instance && platform::already_running() {
         if platform::activate_existing() {
             info!("another copy is already running; asked it to show its window");
         } else {
@@ -190,13 +206,16 @@ fn main() -> Result<()> {
     ui.set_selected_category(-1);
     ui.set_summary("".into());
     ui.set_notice("".into());
+    ui.set_notice_tone(0);
     ui.set_add_error("".into());
     ui.set_total_downloads(0);
     ui.set_selected_gid("".into());
+    ui.set_changed_count(0);
     ui.set_confirm_open(false);
     ui.set_confirm_gid("".into());
     ui.set_confirm_name("".into());
     ui.set_confirm_note("".into());
+    ui.set_confirm_can_delete(false);
 
     let core = Rc::new(RefCell::new(AppCore {
         view,
@@ -217,16 +236,25 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
 
-    let backend = match runtime.block_on(app::start(
-        ui.as_weak(),
-        core.borrow().view.settings.clone(),
-        core.borrow().view.schema.clone(),
-    )) {
-        Ok(backend) => Some(backend),
-        Err(error) => {
-            error!(error = ?error, "downloads are unavailable");
-            ui.set_notice(app::STARTUP_NOTICE.into());
-            None
+    #[cfg(debug_assertions)]
+    let preview_spec = std::env::var("NH_PREVIEW").ok();
+    #[cfg(not(debug_assertions))]
+    let preview_spec: Option<String> = None;
+
+    let backend = if preview_spec.is_some() {
+        None
+    } else {
+        match runtime.block_on(app::start(
+            ui.as_weak(),
+            core.borrow().view.settings.clone(),
+            core.borrow().view.schema.clone(),
+        )) {
+            Ok(backend) => Some(backend),
+            Err(error) => {
+                error!(error = ?error, "downloads are unavailable");
+                show_notice(&ui, app::STARTUP_NOTICE, 1);
+                None
+            }
         }
     };
     let backend_cell = Rc::new(RefCell::new(backend));
@@ -236,7 +264,8 @@ fn main() -> Result<()> {
         .map(|backend| backend.handle.clone());
 
     wire_download_callbacks(&ui, &core, &handle);
-    wire_settings_callbacks(&ui, &core, &handle);
+    let restart_requested = Rc::new(std::cell::Cell::new(false));
+    wire_settings_callbacks(&ui, &core, &handle, &restart_requested);
     let tray = AppTray::new()?;
     wire_tray(&ui, &tray, &core, &backend_cell, &handle, &runtime);
     ui.window().on_close_requested({
@@ -254,14 +283,13 @@ fn main() -> Result<()> {
     // frame before placing it in the middle of the usable desktop.
     let center_timer = slint::Timer::default();
     let center_ui = ui.as_weak();
-    let center_dark = ui.get_dark();
     center_timer.start(
         slint::TimerMode::SingleShot,
         std::time::Duration::from_millis(120),
         move || {
             if let Some(ui) = center_ui.upgrade() {
                 platform::center_window(ui.window());
-                platform::set_window_theme(center_dark);
+                platform::set_window_theme(ui.get_dark());
             }
         },
     );
@@ -326,6 +354,33 @@ fn main() -> Result<()> {
     if std::env::var("NH_SPIKE_ADD_OPEN").as_deref() == Ok("1") {
         ui.set_add_open(true);
     }
+    #[cfg(debug_assertions)]
+    if let Some(spec) = &preview_spec {
+        preview::apply(&ui, spec);
+    }
+    #[cfg(debug_assertions)]
+    if let Ok(kind) = std::env::var("NH_PREVIEW_CONFIRM") {
+        let finished = kind == "done";
+        ui.set_confirm_gid("preview-0".into());
+        ui.set_confirm_name(
+            if finished {
+                "Affinity x64.msix"
+            } else {
+                "সিনেমা-নতুন-ফাইল.mkv"
+            }
+            .into(),
+        );
+        ui.set_confirm_note(
+            if finished {
+                "The file stays on your PC unless you choose to delete it."
+            } else {
+                "The unfinished file will be deleted."
+            }
+            .into(),
+        );
+        ui.set_confirm_can_delete(finished);
+        ui.set_confirm_open(true);
+    }
 
     slint::run_event_loop_until_quit()?;
     info!("event loop stopped");
@@ -340,6 +395,18 @@ fn main() -> Result<()> {
         runtime.block_on(backend.shutdown());
     }
     drop(runtime);
+
+    if restart_requested.get() {
+        if let Ok(exe) = std::env::current_exe() {
+            match std::process::Command::new(exe)
+                .env("NH_RESTARTING", "1")
+                .spawn()
+            {
+                Ok(_) => info!("restarting after a settings change"),
+                Err(error) => warn!(%error, "the app could not restart itself"),
+            }
+        }
+    }
     Ok(())
 }
 
@@ -454,7 +521,7 @@ fn wire_download_callbacks(
             ui.set_selected_category(selected);
             if let Some(handle) = &handle {
                 if !handle.filter(name) {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -476,7 +543,7 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
                 if !handle.row_toggle(gid.to_string()) {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -489,7 +556,7 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
                 if !handle.row_retry(gid.to_string()) {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -498,14 +565,14 @@ fn wire_download_callbacks(
     ui.on_row_remove({
         let ui = ui.as_weak();
         let handle = handle.clone();
-        move |gid: slint::SharedString| {
+        move |gid: slint::SharedString, delete_file: bool| {
             let Some(ui) = ui.upgrade() else { return };
             if ui.get_selected_gid() == gid {
                 ui.set_selected_gid("".into());
             }
             if let Some(handle) = &handle {
-                if !handle.row_remove(gid.to_string()) {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                if !handle.row_remove(gid.to_string(), delete_file) {
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -518,7 +585,7 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
                 if !handle.row_open(gid.to_string()) {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -531,7 +598,7 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
                 if !handle.row_show_in_folder(gid.to_string()) {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -544,7 +611,7 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
                 if !handle.pause_all() {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -557,7 +624,7 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
                 if !handle.resume_all() {
-                    ui.set_notice(app::STARTUP_NOTICE.into());
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }
         }
@@ -568,6 +635,7 @@ fn wire_settings_callbacks(
     ui: &AppWindow,
     core: &Rc<RefCell<AppCore>>,
     handle: &Option<BackendHandle>,
+    restart_requested: &Rc<std::cell::Cell<bool>>,
 ) {
     ui.on_group_clicked({
         let ui = ui.as_weak();
@@ -611,7 +679,7 @@ fn wire_settings_callbacks(
             core.view.settings.show_advanced = value;
             if let Err(error) = core.save() {
                 warn!(%error, "settings could not be saved");
-                ui.set_notice(SAVE_FAILED.into());
+                show_notice(&ui, SAVE_FAILED, 2);
             }
             core.sync(&ui, true);
         }
@@ -644,6 +712,34 @@ fn wire_settings_callbacks(
         move |name: slint::SharedString| {
             let Some(ui) = ui.upgrade() else { return };
             core.borrow_mut().reset(&ui, handle.as_ref(), name.as_str());
+        }
+    });
+
+    ui.on_clear_filters({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut core = core.borrow_mut();
+            core.view.clear_filters();
+            ui.set_settings_search("".into());
+            core.sync(&ui, true);
+        }
+    });
+
+    ui.on_restart_now({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        let restart_requested = restart_requested.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            if let Err(error) = core.borrow().save() {
+                warn!(%error, "settings could not be saved before a restart");
+                show_notice(&ui, SAVE_FAILED, 2);
+                return;
+            }
+            restart_requested.set(true);
+            let _ = slint::quit_event_loop();
         }
     });
 }
@@ -747,4 +843,166 @@ fn fallback_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
         .try_init()
         .ok()?;
     None
+}
+
+#[cfg(test)]
+mod ui_lint {
+    //! Guards the design system: screens may only use tokens.slint for colour,
+    //! type size and weight. A new screen cannot quietly drift back to raw CSS
+    //! style values.
+
+    use std::path::Path;
+
+    fn slint_files() -> Vec<std::path::PathBuf> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("ui folder") {
+            let path = entry.expect("ui entry").path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("slint")
+                && path.file_name().and_then(|name| name.to_str()) != Some("tokens.slint")
+            {
+                files.push(path);
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn screens_use_only_design_tokens() {
+        let mut problems = Vec::new();
+        for path in slint_files() {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let text = std::fs::read_to_string(&path).expect("slint file");
+            for (index, line) in text.lines().enumerate() {
+                let number = index + 1;
+                if let Some(hash) = line.find('#') {
+                    let rest = &line[hash + 1..];
+                    let digits = rest.chars().take_while(|c| c.is_ascii_hexdigit()).count();
+                    if matches!(digits, 3 | 6 | 8) {
+                        problems.push(format!("{name}:{number}: hex colour literal"));
+                    }
+                }
+                if let Some(rest) = line.split("font-size:").nth(1) {
+                    let value = rest.trim();
+                    if !value.starts_with("Theme.") {
+                        problems.push(format!("{name}:{number}: raw font size"));
+                    }
+                }
+                if let Some(rest) = line.split("font-weight:").nth(1) {
+                    if !rest.trim().starts_with("Theme.") {
+                        problems.push(format!("{name}:{number}: raw font weight"));
+                    }
+                }
+            }
+        }
+        assert!(
+            problems.is_empty(),
+            "design token violations:\n{}",
+            problems.join("\n")
+        );
+    }
+}
+
+#[cfg(test)]
+mod progress_geometry {
+    //! The progress fill must grow from the track's left edge, never from the
+    //! centre. This renders the real ProgressBar through the test-only
+    //! ProgressProbe and checks the fill and track edges in both themes.
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+
+    const BAR_WIDTH: f32 = 240.0;
+    const BAR_HEIGHT: f32 = 6.0;
+    const EPSILON: f32 = 0.01;
+
+    fn probe(dark: bool, progress: f32, status: &str) -> crate::ProgressProbe {
+        let probe = crate::ProgressProbe::new().expect("create the progress probe");
+        probe.set_dark(dark);
+        probe.set_progress(progress);
+        probe.set_status(status.into());
+        probe.show().expect("show the progress probe");
+        // Let the width animation settle before measuring.
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(400));
+        probe
+    }
+
+    fn geometry(probe: &crate::ProgressProbe, id: &str) -> (f32, f32) {
+        let element = ElementHandle::find_by_element_id(probe, id)
+            .next()
+            .unwrap_or_else(|| panic!("{id} is missing"));
+        let position = element.absolute_position();
+        let size = element.size();
+        (position.x, size.width)
+    }
+
+    fn has_element(probe: &crate::ProgressProbe, id: &str) -> bool {
+        ElementHandle::find_by_element_id(probe, id)
+            .next()
+            .is_some()
+    }
+
+    #[test]
+    fn fill_is_anchored_to_the_track_in_both_themes() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        for dark in [true, false] {
+            for progress in [0.0_f32, 0.01, 0.21, 0.43, 0.62, 0.74, 0.99, 1.0] {
+                let probe = probe(dark, progress, "Downloading");
+                let (track_x, track_width) = geometry(&probe, "ProgressBar::track");
+                assert!(
+                    (track_width - BAR_WIDTH).abs() < EPSILON,
+                    "track width {track_width} at {progress:.0}% (dark={dark})"
+                );
+
+                if progress == 0.0 {
+                    assert!(
+                        !has_element(&probe, "ProgressBar::fill"),
+                        "0% must draw no fill (dark={dark})"
+                    );
+                    continue;
+                }
+
+                let (fill_x, fill_width) = geometry(&probe, "ProgressBar::fill");
+                assert!(
+                    (fill_x - track_x).abs() < EPSILON,
+                    "fill starts at x={fill_x} but the track starts at x={track_x} \
+                     at {progress:.0}% (dark={dark})"
+                );
+
+                let expected = (track_width * progress).max(BAR_HEIGHT).min(track_width);
+                assert!(
+                    (fill_width - expected).abs() < 0.05,
+                    "fill width {fill_width} instead of {expected} at {progress:.0}% (dark={dark})"
+                );
+                assert!(
+                    fill_width >= BAR_HEIGHT - EPSILON,
+                    "fill {fill_width} is thinner than the rounded end at {progress:.0}% (dark={dark})"
+                );
+            }
+        }
+
+        // Queued keeps the empty track so the row still shows where progress
+        // will appear. Done drops both the track and the percentage.
+        let queued = probe(true, 0.0, "Queued");
+        let (_, track_width) = geometry(&queued, "ProgressBar::track");
+        assert!(
+            (track_width - BAR_WIDTH).abs() < EPSILON,
+            "Queued should show the full empty track"
+        );
+        assert!(
+            !has_element(&queued, "ProgressBar::fill"),
+            "Queued should not draw a fill"
+        );
+
+        let done = probe(true, 1.0, "Done");
+        assert!(
+            !has_element(&done, "ProgressBar::track"),
+            "Done should hide the track"
+        );
+        assert!(
+            !has_element(&done, "ProgressBar::fill"),
+            "Done should hide the fill"
+        );
+    }
 }
