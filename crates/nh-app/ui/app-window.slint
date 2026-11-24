@@ -34,6 +34,7 @@ export component AppWindow inherits Window {
     in-out property <int> total-downloads: 0;
     in-out property <string> selected-gid: "";
     in-out property <bool> add-open;
+    in-out property <string> add-url;
     in-out property <string> add-error;
 
     in-out property <bool> dark: true;
@@ -177,6 +178,7 @@ export component AppWindow inherits Window {
         height: root.height;
         categories: root.categories;
         error: root.add-error;
+        url <=> root.add-url;
         cancel => { root.cancel-add(); }
         submit(url, category) => { root.submit-add(url, category); }
     }

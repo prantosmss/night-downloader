@@ -214,6 +214,7 @@ fn main() -> Result<()> {
     ui.set_notice("".into());
     ui.set_notice_tone(0);
     ui.set_add_error("".into());
+    ui.set_add_url("".into());
     ui.set_total_downloads(0);
     ui.set_selected_gid("".into());
     ui.set_changed_count(0);
@@ -258,6 +259,7 @@ fn main() -> Result<()> {
     #[cfg(not(debug_assertions))]
     let preview_spec: Option<String> = None;
 
+    let pending_add = app::PendingAdd::default();
     let backend = if preview_spec.is_some() {
         None
     } else {
@@ -265,6 +267,7 @@ fn main() -> Result<()> {
             ui.as_weak(),
             core.borrow().view.settings.clone(),
             core.borrow().view.schema.clone(),
+            pending_add.clone(),
         )) {
             Ok(backend) => Some(backend),
             Err(error) => {
@@ -280,7 +283,7 @@ fn main() -> Result<()> {
         .as_ref()
         .map(|backend| backend.handle.clone());
 
-    wire_download_callbacks(&ui, &core, &handle);
+    wire_download_callbacks(&ui, &core, &handle, &pending_add);
     let restart_requested = Rc::new(std::cell::Cell::new(false));
     wire_settings_callbacks(&ui, &core, &handle, &restart_requested);
     wire_browser_callbacks(&ui, &core);
@@ -464,11 +467,19 @@ fn wire_download_callbacks(
     ui: &AppWindow,
     core: &Rc<RefCell<AppCore>>,
     handle: &Option<BackendHandle>,
+    pending_add: &app::PendingAdd,
 ) {
     ui.on_add_clicked({
         let ui = ui.as_weak();
+        let pending_add = pending_add.clone();
         move || {
             if let Some(ui) = ui.upgrade() {
+                // Opening the dialog by hand starts a new link, not the one a
+                // browser handed over earlier.
+                if let Ok(mut slot) = pending_add.lock() {
+                    *slot = None;
+                }
+                ui.set_add_url("".into());
                 ui.set_add_error("".into());
                 ui.set_add_open(true);
             }
@@ -477,8 +488,13 @@ fn wire_download_callbacks(
 
     ui.on_cancel_add({
         let ui = ui.as_weak();
+        let pending_add = pending_add.clone();
         move || {
             if let Some(ui) = ui.upgrade() {
+                if let Ok(mut slot) = pending_add.lock() {
+                    *slot = None;
+                }
+                ui.set_add_url("".into());
                 ui.set_add_open(false);
                 ui.set_add_error("".into());
             }
@@ -488,6 +504,7 @@ fn wire_download_callbacks(
     ui.on_submit_add({
         let ui = ui.as_weak();
         let handle = handle.clone();
+        let pending_add = pending_add.clone();
         move |link: slint::SharedString, category: slint::SharedString| {
             let Some(ui) = ui.upgrade() else { return };
             let link = link.trim().to_owned();
@@ -503,19 +520,24 @@ fn wire_download_callbacks(
                 ui.set_add_error(app::STARTUP_NOTICE.into());
                 return;
             };
-            let category = if category.is_empty() {
+            // A browser handoff keeps its cookies, referrer and user agent.
+            // A link typed by hand starts from an empty request.
+            let browser_request = pending_add.lock().ok().and_then(|mut slot| slot.take());
+            let mut request = browser_request.clone().unwrap_or_default();
+            request.url = link;
+            request.category = if category.is_empty() {
                 None
             } else {
                 Some(category.to_string())
             };
-            if handle.add(AddRequest {
-                url: link,
-                category,
-                ..AddRequest::default()
-            }) {
+            if handle.add(request) {
+                ui.set_add_url("".into());
                 ui.set_add_open(false);
                 ui.set_add_error("".into());
             } else {
+                if let Ok(mut slot) = pending_add.lock() {
+                    *slot = browser_request;
+                }
                 ui.set_add_error(app::STARTUP_NOTICE.into());
             }
         }

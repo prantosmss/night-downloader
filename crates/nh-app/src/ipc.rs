@@ -131,20 +131,12 @@ async fn handle_connection(
                         .filter(|(name, _)| !name.eq_ignore_ascii_case("cookie"))
                         .collect(),
                 };
-                let (reply, answer) = tokio::sync::oneshot::channel();
-                if commands
-                    .send(Command::Add {
-                        request,
-                        reply: Some(reply),
-                    })
-                    .is_err()
-                {
-                    HostReply::failed("unavailable")
+                // The app answers as soon as the dialog is queued. The user
+                // still has to press Add; the helper never starts a download.
+                if commands.send(Command::BrowserAdd(request)).is_ok() {
+                    HostReply::ok()
                 } else {
-                    match tokio::time::timeout(std::time::Duration::from_secs(20), answer).await {
-                        Ok(Ok(Ok(()))) => HostReply::ok(),
-                        _ => HostReply::failed("unavailable"),
-                    }
+                    HostReply::failed("unavailable")
                 }
             }
             Ok(message) if message.token != token => HostReply::failed("unauthorized"),

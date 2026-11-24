@@ -53,6 +53,11 @@ pub struct AddRequest {
     pub headers: Vec<(String, String)>,
 }
 
+/// A browser handoff waiting for the user to confirm it in the Add dialog.
+/// The worker parks the request here and the UI callback picks it up, so the
+/// signed-in details survive the round trip through the popup.
+pub type PendingAdd = std::sync::Arc<std::sync::Mutex<Option<AddRequest>>>;
+
 /// A running app backend. Dropping it stops the background component.
 pub struct Backend {
     pub handle: BackendHandle,
@@ -69,12 +74,7 @@ pub struct BackendHandle {
 impl BackendHandle {
     /// Queue a link for download. Returns false when the worker is gone.
     pub fn add(&self, request: AddRequest) -> bool {
-        self.commands
-            .send(Command::Add {
-                request,
-                reply: None,
-            })
-            .is_ok()
+        self.commands.send(Command::Add { request }).is_ok()
     }
 
     pub fn apply_settings(&self, settings: Settings) -> bool {
@@ -127,6 +127,7 @@ pub async fn start(
     ui: slint::Weak<crate::AppWindow>,
     settings: Settings,
     schema: Vec<OptionDef>,
+    pending_add: PendingAdd,
 ) -> Result<Backend> {
     let data_dir = platform::data_dir();
     let download_dir = settings.folder_for("Other");
@@ -163,7 +164,7 @@ pub async fn start(
                 info!(port, "download component is ready");
                 let downloads = restore_downloads(&client, &settings).await;
                 let (command_tx, command_rx) = mpsc::unbounded_channel();
-                let updater = UiUpdater::new(ui);
+                let updater = UiUpdater::new(ui, pending_add);
                 tokio::spawn(run_worker(
                     client.clone(),
                     updater,
@@ -324,8 +325,10 @@ async fn forward_notifications(
 pub(crate) enum Command {
     Add {
         request: AddRequest,
-        reply: Option<oneshot::Sender<Result<(), String>>>,
     },
+    /// A link from the browser helper. It opens the Add dialog and waits for
+    /// the user to press Add; it never starts a download on its own.
+    BrowserAdd(AddRequest),
     ApplySettings(Box<Settings>),
     RowToggle(String),
     RowRetry(String),
@@ -369,25 +372,24 @@ async fn run_worker(
             }
             command = commands.recv() => {
                 match command {
-                    Some(Command::Add { request, reply }) => {
-                        let result = add(&client, &settings, &schema, &request).await;
-                        let acknowledged = match result {
+                    Some(Command::Add { request }) => {
+                        match add(&client, &settings, &schema, &request).await {
                             Ok(download) => {
                                 info!("download added");
                                 downloads.push(download);
                                 ui.set_downloads(&downloads, filter.as_deref());
                                 ui.notify("Download added", 0);
-                                Ok(())
                             }
                             Err(error) => {
                                 warn!(%error, "adding a download failed");
                                 ui.notify(ADD_FAILED, 2);
-                                Err("could-not-add".to_owned())
                             }
-                        };
-                        if let Some(reply) = reply {
-                            let _ = reply.send(acknowledged);
                         }
+                    }
+                    Some(Command::BrowserAdd(request)) => {
+                        visible = true;
+                        info!("browser download is waiting for confirmation");
+                        ui.browser_add(request);
                     }
                     Some(Command::ApplySettings(next)) => {
                         match apply_instant_options(&client, &settings, &next, &schema).await {
@@ -978,16 +980,18 @@ fn number(value: Option<&Value>) -> u64 {
 struct UiUpdater {
     ui: slint::Weak<crate::AppWindow>,
     filter: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    pending_add: PendingAdd,
     // Progress never moves backwards on normal updates. A retried download
     // gets a new identifier, and a restart starts with an empty map.
     progress: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, f32>>>,
 }
 
 impl UiUpdater {
-    fn new(ui: slint::Weak<crate::AppWindow>) -> Self {
+    fn new(ui: slint::Weak<crate::AppWindow>, pending_add: PendingAdd) -> Self {
         Self {
             ui,
             filter: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            pending_add,
             progress: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
@@ -1135,6 +1139,30 @@ impl UiUpdater {
         });
         if let Err(error) = result {
             debug!(%error, "could not send the browser connection state to the window");
+        }
+    }
+
+    /// A browser download is ready to add. Park the signed-in details and open
+    /// the Add dialog with the link filled in; nothing starts until Add.
+    fn browser_add(&self, request: AddRequest) {
+        let weak = self.ui.clone();
+        let pending_add = self.pending_add.clone();
+        let url = request.url.clone();
+        let result = slint::invoke_from_event_loop(move || {
+            if let Ok(mut slot) = pending_add.lock() {
+                *slot = Some(request);
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.set_add_error("".into());
+                ui.set_add_url(url.into());
+                ui.set_add_open(true);
+                if let Err(error) = ui.show() {
+                    debug!(%error, "window could not be shown");
+                }
+            }
+        });
+        if let Err(error) = result {
+            debug!(%error, "could not ask the window to add a browser download");
         }
     }
 
