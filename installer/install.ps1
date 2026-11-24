@@ -15,6 +15,8 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\NH Downloader"
 $DataDir = Join-Path $env:LOCALAPPDATA "NH Downloader"
 $LogFile = Join-Path $DataDir "install.log"
 
+. (Join-Path $PSScriptRoot "progress.ps1")
+
 function Show-Failure([string]$Message) {
     try {
         Add-Type -AssemblyName System.Windows.Forms
@@ -64,6 +66,8 @@ try {
     if (-not $Source) { $Source = $PSScriptRoot }
     New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
     Write-Log "install started, source $Source"
+    Start-NHProgress "NH Downloader" "Getting ready…"
+    Set-NHProgress "Checking the files…" 10
 
     $files = @("nh-downloader.exe", "aria2c.exe", "nh-host.exe")
     foreach ($file in $files) {
@@ -79,16 +83,21 @@ try {
     }
 
     # A running copy would keep its files locked during the update.
+    Set-NHProgress "Closing the running app…" 20
     Get-Process nh-downloader, nh-host, aria2c -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) } |
         Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 400
 
+    Set-NHProgress "Copying the app…" 35
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     foreach ($file in $files) {
         Copy-Item (Join-Path $Source $file) (Join-Path $InstallDir $file) -Force
     }
     Copy-Item (Join-Path $Source "uninstall.ps1") (Join-Path $InstallDir "uninstall.ps1") -Force
+    if (Test-Path (Join-Path $Source "progress.ps1")) {
+        Copy-Item (Join-Path $Source "progress.ps1") (Join-Path $InstallDir "progress.ps1") -Force
+    }
     if (Test-Path (Join-Path $Source "README.txt")) {
         Copy-Item (Join-Path $Source "README.txt") (Join-Path $InstallDir "README.txt") -Force
     }
@@ -99,6 +108,7 @@ try {
     # The browser add-on lives inside the app folder so it travels with it.
     # The setup program extracts files flat, so it carries the add-on as one
     # small archive; the portable ZIP keeps the folders as they are.
+    Set-NHProgress "Adding browser support…" 55
     $browserDir = Join-Path $InstallDir "browser"
     if (Test-Path $browserDir) {
         Remove-Item $browserDir -Recurse -Force
@@ -120,6 +130,7 @@ try {
     Remove-Item (Join-Path $firefoxDir "manifest.firefox.json") -ErrorAction SilentlyContinue
 
     # Tell each browser where the small helper lives. Only this user sees it.
+    Set-NHProgress "Connecting your browsers…" 70
     $helper = Join-Path $InstallDir "nh-host.exe"
     $chromeManifest = Join-Path $browserDir "com.nhdownloader.host.json"
     Write-JsonFile $chromeManifest ([ordered]@{
@@ -152,6 +163,7 @@ try {
     Set-Item -Path "HKCU:\Software\Mozilla\NativeMessagingHosts\com.nhdownloader.host" -Value $firefoxManifest
 
     $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\NH Downloader.lnk"
+    Set-NHProgress "Creating shortcuts…" 85
     New-Shortcut $startMenu (Join-Path $InstallDir "nh-downloader.exe")
     if (-not $NoDesktopShortcut) {
         New-Shortcut (Join-Path ([Environment]::GetFolderPath("Desktop")) "NH Downloader.lnk") (Join-Path $InstallDir "nh-downloader.exe")
@@ -172,10 +184,15 @@ try {
 
     Write-Log "installed $Version to $InstallDir ($sizeKb KB)"
 
+    Set-NHProgress "Finishing…" 100
+    Start-Sleep -Milliseconds 250
+    Close-NHProgress
+
     if (-not $NoLaunch) {
         Start-Process -FilePath (Join-Path $InstallDir "nh-downloader.exe")
     }
 } catch {
+    Close-NHProgress
     Write-Log "install failed: $($_.Exception.Message)"
     Show-Failure "NH Downloader could not be installed. Nothing else on your PC was changed.`n`nTry running the setup again, or open the folder you extracted and run Install.cmd."
     exit 1

@@ -11,6 +11,8 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\NH Downloader"
 $DataDir = Join-Path $env:LOCALAPPDATA "NH Downloader"
 $LogFile = Join-Path $env:TEMP "nh-downloader-uninstall.log"
 
+. (Join-Path $PSScriptRoot "progress.ps1")
+
 function Write-Log([string]$Message) {
     try {
         $line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $Message
@@ -37,18 +39,23 @@ function Ask-RemoveSettings {
 }
 
 try {
+    $removeSettings = $RemoveSettings -or (Ask-RemoveSettings)
     Write-Log "uninstall started"
+    Start-NHProgress "Removing NH Downloader" "Closing the app…"
+    Set-NHProgress "Closing the app…" 15
 
     Get-Process nh-downloader, nh-host, aria2c -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) } |
         Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 400
 
+    Set-NHProgress "Removing shortcuts…" 35
     $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\NH Downloader.lnk"
     if (Test-Path $startMenu) { Remove-Item $startMenu -Force }
     $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "NH Downloader.lnk"
     if (Test-Path $desktop) { Remove-Item $desktop -Force }
 
+    Set-NHProgress "Disconnecting your browsers…" 55
     $keys = @(
         "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.nhdownloader.host",
         "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.nhdownloader.host",
@@ -62,13 +69,15 @@ try {
         }
     }
 
-    if ($RemoveSettings -or (Ask-RemoveSettings)) {
+    if ($removeSettings) {
+        Set-NHProgress "Removing settings…" 70
         if (Test-Path $DataDir) {
             Remove-Item $DataDir -Recurse -Force
         }
         Write-Log "settings removed"
     }
 
+    Set-NHProgress "Removing the app files…" 85
     if (Test-Path $InstallDir) {
         try {
             Remove-Item $InstallDir -Recurse -Force -ErrorAction Stop
@@ -78,8 +87,12 @@ try {
             Start-Process -WindowStyle Hidden -FilePath "cmd.exe" -ArgumentList "/c", "timeout /t 1 /nobreak >nul & rmdir /s /q `"$InstallDir`""
         }
     }
+    Set-NHProgress "Finishing…" 100
+    Start-Sleep -Milliseconds 250
+    Close-NHProgress
     Write-Log "uninstall finished"
 } catch {
+    Close-NHProgress
     Write-Log "uninstall failed: $($_.Exception.Message)"
     if (-not $Quiet) {
         try {

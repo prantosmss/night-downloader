@@ -49,7 +49,7 @@ foreach ($file in @("nh-downloader.exe", "nh-host.exe")) {
 Copy-Into (Join-Path $root "crates\nh-app\resources\aria2c.exe") $stage
 Copy-Into (Join-Path $root "crates\nh-app\resources\COPYING") (Join-Path $stage "aria2-COPYING.txt")
 
-foreach ($file in @("Install.cmd", "install.vbs", "install.ps1", "uninstall.ps1", "README.txt")) {
+foreach ($file in @("Install.cmd", "install.vbs", "install.ps1", "uninstall.ps1", "progress.ps1", "README.txt")) {
     Copy-Into (Join-Path $PSScriptRoot $file) $stage
 }
 
