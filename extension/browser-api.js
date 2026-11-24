@@ -63,6 +63,14 @@
       (query, done) => chromeApi.downloads.erase(query, done),
       (browser, query) => browser.downloads.erase(query)
     ),
+    // Chrome has a filename phase before a download starts; Firefox does not.
+    // Callers must fall back to onCreated when this returns false.
+    onDownloadDeterminingFilename(listener) {
+      const downloads = api.downloads;
+      if (!downloads || !downloads.onDeterminingFilename) return false;
+      downloads.onDeterminingFilename.addListener(listener);
+      return true;
+    },
     cookiesGetAll: promisify(
       (query, done) => chromeApi.cookies.getAll(query, done),
       (browser, query) => browser.cookies.getAll(query)

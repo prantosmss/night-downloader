@@ -87,37 +87,91 @@ async function handOver(request) {
   return false;
 }
 
-async function maybeTakeOver(item) {
-  if (!item || item.byExtensionId === api.runtime.id) return;
-  if (!item.url || item.url.startsWith("blob:") || item.url.startsWith("data:")) return;
+// Chrome reports a download's filename before it starts, which is the only
+// point where cancelling also stops the browser's save prompt. Firefox has no
+// such event, so onCreated stays as the fallback. Both can fire for one
+// download, so each id is handled once.
+const busy = new Set();
+const settled = new Set();
 
+function settle(id) {
+  busy.delete(id);
+  settled.add(id);
+  setTimeout(() => settled.delete(id), 60_000);
+}
+
+async function allowed(item) {
+  if (!item || item.byExtensionId === api.runtime.id) return false;
+  if (!item.url || item.url.startsWith("blob:") || item.url.startsWith("data:")) {
+    return false;
+  }
   const settings = await NHSettings.load();
-  if (!settings.capture) return;
-  if (!NHSettings.shouldTakeOver(settings, item.url, item.fileSize || 0)) return;
+  if (!settings.capture) return false;
+  return NHSettings.shouldTakeOver(settings, item.url, item.fileSize || 0);
+}
 
-  // Let a download that already finished stay in the browser; cancelling it
-  // now would leave a file nobody owns.
+async function stillRunning(item) {
   let current = null;
   try {
     [current] = await NHBrowser.downloadsSearch({ id: item.id });
   } catch {
-    return;
+    return false;
   }
-  if (!current || current.state !== "in_progress") return;
+  return Boolean(current && current.state === "in_progress");
+}
 
-  try {
-    await NHBrowser.downloadsCancel(item.id);
-    await NHBrowser.downloadsErase({ id: item.id });
-  } catch {
-    return;
-  }
-
-  await handOver(
+async function handOverItem(item) {
+  return handOver(
     await buildAddRequest(item.finalUrl || item.url, {
       referrer: item.referrer || "",
-      filename: "",
+      filename: baseName(item.filename),
     })
   );
+}
+
+async function cancelInBrowser(item) {
+  try {
+    await NHBrowser.downloadsCancel(item.id);
+  } catch {
+    return false;
+  }
+  await NHBrowser.downloadsErase({ id: item.id }).catch(() => {});
+  return true;
+}
+
+async function takeOverBeforeStart(item, suggest) {
+  try {
+    if (await allowed(item)) {
+      // Hand over while Chrome is still waiting for the filename, so the app
+      // has the link even if the browser cannot cancel it. The save prompt
+      // cannot appear until suggest() below.
+      const handed = await handOverItem(item);
+      if (handed) await cancelInBrowser(item);
+    }
+  } catch {
+    // If anything goes wrong, let the browser keep the download.
+  } finally {
+    settle(item.id);
+    suggest();
+  }
+}
+
+async function maybeTakeOver(item) {
+  if (!item || item.byExtensionId === api.runtime.id) return;
+  if (busy.has(item.id) || settled.has(item.id)) return;
+
+  busy.add(item.id);
+  try {
+    const take = await allowed(item);
+    if (take && (await stillRunning(item))) {
+      const handed = await handOverItem(item);
+      if (handed) await cancelInBrowser(item);
+    }
+  } catch {
+    // Leave the browser download alone.
+  } finally {
+    settle(item.id);
+  }
 }
 
 async function downloadFromTab(info, tab) {
@@ -161,8 +215,29 @@ api.runtime.onInstalled.addListener(async (details) => {
 
 api.runtime.onStartup.addListener(ensureDefaults);
 
+// Chrome only. The wrapper returns false on browsers without this event.
+const watchesFilenames = NHBrowser.onDownloadDeterminingFilename((item, suggest) => {
+  if (!item || item.byExtensionId === api.runtime.id) {
+    suggest();
+    return false;
+  }
+  if (busy.has(item.id) || settled.has(item.id)) {
+    suggest();
+    return false;
+  }
+  busy.add(item.id);
+  takeOverBeforeStart(item, suggest).catch(() => {});
+  return true;
+});
+
 api.downloads.onCreated.addListener((item) => {
-  maybeTakeOver(item).catch(() => {});
+  // When the filename event exists, give it the first chance so a created
+  // event cannot race ahead and let the save prompt through.
+  if (watchesFilenames) {
+    setTimeout(() => maybeTakeOver(item).catch(() => {}), 50);
+  } else {
+    maybeTakeOver(item).catch(() => {});
+  }
 });
 
 api.contextMenus.onClicked.addListener((info, tab) => {
