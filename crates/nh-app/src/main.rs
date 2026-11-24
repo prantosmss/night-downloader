@@ -1,3 +1,7 @@
+// Hide the console window in every build. Logs go to a file, so there is
+// nothing for users to read in a terminal.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod engine;
 mod ipc;
