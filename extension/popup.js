@@ -85,6 +85,8 @@ async function init() {
 
 document.addEventListener("DOMContentLoaded", () => {
   init().catch(() => {
+    $("dot").classList.add("error");
+    $("status").classList.add("error");
     $("status").textContent = "Something went wrong. Reload this window and try again.";
   });
 });

@@ -10,10 +10,9 @@
     <script src="popup.js" defer></script>
   </head>
   <body class="popup">
-    <div class="micro">NH / BROWSER</div>
     <h1>NH Downloader</h1>
-    <div class="status">
-      <span class="dot" id="dot"></span>
+    <div class="status" aria-live="polite">
+      <span class="dot" id="dot" aria-hidden="true"></span>
       <span id="status">Browser downloads go to the app.</span>
     </div>
 
@@ -38,7 +37,7 @@
           <div class="label">This site</div>
           <div class="hint" id="site-host">This page</div>
         </div>
-        <div class="segmented" id="site-rule" role="group" aria-label="This site">
+        <div class="choice-group" id="site-rule" role="group" aria-label="This site">
           <button type="button" data-rule="auto" aria-pressed="true">Auto</button>
           <button type="button" data-rule="always" aria-pressed="false">Always</button>
           <button type="button" data-rule="never" aria-pressed="false">Never</button>
@@ -51,7 +50,7 @@
       <button class="ghost" id="settings" type="button">Settings</button>
     </div>
 
-    <p class="notice" id="notice" hidden></p>
+    <p class="notice" id="notice" role="alert" hidden></p>
     <p class="foot" id="foot">If the app is closed, we'll start it for you.</p>
   </body>
 </html>
