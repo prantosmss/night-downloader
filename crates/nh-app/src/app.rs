@@ -340,6 +340,7 @@ pub(crate) enum Command {
     Refresh,
     Visible(bool),
     Activate,
+    BrowserHello,
     Filter(Option<String>),
     Shutdown(oneshot::Sender<()>),
 }
@@ -487,6 +488,10 @@ async fn run_worker(
                     Some(Command::Activate) => {
                         visible = true;
                         ui.activate();
+                    }
+                    Some(Command::BrowserHello) => {
+                        info!("browser extension connected");
+                        ui.browser_hello();
                     }
                     Some(Command::Filter(next)) => {
                         filter = next;
@@ -1117,6 +1122,19 @@ impl UiUpdater {
         });
         if let Err(error) = result {
             debug!(%error, "could not send a notice to the window");
+        }
+    }
+
+    /// The add-on just told us it is loaded. Mark the setup dialog as done.
+    fn browser_hello(&self) {
+        let weak = self.ui.clone();
+        let result = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_browser_connected(true);
+            }
+        });
+        if let Err(error) = result {
+            debug!(%error, "could not send the browser connection state to the window");
         }
     }
 

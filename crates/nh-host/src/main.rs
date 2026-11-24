@@ -143,6 +143,7 @@ fn send_once(pipe: &str, payload: &Value, token: &str) -> io::Result<Value> {
 fn request_kind(payload: &Value) -> Option<&'static str> {
     match payload.get("type").and_then(Value::as_str) {
         Some("activate") => Some("activate"),
+        Some("hello") => Some("hello"),
         Some("add") => {
             let has_url = payload
                 .get("url")
@@ -221,11 +222,12 @@ mod tests {
     }
 
     #[test]
-    fn activate_is_forwarded_without_a_link() {
+    fn simple_messages_are_forwarded_without_a_link() {
         assert_eq!(
             request_kind(&json!({ "type": "activate" })),
             Some("activate")
         );
+        assert_eq!(request_kind(&json!({ "type": "hello" })), Some("hello"));
         assert_eq!(request_kind(&json!({ "type": "add" })), None);
         assert_eq!(
             request_kind(&json!({ "type": "add", "url": "https://e/x" })),

@@ -153,6 +153,9 @@ function createMenus() {
 api.runtime.onInstalled.addListener(async (details) => {
   await ensureDefaults();
   createMenus();
+  // Tell the app the add-on is loaded so its setup window can show "Connected".
+  // This is the only time the add-on starts the app on its own.
+  await sendToApp({ type: "hello" });
   if (details.reason === "install") NHBrowser.openOptionsPage();
 });
 

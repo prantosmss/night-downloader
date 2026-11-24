@@ -110,6 +110,13 @@ async fn handle_connection(
                     HostReply::failed("unavailable")
                 }
             }
+            Ok(message) if message.token == token && message.kind == "hello" => {
+                if commands.send(Command::BrowserHello).is_ok() {
+                    HostReply::ok()
+                } else {
+                    HostReply::failed("unavailable")
+                }
+            }
             Ok(message) if message.token == token && message.kind == "add" => {
                 let request = AddRequest {
                     url: message.url,
