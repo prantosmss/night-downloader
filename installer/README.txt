@@ -15,15 +15,15 @@ Start menu.
 BROWSER ADD-ON (OPTIONAL, FOR NOW)
 The add-on hands browser downloads to the app, including signed-in links.
 
-  Chrome, Edge or Brave:
-  1. Open the browser's extensions page.
-  2. Turn on Developer mode.
-  3. Choose "Load unpacked".
-  4. Pick the "browser" folder inside:
-     %LOCALAPPDATA%\Programs\NH Downloader\browser
+  Open NH Downloader, choose Settings, then Browser, then Set up.
+  Open a new tab in the browser you use first, so it is already on the right
+  profile. The app then opens the browser's extension page and the add-on
+  folder. Turn on Developer mode, choose "Load unpacked", and pick that folder.
+  Firefox uses "Load Temporary Add-on" instead.
 
-  Firefox:
-  Use the "browser\firefox" folder in the same place.
+  The add-on folder is:
+  Chrome, Edge or Brave: %LOCALAPPDATA%\Programs\NH Downloader\browser
+  Firefox:               %LOCALAPPDATA%\Programs\NH Downloader\browser\firefox
 
 This manual step goes away once the add-on is in each browser's store.
 

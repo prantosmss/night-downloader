@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [switch]$SkipTests,
-    [switch]$SkipSetup
+    [switch]$SkipSetup,
+    [string]$ISCC = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,14 +25,16 @@ function Copy-Into([string]$Path, [string]$Destination) {
 Step "Checking code"
 Push-Location $root
 try {
-    cargo fmt --all --check
+    # Native tools write progress to stderr. Route it through cmd so a normal
+    # "Compiling ..." line is not treated as a terminating PowerShell error.
+    cmd /c "cargo fmt --all --check 2>&1"
     if ($LASTEXITCODE -ne 0) { throw "Formatting needs attention." }
     if (-not $SkipTests) {
-        cargo test --workspace
+        cmd /c "cargo test --workspace 2>&1"
         if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
     }
     Step "Building release"
-    cargo build --release -p nh-app -p nh-host
+    cmd /c "cargo build --release -p nh-app -p nh-host 2>&1"
     if ($LASTEXITCODE -ne 0) { throw "Build failed." }
 } finally {
     Pop-Location
@@ -57,6 +60,17 @@ $browser = Join-Path $stage "browser"
 New-Item -ItemType Directory -Force -Path $browser | Out-Null
 Copy-Item (Join-Path $root "extension\*") $browser -Recurse -Force
 
+# The setup and the portable ZIP both carry a ready Firefox copy. The Firefox
+# manifest uses a different id and permissions, so it cannot share the
+# Chromium manifest at the root of the add-on folder.
+$firefox = Join-Path $browser "firefox"
+New-Item -ItemType Directory -Force -Path $firefox | Out-Null
+Get-ChildItem $browser -Force |
+    Where-Object { $_.Name -ne "firefox" } |
+    Copy-Item -Destination $firefox -Recurse -Force
+Copy-Item (Join-Path $browser "manifest.firefox.json") (Join-Path $firefox "manifest.json") -Force
+Remove-Item (Join-Path $firefox "manifest.firefox.json") -ErrorAction SilentlyContinue
+
 Step "Packing ZIP"
 $zip = Join-Path $dist "NH-Downloader-$version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
@@ -77,67 +91,24 @@ if (-not $SkipSetup) {
     $setup = Join-Path $dist "NH-Downloader-$version-Setup.exe"
     if (Test-Path $setup) { Remove-Item $setup -Force }
 
-    # IExpress flattens folders. Keep the add-on in one archive so its fonts
-    # and icons keep their folders after extraction.
-    $browser = Join-Path $stage "browser"
-    $browserZip = Join-Path $stage "browser.zip"
-    Compress-Archive -Path (Join-Path $browser "*") -DestinationPath $browserZip -CompressionLevel Optimal
-    Remove-Item $browser -Recurse -Force
+    if (-not $ISCC) {
+        $candidates = @(
+            (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+        )
+        $ISCC = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+    if (-not $ISCC) {
+        $command = Get-Command iscc -ErrorAction SilentlyContinue
+        if ($command) { $ISCC = $command.Source }
+    }
+    if (-not $ISCC -or -not (Test-Path $ISCC)) {
+        throw "Inno Setup 6 is required to build the setup. Install it, or pass -ISCC with the path to ISCC.exe."
+    }
 
-    $files = Get-ChildItem $stage -Recurse -File | ForEach-Object {
-        $_.FullName.Substring($stage.Length + 1)
-    }
-    $sed = New-Object System.Collections.Generic.List[string]
-    $sed.Add("[Version]")
-    $sed.Add("Class=IEXPRESS")
-    $sed.Add("SEDVersion=3")
-    $sed.Add("[Options]")
-    $sed.Add("PackagePurpose=InstallApp")
-    $sed.Add("ShowInstallProgramWindow=0")
-    $sed.Add("HideExtractAnimation=1")
-    $sed.Add("UseLongFileName=1")
-    $sed.Add("InsideCompressed=0")
-    $sed.Add("CAB_FixedSize=0")
-    $sed.Add("CAB_ResvCodeSigning=0")
-    $sed.Add("RebootMode=N")
-    $sed.Add("InstallPrompt=%InstallPrompt%")
-    $sed.Add("DisplayLicense=%DisplayLicense%")
-    $sed.Add("FinishMessage=%FinishMessage%")
-    $sed.Add("TargetName=%TargetName%")
-    $sed.Add("FriendlyName=%FriendlyName%")
-    $sed.Add("AppLaunched=%AppLaunched%")
-    $sed.Add("PostInstallCmd=%PostInstallCmd%")
-    $sed.Add("AdminQuietInstCmd=%AdminQuietInstCmd%")
-    $sed.Add("UserQuietInstCmd=%UserQuietInstCmd%")
-    $sed.Add("SourceFiles=SourceFiles")
-    $sed.Add("")
-    $sed.Add("[Strings]")
-    $sed.Add("InstallPrompt=")
-    $sed.Add("DisplayLicense=")
-    $sed.Add("FinishMessage=")
-    $sed.Add("TargetName=$setup")
-    $sed.Add("FriendlyName=NH Downloader")
-    $sed.Add("AppLaunched=wscript.exe //B //NoLogo install.vbs")
-    $sed.Add("PostInstallCmd=<None>")
-    $sed.Add("AdminQuietInstCmd=")
-    $sed.Add("UserQuietInstCmd=")
-    for ($i = 0; $i -lt $files.Count; $i++) {
-        $sed.Add("FILE$i=`"$($files[$i])`"")
-    }
-    $sed.Add("[SourceFiles]")
-    $sed.Add("SourceFiles0=$stage\")
-    $sed.Add("[SourceFiles0]")
-    for ($i = 0; $i -lt $files.Count; $i++) {
-        $sed.Add("%FILE$i%=")
-    }
-    $sedPath = Join-Path $dist "setup.sed"
-    [System.IO.File]::WriteAllLines($sedPath, $sed, (New-Object System.Text.UTF8Encoding($false)))
-
-    $iexpress = Join-Path $env:WINDIR "System32\iexpress.exe"
-    # IExpress does not accept a quoted path, so run from the output folder and
-    # pass the directive file as a plain relative name.
-    $process = Start-Process -FilePath $iexpress -ArgumentList @("/N", "/Q", "setup.sed") -WorkingDirectory $dist -Wait -PassThru
-    if ($process.ExitCode -ne 0 -or -not (Test-Path $setup)) {
+    & $ISCC "/DAppVersion=$version" "/DStageDir=$stage" (Join-Path $PSScriptRoot "nh-downloader.iss")
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setup)) {
         throw "Setup packing failed. The ZIP is still available."
     }
 }
