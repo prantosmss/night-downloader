@@ -41,6 +41,8 @@ struct AppCore {
     settings_path: PathBuf,
     rows: Rc<VecModel<SettingRow>>,
     groups: Rc<VecModel<GroupRow>>,
+    /// Detected browsers, refreshed whenever the setup dialog opens.
+    browsers: Vec<platform::Browser>,
 }
 
 impl AppCore {
@@ -216,12 +218,23 @@ fn main() -> Result<()> {
     ui.set_confirm_name("".into());
     ui.set_confirm_note("".into());
     ui.set_confirm_can_delete(false);
+    ui.set_browser_open(false);
+    ui.set_browser_names(ModelRc::new(VecModel::from(
+        Vec::<slint::SharedString>::new(),
+    )));
+    ui.set_browser_selected(0);
+    ui.set_browser_step(0);
+    ui.set_browser_firefox(false);
+    ui.set_browser_connected(false);
+    ui.set_browser_folder("".into());
+    ui.set_browser_error("".into());
 
     let core = Rc::new(RefCell::new(AppCore {
         view,
         settings_path,
         rows: Rc::new(VecModel::from(Vec::new())),
         groups: Rc::new(VecModel::from(Vec::new())),
+        browsers: platform::browsers(),
     }));
     {
         let core = core.borrow();
@@ -266,6 +279,7 @@ fn main() -> Result<()> {
     wire_download_callbacks(&ui, &core, &handle);
     let restart_requested = Rc::new(std::cell::Cell::new(false));
     wire_settings_callbacks(&ui, &core, &handle, &restart_requested);
+    wire_browser_callbacks(&ui, &core);
     let tray = AppTray::new()?;
     wire_tray(&ui, &tray, &core, &backend_cell, &handle, &runtime);
     ui.window().on_close_requested({
@@ -353,6 +367,38 @@ fn main() -> Result<()> {
     }
     if std::env::var("NH_SPIKE_ADD_OPEN").as_deref() == Ok("1") {
         ui.set_add_open(true);
+    }
+    #[cfg(debug_assertions)]
+    if let Ok(kind) = std::env::var("NH_SPIKE_BROWSER") {
+        let names: Vec<slint::SharedString> = if kind == "empty" {
+            Vec::new()
+        } else {
+            ["Chrome", "Edge", "Brave", "Firefox"]
+                .iter()
+                .map(|name| (*name).into())
+                .collect()
+        };
+        let firefox = kind == "firefox";
+        ui.set_browser_names(ModelRc::new(VecModel::from(names)));
+        ui.set_browser_selected(if firefox { 3 } else { 0 });
+        ui.set_browser_firefox(firefox);
+        ui.set_browser_connected(kind == "connected");
+        // A representative installed path keeps preview captures readable.
+        ui.set_browser_folder(
+            if firefox {
+                r"C:\Users\You\AppData\Local\Programs\NH Downloader\browser\firefox"
+            } else {
+                r"C:\Users\You\AppData\Local\Programs\NH Downloader\browser"
+            }
+            .into(),
+        );
+        ui.set_browser_step(if kind == "step0" || kind == "empty" {
+            0
+        } else {
+            1
+        });
+        ui.set_browser_error("".into());
+        ui.set_browser_open(true);
     }
     #[cfg(debug_assertions)]
     if let Some(spec) = &preview_spec {
@@ -715,6 +761,17 @@ fn wire_settings_callbacks(
         }
     });
 
+    ui.on_setting_action({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move |name: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            if name.as_str() == ui_state::BROWSER_OPTION {
+                open_browser_dialog(&ui, &core);
+            }
+        }
+    });
+
     ui.on_clear_filters({
         let ui = ui.as_weak();
         let core = core.clone();
@@ -740,6 +797,146 @@ fn wire_settings_callbacks(
             }
             restart_requested.set(true);
             let _ = slint::quit_event_loop();
+        }
+    });
+}
+
+fn open_browser_dialog(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
+    let browsers = platform::browsers();
+    let names: Vec<slint::SharedString> =
+        browsers.iter().map(|browser| browser.name.into()).collect();
+    let firefox = browsers.first().is_some_and(|browser| browser.is_firefox());
+    core.borrow_mut().browsers = browsers;
+    ui.set_browser_names(ModelRc::new(VecModel::from(names)));
+    ui.set_browser_selected(0);
+    ui.set_browser_step(0);
+    ui.set_browser_firefox(firefox);
+    set_browser_folder(ui, firefox);
+    ui.set_browser_open(true);
+}
+
+fn set_browser_folder(ui: &AppWindow, firefox: bool) {
+    match platform::extension_dir(firefox) {
+        Ok(path) => {
+            ui.set_browser_folder(path.display().to_string().into());
+            ui.set_browser_error("".into());
+        }
+        Err(error) => {
+            warn!(%error, "the browser add-on folder could not be found");
+            ui.set_browser_folder("".into());
+            ui.set_browser_error("The add-on files are missing. Run the installer again.".into());
+        }
+    }
+}
+
+fn wire_browser_callbacks(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
+    ui.on_browser_cancel({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_browser_open(false);
+                ui.set_browser_step(0);
+                ui.set_browser_error("".into());
+            }
+        }
+    });
+
+    ui.on_browser_done({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_browser_open(false);
+                ui.set_browser_step(0);
+                ui.set_browser_error("".into());
+            }
+        }
+    });
+
+    ui.on_browser_choose({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move |index: i32| {
+            let Some(ui) = ui.upgrade() else { return };
+            let index = index.max(0) as usize;
+            let browser = core.borrow().browsers.get(index).cloned();
+            let Some(browser) = browser else { return };
+            ui.set_browser_selected(index as i32);
+            ui.set_browser_firefox(browser.is_firefox());
+            set_browser_folder(&ui, browser.is_firefox());
+            ui.set_browser_connected(false);
+        }
+    });
+
+    ui.on_browser_proceed({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let index = ui.get_browser_selected().max(0) as usize;
+            let browser = core.borrow().browsers.get(index).cloned();
+            let Some(browser) = browser else {
+                ui.set_browser_error(
+                    "No supported browser was found. You can still add the extension from the folder."
+                        .into(),
+                );
+                return;
+            };
+            match platform::open_extensions(&browser) {
+                Ok(()) => {
+                    ui.set_browser_step(1);
+                    set_browser_folder(&ui, browser.is_firefox());
+                    let folder = ui.get_browser_folder();
+                    if !folder.is_empty() {
+                        if let Err(error) =
+                            platform::open_path(std::path::Path::new(folder.as_str()))
+                        {
+                            warn!(%error, "the browser add-on folder could not be opened");
+                        }
+                    }
+                }
+                Err(error) => {
+                    warn!(%error, "the browser extension page could not be opened");
+                    ui.set_browser_error(
+                        "The browser page couldn't be opened. Open your browser and try again."
+                            .into(),
+                    );
+                }
+            }
+        }
+    });
+
+    ui.on_browser_show_folder({
+        let ui = ui.as_weak();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let folder = ui.get_browser_folder();
+            if folder.is_empty() {
+                ui.set_browser_error(
+                    "The add-on folder could not be found. Run the installer again.".into(),
+                );
+                return;
+            }
+            if let Err(error) = platform::open_path(std::path::Path::new(folder.as_str())) {
+                warn!(%error, "the browser add-on folder could not be opened");
+                ui.set_browser_error("The add-on folder couldn't be opened. Try again.".into());
+            }
+        }
+    });
+
+    ui.on_browser_open_page({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let index = ui.get_browser_selected().max(0) as usize;
+            let browser = core.borrow().browsers.get(index).cloned();
+            let Some(browser) = browser else { return };
+            if let Err(error) = platform::open_extensions(&browser) {
+                warn!(%error, "the browser extension page could not be opened");
+                ui.set_browser_error(
+                    "The browser page couldn't be opened. Open your browser and try again.".into(),
+                );
+            }
         }
     });
 }

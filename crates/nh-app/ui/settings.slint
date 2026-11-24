@@ -120,6 +120,7 @@ component SettingItem inherits Rectangle {
     callback change(string, string);
     callback commit(string, string);
     callback reset(string);
+    callback action(string);
 
     height: (data.kind == 3
         ? 42px
@@ -233,6 +234,12 @@ component SettingItem inherits Rectangle {
                     clicked => { root.commit(root.data.name, root.data.choice-values[i]); }
                 }
             }
+
+            if root.data.kind == 4 : SecondaryButton {
+                width: 104px;
+                label: "Set up";
+                clicked => { root.action(root.data.name); }
+            }
         }
     }
 
@@ -250,6 +257,7 @@ component SettingsCard inherits Rectangle {
     callback setting-changed(string, string);
     callback setting-committed(string, string);
     callback setting-reset(string);
+    callback setting-action(string);
     callback clear-filters();
     border-radius: Theme.radius-card;
     background: Theme.surface;
@@ -277,6 +285,7 @@ component SettingsCard inherits Rectangle {
                 change(name, value) => { root.setting-changed(name, value); }
                 commit(name, value) => { root.setting-committed(name, value); }
                 reset(name) => { root.setting-reset(name); }
+                action(name) => { root.setting-action(name); }
             }
         }
     }
@@ -310,6 +319,7 @@ export component SettingsScreen inherits Rectangle {
     callback setting-changed(string, string);
     callback setting-committed(string, string);
     callback setting-reset(string);
+    callback setting-action(string);
     callback clear-filters();
     callback restart-now();
 
@@ -406,6 +416,7 @@ export component SettingsScreen inherits Rectangle {
                     setting-changed(name, value) => { root.setting-changed(name, value); }
                     setting-committed(name, value) => { root.setting-committed(name, value); }
                     setting-reset(name) => { root.setting-reset(name); }
+                    setting-action(name) => { root.setting-action(name); }
                     clear-filters => { root.clear-filters(); }
                 }
             }
@@ -451,6 +462,7 @@ export component SettingsScreen inherits Rectangle {
                 setting-changed(name, value) => { root.setting-changed(name, value); }
                 setting-committed(name, value) => { root.setting-committed(name, value); }
                 setting-reset(name) => { root.setting-reset(name); }
+                setting-action(name) => { root.setting-action(name); }
                 clear-filters => { root.clear-filters(); }
             }
         }

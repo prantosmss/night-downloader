@@ -11,10 +11,12 @@ use crate::{GroupRow, SettingRow};
 /// The first group in the rail: every visible row, grouped by section.
 pub const ALL: &str = "All settings";
 pub const APPEARANCE: &str = "Appearance";
+pub const BROWSER: &str = "Browser";
 pub const FOLDERS: &str = "Folders";
 /// App-level rows. They use names no schema option can have.
 pub const THEME_OPTION: &str = "app.theme";
 pub const MOTION_OPTION: &str = "app.reduce-motion";
+pub const BROWSER_OPTION: &str = "app.browser-extension";
 pub const FOLDER_PREFIX: &str = "folder.";
 
 const THEME_LABELS: [&str; 3] = ["Like Windows", "Dark", "Light"];
@@ -148,6 +150,11 @@ impl SettingsView {
                 rows.push(heading(APPEARANCE));
                 rows.extend(appearance);
             }
+            let browser = self.browser_rows();
+            if !browser.is_empty() {
+                rows.push(heading(BROWSER));
+                rows.extend(browser);
+            }
             let folders = self.folder_rows();
             if !folders.is_empty() {
                 rows.push(heading(FOLDERS));
@@ -155,6 +162,8 @@ impl SettingsView {
             }
         } else if self.group == APPEARANCE {
             rows.extend(self.appearance_rows());
+        } else if self.group == BROWSER {
+            rows.extend(self.browser_rows());
         } else if self.group == FOLDERS {
             rows.extend(self.folder_rows());
         } else {
@@ -177,6 +186,7 @@ impl SettingsView {
             .map(|category| self.visible_defs(Some(category.clone())).len())
             .sum::<usize>()
             + self.appearance_rows().len()
+            + self.browser_rows().len()
             + self.folder_rows().len();
         groups.push(GroupRow {
             name: ALL.into(),
@@ -196,6 +206,13 @@ impl SettingsView {
             groups.push(GroupRow {
                 name: APPEARANCE.into(),
                 count: appearance as i32,
+            });
+        }
+        let browser = self.browser_rows().len();
+        if browser > 0 {
+            groups.push(GroupRow {
+                name: BROWSER.into(),
+                count: browser as i32,
             });
         }
         let folders = self.folder_rows().len();
@@ -444,6 +461,36 @@ impl SettingsView {
         rows
     }
 
+    fn browser_rows(&self) -> Vec<SettingRow> {
+        if self.changed_only {
+            return Vec::new();
+        }
+        if !self.matches_search(
+            "Browser extension",
+            "Send downloads from Chrome, Edge, Brave or Firefox to NH Downloader.",
+            "browser chrome edge brave firefox connect add-on addon",
+        ) {
+            return Vec::new();
+        }
+        vec![SettingRow {
+            name: BROWSER_OPTION.into(),
+            label: "Browser extension".into(),
+            description: "Send downloads from Chrome, Edge, Brave or Firefox to NH Downloader."
+                .into(),
+            kind: 4,
+            value: "".into(),
+            choices: empty_strings(),
+            choice_values: empty_strings(),
+            changed: false,
+            default: "".into(),
+            advanced: false,
+            restart: false,
+            caution: false,
+            warning: "".into(),
+            wide: false,
+        }]
+    }
+
     fn folder_rows(&self) -> Vec<SettingRow> {
         self.settings
             .categories
@@ -666,8 +713,21 @@ mod tests {
             .iter()
             .any(|group| group.name == "Speed & connections"));
         assert!(groups.iter().any(|group| group.name == APPEARANCE));
+        assert!(groups.iter().any(|group| group.name == BROWSER));
         assert!(groups.iter().any(|group| group.name == FOLDERS));
         assert!(groups.iter().all(|group| group.count >= 0));
+    }
+
+    #[test]
+    fn browser_extension_is_an_action_row() {
+        let mut view = view();
+        view.group = BROWSER.into();
+        let rows = view.rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, BROWSER_OPTION);
+        assert_eq!(rows[0].kind, 4);
+        view.changed_only = true;
+        assert!(view.rows().is_empty());
     }
 
     #[test]

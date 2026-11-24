@@ -6,6 +6,7 @@ import { DownloadRow, CategoryRow, SettingRow, GroupRow } from "types.slint";
 import { DownloadsScreen } from "downloads.slint";
 import { SettingsScreen } from "settings.slint";
 import { AddDialog } from "add-dialog.slint";
+import { BrowserDialog } from "browser-dialog.slint";
 import { ConfirmDialog } from "confirm-dialog.slint";
 
 import "fonts/Inter-Variable.ttf";
@@ -47,6 +48,17 @@ export component AppWindow inherits Window {
     in-out property <bool> advanced;
     in-out property <bool> restart-needed;
 
+    // Browser add-on setup. The dialog owns no state of its own so the app can
+    // keep the selected browser and the live connection status.
+    in-out property <bool> browser-open;
+    in-out property <[string]> browser-names;
+    in-out property <int> browser-selected: 0;
+    in-out property <int> browser-step: 0;
+    in-out property <bool> browser-firefox;
+    in-out property <bool> browser-connected;
+    in-out property <string> browser-folder;
+    in-out property <string> browser-error;
+
     // Removal always stops for confirmation first.
     in-out property <bool> confirm-open;
     in-out property <string> confirm-gid;
@@ -77,8 +89,16 @@ export component AppWindow inherits Window {
     callback setting-changed(string, string);
     callback setting-committed(string, string);
     callback setting-reset(string);
+    callback setting-action(string);
     callback clear-filters();
     callback restart-now();
+
+    callback browser-cancel();
+    callback browser-choose(int);
+    callback browser-proceed();
+    callback browser-show-folder();
+    callback browser-open-page();
+    callback browser-done();
 
     init => {
         Theme.dark = root.dark;
@@ -147,6 +167,7 @@ export component AppWindow inherits Window {
         setting-changed(name, value) => { root.setting-changed(name, value); }
         setting-committed(name, value) => { root.setting-committed(name, value); }
         setting-reset(name) => { root.setting-reset(name); }
+        setting-action(name) => { root.setting-action(name); }
         clear-filters => { root.clear-filters(); }
         restart-now => { root.restart-now(); }
     }
@@ -171,6 +192,24 @@ export component AppWindow inherits Window {
             root.confirm-open = false;
             root.row-remove(root.confirm-gid, delete-file);
         }
+    }
+
+    if root.browser-open : BrowserDialog {
+        width: root.width;
+        height: root.height;
+        browsers: root.browser-names;
+        selected: root.browser-selected;
+        step: root.browser-step;
+        firefox: root.browser-firefox;
+        connected: root.browser-connected;
+        folder: root.browser-folder;
+        error: root.browser-error;
+        cancel => { root.browser-cancel(); }
+        choose(index) => { root.browser-choose(index); }
+        proceed => { root.browser-proceed(); }
+        show-folder => { root.browser-show-folder(); }
+        open-page => { root.browser-open-page(); }
+        done => { root.browser-done(); }
     }
 }
 

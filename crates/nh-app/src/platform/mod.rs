@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+mod browsers;
+pub use browsers::{browsers, extension_dir, open_extensions, Browser};
+
 mod reserve;
 pub use reserve::reserve_file;
 
