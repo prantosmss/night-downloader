@@ -320,7 +320,44 @@ Browser setup in the app (after milestone 6):
   `browser-step1-dark/light.png`, `browser-connected-dark/light.png`,
   `browser-step0-dark-700.png`, `browser-step1-dark-700.png`,
   `browser-firefox-dark.png`, `browser-real-step0/1.png`,
-  `browser-installed-step0/1.png` and `browser-connected-live.png`.
+  `browser-installed-step0/1.png`, `browser-connected-live.png` and
+  `browser-add-handoff.png`.
+
+Browser handoff fixes (after milestone 6):
+
+- The app is now a Windows GUI binary. The release install no longer opens a
+  console window beside the main window; logs still go to the support file.
+- A browser handoff is no longer added straight away. The app parks the full
+  request (link, file name, referrer, user agent, cookie header and extra
+  headers) and opens the normal Add dialog with the link filled in. The host
+  replies as soon as the dialog is queued, so the browser does not wait. The
+  request details are used only when the user presses Add; Cancel discards the
+  handoff. This also applies to the right-click "Download with NH" menu item.
+- A live handoff through `nh-host` from the tray replied `{"ok":true}` in under
+  150 ms, reopened the window, showed the Add dialog with the URL, logged
+  "browser download is waiting for confirmation", and logged no "download
+  added" until Add was pressed. Pressing Add with a local signed-in test server
+  downloaded the file; the server received `Cookie: nh_session=yes`,
+  `Referer: https://example.com/page`, `User-Agent: NH-Test-Agent` and the
+  custom `X-NH-Test: 1` header.
+- The same handoff with the window already closed to the tray reopened the
+  window and the same dialog (`browser-add-handoff.png`).
+- In Chromium browsers the add-on now decides and cancels in
+  `downloads.onDeterminingFilename`, while Chrome is still waiting for the
+  filename suggestion. The save-location prompt cannot appear before that
+  suggestion, so a handed-over download never shows it. `onDeterminingFilename`
+  is not available in Firefox; `onCreated` remains the fallback there, with
+  per-download guards so the two events never cancel or hand over twice.
+- Chrome for Testing 158 with "Ask where to save each file" on and a fresh
+  profile loaded the add-on, sent its install-time hello, and then downloaded a
+  2 MB attachment. The app logged "browser download is waiting for
+  confirmation", logged no "download added", showed no Save As window, and the
+  browser's download folder stayed empty. The test needs `--no-sandbox` because
+  this environment's Chrome sandbox blocks loopback requests to the local test
+  server; that flag is test-only and is not part of the app. A first attempt
+  requested the file before the add-on had finished loading and showed the
+  browser's save prompt; a real browser already has the add-on loaded before a
+  click.
 
 ## Verification gaps
 
@@ -329,10 +366,11 @@ Browser setup in the app (after milestone 6):
 - Chrome and Edge 157/158 branded builds no longer accept unpacked extensions
   from `--load-extension`. The browser tests used Chrome for Testing 158 with
   the same Chromium manifest. Final store-install behavior still needs a check.
-- The add-on's own install-time `hello` was not observed in branded Chrome
-  because an unpacked add-on cannot be loaded from the command line here. The
-  app's handling was verified with a framed `hello` through `nh-host`; a manual
-  Load unpacked run should confirm the call from `background.js`.
+- The add-on's install-time `hello` was observed with Chrome for Testing 158.
+  Branded Chrome cannot load an unpacked add-on from the command line here, so
+  a manual Load unpacked run in Chrome, Edge and Brave should still confirm the
+  same call. The app's handling was verified with a framed `hello` through
+  `nh-host`.
 - FAT32, exFAT and SMB reservation paths, and post-reboot cold start remain
   untested. Internet Download Manager is not installed here, so no direct
   comparison was possible; run both on the same machine before treating the
