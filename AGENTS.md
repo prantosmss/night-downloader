@@ -8,7 +8,7 @@ NH Downloader is a fast, very lightweight download manager for Windows (first ta
 
 The owner's priorities, in order:
 1. Lightweight like IDM: small installer, small idle memory, fast start.
-2. Visually pleasing and calm: strictly monochrome brand (see section 5).
+2. Visually pleasing and calm: monochrome brand with colour only for state (see section 5).
 3. Friendly to normal people. The engine is a black box (see section 2).
 4. Fully tweakable for power users, without showing them technical jargon by default.
 
@@ -67,7 +67,7 @@ AGENT_PROMPT.md             the task prompt for the implementing agent
 Default to the fast "reserve space instantly" method where the drive supports it (NTFS and similar), and fall back automatically for drives that do not (FAT32, some network drives). Users see only "Reserve disk space: Smart (recommended) / Standard". Risk to verify early: how stock aria2 behaves on Windows with the fast method (privileges, silent fallback to slow). If it is not good enough, either build a custom aria2 or reserve the file from the Rust side first. Record the finding in `design/notes.md`.
 
 ### 4.2 Downloads
-Multi-connection downloads, pause/resume, queue, categories with save folders, per-file speed limit and a global limit. Download rows show a bar divided into pieces (one per connection) without ever naming them in text. Status is shown by icon, label and fill style, not color (solid = downloading, striped = paused, dashed outline = failed, hollow = queued).
+Multi-connection downloads, pause/resume, queue, categories with save folders, per-file speed limit and a global limit. Download rows show a continuous progress bar with a percentage and a flat status pill (icon + label). Finished rows replace the bar with a success check and a Done pill. Color marks failed (danger), paused/retrying (warning) and done (success). Connection count, when shown, is plain text in the meta line.
 
 ### 4.3 Settings schema
 `data/aria2-options.json` lists every engine option with: `name` (internal), `label` (friendly), `description` (one plain sentence), `type` (bool, int, enum, size, path, list, url, text), `default`, `category` (friendly group), `scope` (`instant` = changeable while running, `each_download` = set per download, `after_restart` = needs restart), and optional `choices`. The settings UI is generated from this file: search, group list, "Changed" filter, per-row Reset, restart banner. Generate the full file from the aria2 manual with a script in `tools/` and then review labels by hand. Never hand-build one screen per option.
@@ -88,17 +88,24 @@ The UI mock lives in the design canvas linked in `design/README.md`. Match it. T
 | text-2 (body, labels) | #a3a3a3 | #666666 |
 | text-3 (hints) | #8a8a8a | #6b6b6b |
 | primary button bg / fg | #ffffff / #080808 | #080808 / #ffffff |
+| danger (failed, errors, destructive) | #ff6b6b | #c62828 |
+| warning (paused, retrying, risky, restart) | #f5b942 | #8a5a00 |
+| success (done check only) | #4ade80 | #1b7a3a |
+
+Semantic text must reach 4.5:1 on its surface. Tints behind pills and banners are the same color at 10-12% alpha with a 1px border of the same color at about 40% alpha. There are no solid colored fills.
 
 Rules:
-- Strictly monochrome. No accent colors, no gradients, no glow. Hierarchy comes from contrast and 1px borders.
-- Exactly one white (primary) button per screen. Everything else is outlined or ghost.
+- Brand and chrome are monochrome. Color is reserved for state (danger, warning, success), always paired with an icon and label. No accent colors, gradients, glow or patterns.
+- Exactly one white (primary) button per screen or dialog. Everything else is outlined or ghost. Filled states appear only on hover or press.
 - Inputs are cut into their card: input background is `bg`, card background is `surface`.
-- Uppercase monospace micro-labels with wide letter spacing (for example SPEED, ETA) and numbered section tags like `NH / 01`.
-- Tight bold sans for headlines, gray body text. Inter plus JetBrains Mono. Bengali text must render correctly (check shaping and font fallback on day one).
-- Corners: about 8 to 12 px on cards and dialogs, 6 px on buttons and inputs.
-- Progress: white fill on a #303030 (border) track.
-- Follow the system theme by default with a manual dark/light override. Respect reduced motion.
-- Text contrast must meet 4.5:1.
+- Type scale: body 14px/500, item titles 15-16px/600, page and dialog titles 20-32px/700, secondary 13px/500. Nothing is below 12px. Uppercase mono micro-labels are only for small section tags, 12px/500 with about 0.04em spacing. Buttons, links, toggles and menu items are sentence case 13-14px/500-600. Mono is only for numbers and technical values.
+- Inter plus JetBrains Mono. Bengali text must render correctly (check shaping and font fallback).
+- Corners: 8-12px on cards and dialogs, 6px on buttons and inputs, fully rounded on pills and progress bars. Spacing is on a 4px grid.
+- Controls are 40px high (32px compact) and every clickable thing has a 32x32 hit area, hover, focus ring, pressed and disabled states, a tooltip or accessible label, and a pointer cursor.
+- Progress is one continuous 6px bar with fully rounded ends: border token track, text token fill. The fill starts at the track's left edge, never centred, and keeps a minimum rounded sliver once progress is above zero. Never segmented or striped. The percentage sits in a fixed 40px slot beside the bar. Done rows hide the track and the percentage; queued rows show an empty track.
+- Motion is 150-300ms ease-out and is disabled under reduced motion.
+- Follow the system theme by default with a manual dark/light override. Text contrast must meet 4.5:1 in both themes.
+- `tokens.slint` is the only place colors, type sizes, weights, radii, spacing and control heights are defined. A test fails on hex colors or raw font sizes outside it.
 
 ## 6. Performance budgets (measure, do not guess)
 
@@ -126,7 +133,7 @@ Compare against IDM on the same machine. If a budget is missed, say so plainly a
 ## 8. Do not
 
 - Do not use Electron, Tauri, a webview, or any browser engine in the app.
-- Do not add colors outside the palette (not even for errors; use icon, label and dashed style).
+- Do not use color for decoration or branding. Use only the danger/warning/success tokens, and only for state, always with an icon and label.
 - Do not show technical terms to users (section 2).
 - Do not hand-write per-option settings screens.
 - Do not expose the engine's control port beyond localhost or without the secret.

@@ -1,11 +1,13 @@
-// Design tokens. Keep in sync with AGENTS.md section 5 and the design mock.
-// Strictly monochrome: no accent colors, no gradients.
+// Design tokens. Keep in sync with AGENTS.md section 5.
+// This is the only file allowed to contain hex colours, font sizes, weights,
+// radii, spacing or control heights. `cargo test` enforces that rule.
 export global Theme {
     // Set by the window from the saved appearance choice. `motion` is false
     // when the user asked for less movement or Windows reports animations off.
     in-out property <bool> dark: true;
     in-out property <bool> motion: true;
 
+    // Monochrome chrome.
     out property <color> bg: dark ? #080808 : #ffffff;
     out property <color> surface: dark ? #141414 : #f5f5f5;
     out property <color> hover: dark ? #1c1c1c : #ececec;
@@ -18,20 +20,62 @@ export global Theme {
     // Dark translucent veil. It reads the same in both themes.
     out property <color> scrim: #080808b4;
 
+    // State colour. Always paired with an icon and a label.
+    out property <color> danger: dark ? #ff6b6b : #c62828;
+    out property <color> warning: dark ? #f5b942 : #8a5a00;
+    out property <color> success: dark ? #4ade80 : #1b7a3a;
+
+    // 12% alpha fills with a 40% alpha border, never solid colour blocks.
+    out property <color> danger-tint: dark ? #ff6b6b1f : #c628281f;
+    out property <color> warning-tint: dark ? #f5b9421f : #8a5a001f;
+    out property <color> success-tint: dark ? #4ade801f : #1b7a3a1f;
+    out property <color> danger-border: dark ? #ff6b6b66 : #c6282866;
+    out property <color> warning-border: dark ? #f5b94266 : #8a5a0066;
+    out property <color> success-border: dark ? #4ade8066 : #1b7a3a66;
+
+    // Shape.
     out property <length> radius-card: 10px;
+    out property <length> radius-dialog: 12px;
     out property <length> radius-control: 6px;
+    out property <length> radius-pill: 999px;
+
+    // Spacing is a 4 px grid.
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 24px;
+    out property <length> space-6: 32px;
+
+    // Control sizes.
+    out property <length> height-control: 40px;
+    out property <length> height-compact: 32px;
+    out property <length> height-row: 76px;
+    out property <length> height-row-compact: 88px;
+    out property <length> height-pill: 28px;
+    out property <length> height-bar: 6px;
+    out property <length> size-icon: 16px;
+    out property <length> size-tile: 36px;
+    out property <length> width-percent: 40px;
 
     // Type scale. Body text is 14 px and hints are 13 px so the app stays
     // readable at arm's length. Nothing is smaller than 12 px.
     out property <length> size-hero: 30px;
     out property <length> size-title: 24px;
-    out property <length> size-heading: 18px;
+    out property <length> size-heading: 20px;
     out property <length> size-file: 16px;
     out property <length> size-label: 15px;
     out property <length> size-body: 14px;
     out property <length> size-small: 13px;
     out property <length> size-micro: 12px;
-    out property <length> size-tiny: 12px;
+    out property <length> tracking-label: 0.48px;
+
+    out property <int> weight-medium: 500;
+    out property <int> weight-semibold: 600;
+    out property <int> weight-bold: 700;
+
+    out property <duration> motion-fast: 150ms;
+    out property <duration> motion-base: 250ms;
 
     out property <string> sans: "Inter";
     out property <string> mono: "JetBrains Mono";
