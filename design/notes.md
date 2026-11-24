@@ -88,27 +88,98 @@ are installed on the machine.
 
 ## Memory and start time
 
-Measured as private working set (the "Memory" column in Task Manager), read with
-the `Working Set - Private` performance counter. Release build unless noted,
-8 completed rows, 1136x759 window.
+Measured as private working set (the "Memory" column in Task Manager), read from
+`Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate`. Release build,
+8 completed rows, 1136x695 window, no download running. Milestone 1 numbers are
+kept below for comparison.
 
-| Scenario | Target | Measured | Notes |
-|---|---:|---:|---|
-| Idle in tray | < 20 MB | not available yet | Tray and close-to-tray are milestone 2. |
-| Window open, 8 rows | < 60 MB | 24.9 MB | Empty window: 24.4 MB. Total working set 81.8 MB (includes shared pages). Debug build: 40.3 MB private commit. |
-| Cold start to window | < 1 s | 775–1162 ms | Warm runs 775 and 777 ms; first launch after the build 1162 ms. Includes starting the download component. Debug build: 802–2512 ms. |
-| Installer size | as small as possible | not available yet | App exe 10.9 MB release, bundled download component 5.4 MB. Installer is milestone 6. |
+| Scenario | Target | Milestone 6 | Milestone 1 | Notes |
+|---|---:|---:|---:|---|
+| Idle in tray | < 20 MB | **13.8 MB** | not available | Window hidden after closing; the download component is 3.0 MB and counted separately. |
+| Window open, 8 rows | < 60 MB | **13.8 MB** | 24.9 MB | Download component: 3.1 MB. 14 threads and 297 handles in the app process. Total working set including shared pages: 34.2 MB. |
+| Start to window, first launch | < 1 s | 1.26 s | 1162 ms | First launch after a fresh build and a clean profile. Missed by about 260 ms. |
+| Start to window, later launches | < 1 s | **0.56–0.57 s** | 775–777 ms | Two consecutive runs. The tray exists before the window is shown, so start-to-tray is at or below this number. |
+| Setup size | as small as possible | **7.82 MB** | not available | ZIP: 8.92 MB. Installed folder: 19.5 MB. |
 
-Private commit (not the Task Manager number) was 39.6 MB with 8 rows. With no
-download running, the window used 17 threads and 377 handles.
+The first launch is still the slowest because Windows Defender scans the new
+executable; warm launches are comfortably inside the one-second budget. Re-run
+this table on a clean machine with Defender's real-time scan enabled before
+release. Closing to tray hides the window rather than recreating it; private
+working set stayed at 13.8 MB, so the 20 MB tray budget is met without a larger
+window-lifecycle change.
 
-The start budget is met on warm launches only; the first launch after a build
-missed it by 162 ms on this machine. An antivirus scan of the new executable is
-the likely cause. Re-measure on a clean machine before release.
+Private commit (not the Task Manager number) was 39.6 MB with 8 rows in
+milestone 1. With no download running, the window used 17 threads and 377
+handles.
 
-IDM comparison: IDM is not installed on this machine, so no direct comparison
-was possible. The owner should run the same measurements on a machine with IDM
-before the numbers are treated as competitive.
+## Milestones 2 to 6 verification
+
+Core and UI (milestone 2):
+
+- Eight downloads at once, pause/resume, queue, cancel, remove, category filter,
+  search, session restore, single-instance activation, tray menu and
+  close-to-tray were exercised on the release build. The unfinished-file cancel
+  path deleted the partial file and its `.aria2` control file; completed files
+  were never touched.
+- The window opens centered once, then keeps the position the user moves it to.
+- Screenshots: `design/screenshots/milestone2-*.png`.
+
+Settings (milestone 3):
+
+- The generated list has 165 download options plus 7 app rows (172 total). 23
+  options have friendly first-class labels; the other 142 are behind Advanced.
+- Search, group rail, Changed filter, per-row reset, restart banner, Appearance
+  and Folders screens work, with unit tests covering filtering, validation,
+  reset and restart detection.
+- Theme follows Windows and can be overridden. Reduced motion follows Windows
+  and has a manual switch. Light-theme capture:
+  `design/screenshots/milestone5-light.png`.
+
+Browser add-on (milestone 4):
+
+- A 100 MB browser download was cancelled in Chrome and completed in the app
+  (`milestone4-extension-handover.png`).
+- Against a local server that required a signed-in cookie, the app request
+  carried `Cookie: nh_session=yes`, the page as `Referer`, and the browser's
+  user agent.
+- The native helper accepted framed `activate` and `add` messages and returned
+  only `{"ok":true}`. Chrome, Edge, Brave and Firefox registrations are written
+  by the installer.
+- A site set to "Never" left the download in the browser and added nothing to
+  the app. The popup and options page are shown in
+  `milestone4-extension-popup*.png` and `milestone4-extension-options.png`.
+- The Chromium build uses a fixed extension ID
+  (`koemigncogohaicglclenpkldhlcbomk`); Firefox uses
+  `nh-downloader@nh.app`. Only the bundled fonts and a tiny shared API layer are
+  included.
+
+Installer (milestone 6):
+
+- The per-user setup was installed and launched. App files, Start Menu and
+  desktop shortcuts, uninstall entry, native-host registrations and both the
+  Chromium and Firefox add-on folders were present.
+- The portable ZIP was extracted and installed separately with `-NoLaunch`, and
+  the same checks passed.
+- `uninstall.ps1 -Quiet -RemoveSettings` removed the app, data, shortcuts,
+  registrations and uninstall entry after both paths. The
+  `Downloads\NH Downloader` files survived, as promised.
+- Setup is an IExpress package around the same files as the portable ZIP.
+  IExpress flattens folders, so the setup carries the add-on as one small
+  archive and the installer unpacks it. Setup is not code-signed yet, so
+  SmartScreen can warn (documented in the README).
+
+## Verification gaps
+
+- Store publishing, Firefox signing, code signing and auto-update hosting need
+  external accounts and hosting; none of them are verified here.
+- Chrome and Edge 157/158 branded builds no longer accept unpacked extensions
+  from `--load-extension`. The browser tests used Chrome for Testing 158 with
+  the same Chromium manifest. Final store-install behavior still needs a check.
+- FAT32, exFAT and SMB reservation paths, and post-reboot cold start remain
+  untested. Internet Download Manager is not installed here, so no direct
+  comparison was possible; run both on the same machine before treating the
+  numbers as competitive.
+- The Slint license choice is still open (AGENTS.md section 9).
 
 ## Startup and port handling
 

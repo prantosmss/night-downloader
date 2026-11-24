@@ -46,11 +46,18 @@ crates/nh-app/              the application (UI, core, engine supervisor)
   src/rpc/                  JSON-RPC client (requests, notifications)
   src/settings/             option schema, load/save, friendly names
   src/model/                download list model shown by the UI
+  src/ui_state.rs           settings screen state (search, groups, reset)
+  src/ipc.rs                local pipe used by the browser helper
+  src/platform/             Windows helpers (theme, reservation, instance)
 crates/nh-host/             tiny native messaging host for the extension
 data/aria2-options.json     option schema (friendly names, scope, defaults)
+data/option-friendly.json   reviewed labels and descriptions for everyday options
 extension/                  MV3 browser extension (Chrome/Edge/Brave, Firefox)
+installer/                  per-user install/uninstall and release packaging
+tools/                      schema generator and asset helpers
 assets/                     logo files (dark and light)
 design/                     design notes and link to the UI mock
+dist/                       packaged release output (ignored by git)
 AGENT_PROMPT.md             the task prompt for the implementing agent
 ```
 
