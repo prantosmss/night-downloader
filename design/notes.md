@@ -168,7 +168,7 @@ Installer (milestone 6):
   archive and the installer unpacks it. Setup is not code-signed yet, so
   SmartScreen can warn (documented in the README).
 
-Redesign pass (after milestone 6):
+Redesign pass (after milestone 6, partly superseded by the design-system pass below):
 
 - Scope: the Downloads and Settings screens only, still native Slint with the
   existing monochrome tokens. No webview, CSS, accent colour or semantic colour
@@ -218,6 +218,74 @@ Redesign pass (after milestone 6):
   debug-build number with a large row model, not a release budget measurement;
   the release figures in the table above still come from the pre-redesign
   8-row run. Re-measure a release build before treating the redesign as free.
+
+Design-system pass (Parts A to E, after milestone 6):
+
+- Scope: every surface was brought onto one token set: the Slint app (Downloads,
+  Settings, Add, remove confirmation, empty state), both extension pages, and the
+  installer/uninstaller progress window. Tray menu wording stayed sentence case.
+  This pass supersedes the old "no semantic colour", striped/dashed status fills
+  and per-screen progress layout notes above.
+- Brand and chrome stay monochrome. Semantic colour is limited to state and is
+  always paired with an icon and a label: danger for failed, warning for paused,
+  retrying and risky settings, success for the done check. Tints are the same
+  colour at 12% alpha with a 1px border at 40% alpha; there are no solid coloured
+  fills. Retrying is now a real row state (`State::Retrying`, code 5) even though
+  the engine does not normally emit it.
+- Typography is body 14/500, item titles 15-16/600, page and dialog titles
+  20-32/700 and secondary 13/500. Nothing is below 12px. Mono is reserved for
+  numbers, counts, percentages and technical values. The app and extension both
+  embed Inter and JetBrains Mono; Bengali shaping was rechecked in the app.
+- `ui_lint::screens_use_only_design_tokens` fails on hex colours, raw font sizes
+  and raw font weights outside `tokens.slint`. `tokens.slint` is the only place
+  those values live.
+- Progress is one continuous 6px rounded bar with a fixed 40px percentage slot.
+  The fill is anchored at `x: 0; y: 0`, spans `parent.height`, clamps progress to
+  0..1, keeps a 6px rounded sliver above zero, and animates in 250ms. The old
+  off-centre fill and all segmented/striped drawing are gone. Done rows hide both
+  the track and the percentage; Queued rows show an empty track.
+- `progress_geometry` uses `i-slint-backend-testing` and the exported test-only
+  `ProgressProbe` window. It checks 0, 1, 21, 43, 62, 74, 99 and 100% in dark and
+  light, asserts the fill's left edge equals the track's left edge, that the
+  minimum sliver is 6px, that 0% draws no fill, and that Done draws neither track
+  nor fill. Slint debug info is only compiled when `PROFILE=debug`, so the
+  release binary does not carry element ids for tests.
+- Settings schema: `risk: "caution"` is emitted by `tools/gen-options.ps1` and
+  present in `data/aria2-options.json`. Risky rows show a warning triangle and a
+  plain warning line; friendly wording was corrected ("Give up after repeated
+  missing files", "Minimum speed"). The generated list still has 165 download
+  options plus 7 app rows, 23 with friendly first-class labels.
+- Extension: `ui.css` now uses the same semantic tokens, 14px body, 12px minimum,
+  flat outlined choice pills and a warning banner. The popup keeps one primary
+  button ("Open NH Downloader"); Settings stays outlined. A failure status uses
+  the danger dot and danger text instead of a black/white dot.
+- Installer progress is a 420x148 WinForms window with the dark surface, a 6px
+  rounded track and a rounded fill that also keeps a 6px sliver above zero. It
+  uses Segoe UI because Inter is embedded in the app binary, not installed
+  system-wide; this is the one known typography deviation.
+- Fixed during this pass: the title bar now picks up the saved theme before the
+  event loop maps the window (visible-window preference with a hidden-window
+  fallback), the empty state centres on both axes with
+  `cross-axis-alignment: center`, and the installer progress title no longer
+  collides with PowerShell's case-insensitive `$Title` parameter.
+- Responsive checks: 1116px and ~700px wide, dark and light, with 0, 5 and 200
+  rows. The 700px layout stacks row actions and turns the category rail into a
+  chip strip; the 200-row run exercises ListView scrolling and the custom
+  scrollbar. No overlap or clipping was seen in the captures.
+- Contrast was recomputed with the WCAG formula. The lowest pair is still
+  light-theme `text-3` on `surface` at **4.89:1**; all body, meta, hint and
+  semantic text pairs clear 4.5:1 in both themes.
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace` pass (59 app tests and 6 host tests).
+- Screenshots: `progress-before-dark/light.png` and
+  `progress-after-dark/light.png` show the bar fix; `progress-scale-dark/light.png`
+  shows the exact stops; `ds-downloads-states-*`, `ds-settings-*`,
+  `ds-settings-warning-*`, `ds-add-*`, `ds-confirm-*`, `ds-empty-*`,
+  `ds-extension-popup-*`, `ds-extension-options-*` and
+  `installer-progress-1/62.png` cover the surfaces at both themes and widths.
+- Release-build memory was not re-measured after this pass. The figures in the
+  table above are still the pre-redesign release numbers; the 141 MB figure is a
+  debug build with 200 rows and is not a budget result.
 
 ## Verification gaps
 
