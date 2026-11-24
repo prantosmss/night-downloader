@@ -8,12 +8,45 @@ use anyhow::{bail, Context, Result};
 mod reserve;
 pub use reserve::reserve_file;
 
+mod instance;
+pub use instance::{activate_existing, already_running};
+
+mod system;
+pub use system::{animations_enabled, center_window, set_window_theme, uses_dark_mode};
+
 /// Folder for logs, the session file and other app data.
 pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     base.join("NH Downloader")
+}
+
+/// Saved settings, safe to edit by hand but normally owned by the app.
+pub fn settings_path() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
+/// Random per-run token the browser helper must present before it can add a
+/// download. Lives in the user's local app data, which other accounts cannot
+/// read.
+pub fn host_token_path() -> PathBuf {
+    data_dir().join("host-token.txt")
+}
+
+/// Stable per-user pipe name. The token below authenticates the caller; the
+/// name only has to be predictable for both of our binaries.
+pub fn host_pipe_name() -> String {
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // FNV-1a: small, deterministic, and good enough for a local name.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in local.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("nh-downloader-{hash:016x}")
 }
 
 /// Default place for new downloads. Kept separate from the browser's folder

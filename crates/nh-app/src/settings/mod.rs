@@ -1,9 +1,17 @@
-//! Option schema that drives the generated settings screens.
-//! Every option has a friendly label and description; internal names are never shown by default.
+//! Option schema and saved settings.
+//!
+//! The schema drives the generated settings screen. Every visible option has a
+//! friendly label and one plain sentence; the raw option names only appear in
+//! the advanced area, which the user has to turn on.
 
-use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use tracing::warn;
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum OptionKind {
     Bool,
@@ -17,7 +25,7 @@ pub enum OptionKind {
 }
 
 /// When a change takes effect.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
     /// Applies immediately while running.
@@ -50,26 +58,326 @@ pub struct OptionDef {
     pub scope: Scope,
     #[serde(default)]
     pub choices: Vec<Choice>,
+    /// Raw options are hidden until the user asks for them.
+    #[serde(default)]
+    pub advanced: bool,
 }
 
-pub fn load_embedded() -> anyhow::Result<Vec<OptionDef>> {
+pub fn load_embedded() -> Result<Vec<OptionDef>> {
     let raw = include_str!("../../../../data/aria2-options.json");
     Ok(serde_json::from_str(raw)?)
+}
+
+/// Find one schema entry by its internal name.
+pub fn find<'a>(schema: &'a [OptionDef], name: &str) -> Option<&'a OptionDef> {
+    schema.iter().find(|option| option.name == name)
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Category {
+    pub name: String,
+    pub folder: PathBuf,
+}
+
+/// Settings that belong to the app rather than to the download component.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: ThemeChoice,
+    /// Turn every animation off, including system-driven ones.
+    pub reduce_motion: bool,
+    /// Show raw option names in the settings screen.
+    pub show_advanced: bool,
+    /// Folder paths per category.
+    pub categories: Vec<Category>,
+    /// Only values that differ from the schema default.
+    pub values: BTreeMap<String, String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::System,
+            reduce_motion: false,
+            show_advanced: false,
+            categories: default_categories(&crate::platform::default_download_dir()),
+            values: BTreeMap::new(),
+        }
+    }
+}
+
+pub const CATEGORY_NAMES: [&str; 5] = ["Documents", "Music", "Video", "Programs", "Other"];
+
+pub fn default_categories(base: &Path) -> Vec<Category> {
+    CATEGORY_NAMES
+        .iter()
+        .map(|name| Category {
+            name: (*name).to_owned(),
+            // Other stays in the main folder so plain downloads keep the
+            // familiar location; the rest get their own folder.
+            folder: if *name == "Other" {
+                base.to_path_buf()
+            } else {
+                base.join(name)
+            },
+        })
+        .collect()
+}
+
+impl Settings {
+    pub fn load(path: &Path, schema: &[OptionDef]) -> Self {
+        let mut settings = match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
+                warn!(%error, "saved settings could not be read; using defaults");
+                Self::default()
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(error) => {
+                warn!(%error, "saved settings could not be opened; using defaults");
+                Self::default()
+            }
+        };
+        settings.normalize(schema);
+        settings
+    }
+
+    /// Save atomically enough for a small user file: write next to the target
+    /// and replace it in one step.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let text = serde_json::to_string_pretty(self)?;
+        let temporary = path.with_extension("json.tmp");
+        std::fs::write(&temporary, text)?;
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        std::fs::rename(temporary, path)?;
+        Ok(())
+    }
+
+    /// Drop unknown names and invalid values, and make sure every category is
+    /// present exactly once.
+    pub fn normalize(&mut self, schema: &[OptionDef]) {
+        self.values.retain(|name, _| find(schema, name).is_some());
+        for (name, value) in std::mem::take(&mut self.values) {
+            if let Some(def) = find(schema, &name) {
+                if def.kind == OptionKind::Enum
+                    && !def.choices.iter().any(|choice| choice.value == value)
+                {
+                    continue;
+                }
+                self.values.insert(name, value);
+            }
+        }
+
+        if self.categories.is_empty() {
+            self.categories = default_categories(&crate::platform::default_download_dir());
+        }
+        let base = crate::platform::default_download_dir();
+        for name in CATEGORY_NAMES {
+            if !self.categories.iter().any(|category| category.name == name) {
+                let folder = if name == "Other" {
+                    base.clone()
+                } else {
+                    base.join(name)
+                };
+                self.categories.push(Category {
+                    name: name.to_owned(),
+                    folder,
+                });
+            }
+        }
+        self.categories
+            .retain(|category| !category.name.trim().is_empty());
+        let mut seen = Vec::new();
+        self.categories.retain(|category| {
+            if seen.contains(&category.name) {
+                false
+            } else {
+                seen.push(category.name.clone());
+                true
+            }
+        });
+    }
+
+    pub fn value<'a>(&'a self, def: &'a OptionDef) -> &'a str {
+        self.values
+            .get(&def.name)
+            .map(String::as_str)
+            .unwrap_or(&def.default)
+    }
+
+    /// Store a value. The default is removed so "Changed" and the saved file
+    /// only contain real changes.
+    pub fn set_value(&mut self, def: &OptionDef, value: impl Into<String>) {
+        let value = value.into();
+        if value == def.default {
+            self.values.remove(&def.name);
+        } else {
+            self.values.insert(def.name.clone(), value);
+        }
+    }
+
+    pub fn reset(&mut self, def: &OptionDef) {
+        self.values.remove(&def.name);
+    }
+
+    pub fn is_changed(&self, def: &OptionDef) -> bool {
+        self.values.contains_key(&def.name)
+    }
+
+    pub fn category(&self, name: &str) -> Option<&Category> {
+        self.categories
+            .iter()
+            .find(|category| category.name == name)
+    }
+
+    pub fn set_category_folder(&mut self, name: &str, folder: PathBuf) {
+        if let Some(category) = self
+            .categories
+            .iter_mut()
+            .find(|category| category.name == name)
+        {
+            category.folder = folder;
+        }
+    }
+
+    pub fn folder_for(&self, name: &str) -> PathBuf {
+        self.category(name)
+            .map(|category| category.folder.clone())
+            .unwrap_or_else(crate::platform::default_download_dir)
+    }
+
+    /// Pick a category from the file extension.
+    pub fn category_for_filename(&self, filename: &str) -> &str {
+        let extension = Path::new(filename)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let found = match extension.as_str() {
+            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "rtf" | "epub"
+            | "csv" | "odt" => "Documents",
+            "mp3" | "flac" | "wav" | "m4a" | "ogg" | "opus" | "aac" | "wma" => "Music",
+            "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "wmv" | "flv" => "Video",
+            "exe" | "msi" | "zip" | "7z" | "rar" | "iso" | "tar" | "gz" => "Programs",
+            _ => "Other",
+        };
+        if self.category(found).is_some() {
+            found
+        } else {
+            "Other"
+        }
+    }
+
+    /// Options that can be changed while the app is running.
+    pub fn instant_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
+        schema
+            .iter()
+            .filter(|def| def.scope == Scope::Instant && !def.advanced)
+            .map(|def| (def.name.clone(), self.value(def).to_owned()))
+            .collect()
+    }
+
+    /// Defaults used for every new download.
+    pub fn each_download_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
+        schema
+            .iter()
+            .filter(|def| def.scope == Scope::EachDownload && def.name != "file-allocation")
+            .map(|def| (def.name.clone(), self.value(def).to_owned()))
+            .collect()
+    }
+
+    /// Start-up options that the user actually changed. Passing only changes
+    /// keeps the command line short and avoids clashing with the app's own
+    /// defaults.
+    pub fn restart_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
+        schema
+            .iter()
+            .filter(|def| def.scope == Scope::AfterRestart && self.is_changed(def))
+            .map(|def| (def.name.clone(), self.value(def).to_owned()))
+            .collect()
+    }
+
+    pub fn restart_needed(
+        &self,
+        schema: &[OptionDef],
+        at_start: &BTreeMap<String, String>,
+    ) -> bool {
+        schema.iter().any(|def| {
+            def.scope == Scope::AfterRestart
+                && self.value(def)
+                    != at_start
+                        .get(&def.name)
+                        .map(String::as_str)
+                        .unwrap_or(&def.default)
+        })
+    }
+
+    pub fn reserve_space(&self, schema: &[OptionDef]) -> bool {
+        find(schema, "file-allocation")
+            .map(|def| self.value(def) == "smart")
+            .unwrap_or(true)
+    }
+}
+
+/// True when an option name is safe to turn into a command line flag.
+pub fn is_safe_option_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn schema() -> Vec<OptionDef> {
+        load_embedded().expect("schema should parse")
+    }
+
+    fn temp_path(name: &str) -> PathBuf {
+        std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join(name)
+            .join("settings.json")
+    }
+
     #[test]
-    fn schema_parses() {
-        assert!(!load_embedded().expect("schema should parse").is_empty());
+    fn schema_parses_and_names_are_unique() {
+        let schema = schema();
+        assert!(schema.len() > 100);
+        let mut names = std::collections::BTreeSet::new();
+        for option in &schema {
+            assert!(
+                names.insert(option.name.clone()),
+                "{} appears twice",
+                option.name
+            );
+            assert!(
+                is_safe_option_name(&option.name),
+                "{} is not a safe flag",
+                option.name
+            );
+        }
     }
 
     #[test]
     fn enum_defaults_are_one_of_the_choices() {
-        for option in load_embedded().expect("schema should parse") {
-            if option.kind == OptionKind::Enum {
+        for option in schema() {
+            if option.kind == OptionKind::Enum && !option.choices.is_empty() {
                 assert!(
                     option
                         .choices
@@ -83,45 +391,138 @@ mod tests {
     }
 
     #[test]
-    fn labels_are_friendly() {
-        for o in load_embedded().expect("schema should parse") {
-            assert!(!o.label.trim().is_empty(), "{} has no label", o.name);
+    fn friendly_labels_have_no_technical_words() {
+        for option in schema().into_iter().filter(|option| !option.advanced) {
             assert!(
-                !o.description.trim().is_empty(),
+                !option.label.trim().is_empty(),
+                "{} has no label",
+                option.name
+            );
+            assert!(
+                !option.description.trim().is_empty(),
                 "{} has no description",
-                o.name
+                option.name
             );
             assert!(
-                !o.label.starts_with("--"),
+                !option.label.starts_with("--"),
                 "{} label looks technical",
-                o.name
+                option.name
             );
-            let lower = o.label.to_lowercase();
-            let description = o.description.to_lowercase();
+            let label = option.label.to_lowercase();
+            let description = option.description.to_lowercase();
             for banned in [
                 "aria2",
+                "engine",
                 "rpc",
                 "falloc",
                 "prealloc",
                 "sidecar",
+                "native messaging",
                 "split",
                 "segment",
                 "daemon",
-                "native messaging",
+                "conf",
             ] {
                 assert!(
-                    !lower.contains(banned),
+                    !label.contains(banned),
                     "{} label contains '{}'",
-                    o.name,
+                    option.name,
                     banned
                 );
                 assert!(
                     !description.contains(banned),
                     "{} description contains '{}'",
-                    o.name,
+                    option.name,
                     banned
                 );
             }
         }
+    }
+
+    #[test]
+    fn friendly_options_cover_each_scope() {
+        let schema = schema();
+        for scope in [Scope::Instant, Scope::EachDownload, Scope::AfterRestart] {
+            assert!(
+                schema
+                    .iter()
+                    .any(|option| !option.advanced && option.scope == scope),
+                "{scope:?} has no friendly options"
+            );
+        }
+    }
+
+    #[test]
+    fn defaults_are_reserved_and_categorized() {
+        let schema = schema();
+        let settings = Settings::default();
+        assert!(settings.reserve_space(&schema));
+        assert_eq!(settings.category_for_filename("film.mkv"), "Video");
+        assert_eq!(settings.category_for_filename("song.flac"), "Music");
+        assert_eq!(settings.category_for_filename("app.exe"), "Programs");
+        assert_eq!(settings.category_for_filename("note.pdf"), "Documents");
+        assert_eq!(settings.category_for_filename("blob.xyz"), "Other");
+    }
+
+    #[test]
+    fn values_are_only_saved_when_they_differ_from_the_default() {
+        let schema = schema();
+        let mut settings = Settings::default();
+        let def = find(&schema, "max-concurrent-downloads").expect("option");
+        settings.set_value(def, def.default.clone());
+        assert!(!settings.is_changed(def));
+        settings.set_value(def, "2");
+        assert!(settings.is_changed(def));
+        assert_eq!(settings.value(def), "2");
+        settings.reset(def);
+        assert_eq!(settings.value(def), def.default);
+    }
+
+    #[test]
+    fn restart_options_only_contain_real_changes() {
+        let schema = schema();
+        let mut settings = Settings::default();
+        assert!(settings.restart_options(&schema).is_empty());
+        let def = find(&schema, "min-tls-version").expect("option");
+        settings.set_value(def, "TLSv1.3");
+        assert_eq!(
+            settings.restart_options(&schema),
+            vec![("min-tls-version".to_owned(), "TLSv1.3".to_owned())]
+        );
+        assert!(settings.restart_needed(&schema, &BTreeMap::new()));
+    }
+
+    #[test]
+    fn saved_settings_round_trip() {
+        let schema = schema();
+        let path = temp_path("round-trip");
+        let _ = std::fs::remove_file(&path);
+        let mut settings = Settings {
+            theme: ThemeChoice::Light,
+            reduce_motion: true,
+            ..Settings::default()
+        };
+        let def = find(&schema, "max-tries").expect("option");
+        settings.set_value(def, "9");
+        settings.save(&path).expect("save should work");
+
+        let loaded = Settings::load(&path, &schema);
+        assert_eq!(loaded, settings);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn unknown_saved_options_are_dropped() {
+        let schema = schema();
+        let path = temp_path("unknown");
+        let _ = std::fs::remove_file(&path);
+        let mut settings = Settings::default();
+        settings
+            .values
+            .insert("not-a-real-option".to_owned(), "1".to_owned());
+        settings.save(&path).expect("save should work");
+        let loaded = Settings::load(&path, &schema);
+        assert!(!loaded.values.contains_key("not-a-real-option"));
+        let _ = std::fs::remove_file(&path);
     }
 }

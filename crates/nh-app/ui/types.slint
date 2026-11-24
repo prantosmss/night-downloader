@@ -1,0 +1,42 @@
+// Row and form payloads shared by the window and its screens.
+export struct DownloadRow {
+    gid: string,
+    name: string,
+    meta: string,
+    category: string,
+    progress: float,
+    // Fill amount for each piece of the bar, one per connection.
+    pieces: [float],
+    speed: string,
+    eta: string,
+    status: string,
+    action: string,
+    can-cancel: bool,
+}
+
+export struct CategoryRow {
+    name: string,
+    folder: string,
+}
+
+export struct SettingRow {
+    name: string,
+    label: string,
+    description: string,
+    // 0 = switch, 1 = text field, 2 = choice list, 3 = section heading.
+    kind: int,
+    value: string,
+    choices: [string],
+    choice-values: [string],
+    changed: bool,
+    default: string,
+    advanced: bool,
+    restart: bool,
+    // Long values such as folders need more room in their field.
+    wide: bool,
+}
+
+export struct GroupRow {
+    name: string,
+    count: int,
+}

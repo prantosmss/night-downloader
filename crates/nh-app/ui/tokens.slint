@@ -1,18 +1,22 @@
 // Design tokens. Keep in sync with AGENTS.md section 5 and the design mock.
 // Strictly monochrome: no accent colors, no gradients.
 export global Theme {
+    // Set by the window from the saved appearance choice. `motion` is false
+    // when the user asked for less movement or Windows reports animations off.
     in-out property <bool> dark: true;
+    in-out property <bool> motion: true;
 
     out property <color> bg: dark ? #080808 : #ffffff;
     out property <color> surface: dark ? #141414 : #f5f5f5;
+    out property <color> hover: dark ? #1c1c1c : #ececec;
     out property <color> border: dark ? #303030 : #e5e5e5;
     out property <color> text: dark ? #ffffff : #080808;
     out property <color> text-2: dark ? #a3a3a3 : #666666;
     out property <color> text-3: dark ? #8a8a8a : #6b6b6b;
     out property <color> primary-bg: dark ? #ffffff : #080808;
     out property <color> primary-fg: dark ? #080808 : #ffffff;
-    // Same monochrome family, only dimmed, for dialogs.
-    out property <color> scrim: #080808aa;
+    // Dark translucent veil. It reads the same in both themes.
+    out property <color> scrim: #080808b4;
 
     out property <length> radius-card: 10px;
     out property <length> radius-control: 6px;

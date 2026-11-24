@@ -1,0 +1,127 @@
+// Modal that asks for a link and an optional category.
+import { Theme } from "tokens.slint";
+import { MicroLabel, PrimaryButton, GhostButton, LinkButton, Chip, Field } from "components.slint";
+import { CategoryRow } from "types.slint";
+
+export component AddDialog inherits Rectangle {
+    in property <[CategoryRow]> categories;
+    in property <string> error;
+
+    callback cancel();
+    callback submit(string, string);
+
+    in-out property <string> url: "";
+    // Empty means "choose the folder from the file type".
+    in-out property <string> selected-category: "";
+
+    background: Theme.scrim;
+
+    TouchArea {
+        clicked => { root.cancel(); }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        padding: 24px;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 500px;
+                height: 352px;
+            border-radius: Theme.radius-card;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            // Absorbs clicks on empty card space so the veil behind does not
+            // treat them as "cancel".
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 13px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    MicroLabel {
+                        text: "NH / ADD";
+                        vertical-alignment: center;
+                    }
+                    LinkButton {
+                        width: 48px;
+                        label: "CLOSE";
+                        clicked => { root.cancel(); }
+                    }
+                }
+
+                Text {
+                    text: "Add a download";
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: 24px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "Paste a link. It is saved in the folder for its type.";
+                    color: Theme.text-3;
+                    font-family: Theme.sans;
+                    font-size: 11px;
+                }
+
+                Field {
+                    height: 44px;
+                    value: root.url;
+                    placeholder: "https://example.com/file.zip";
+                    edited(value) => { root.url = value; }
+                    committed(value) => { root.url = value; }
+                }
+
+                MicroLabel { text: "SAVED IN"; }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    Chip {
+                        label: "Automatic";
+                        selected: root.selected-category == "";
+                        clicked => { root.selected-category = ""; }
+                    }
+                    for category[i] in root.categories : Chip {
+                        label: category.name;
+                        selected: root.selected-category == category.name;
+                        clicked => { root.selected-category = category.name; }
+                    }
+                }
+
+                Text {
+                    text: root.error;
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                    height: 28px;
+                    visible: root.error != "";
+                }
+
+                Rectangle { vertical-stretch: 1; background: transparent; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    GhostButton {
+                        width: 92px;
+                        label: "Cancel";
+                        clicked => { root.cancel(); }
+                    }
+                    PrimaryButton {
+                        width: 148px;
+                        label: "Start download";
+                        clicked => { root.submit(root.url, root.selected-category); }
+                    }
+                }
+            }
+        }
+        }
+    }
+}

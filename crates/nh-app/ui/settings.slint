@@ -1,0 +1,369 @@
+// Generated settings screen: one row shape for every option in the schema.
+import { Theme } from "tokens.slint";
+import { MicroLabel, PrimaryButton, LinkButton, Chip, Toggle, Field } from "components.slint";
+import { SettingRow, GroupRow } from "types.slint";
+
+component GroupItem inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 34px;
+    border-radius: Theme.radius-control;
+    background: selected ? Theme.surface : (touch.has-hover ? Theme.hover : transparent);
+    animate background { duration: Theme.motion ? 120ms : 0ms; }
+
+    Text {
+        x: 12px;
+        width: parent.width - 52px;
+        height: parent.height;
+        text: root.label;
+        color: selected ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: parent.width - 40px;
+        width: 28px;
+        height: parent.height;
+        text: root.count;
+        color: Theme.text-3;
+        font-family: Theme.mono;
+        font-size: 9px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Tag inherits Rectangle {
+    in property <string> label;
+    height: 18px;
+    width: label-text.preferred-width + 12px;
+    border-radius: 3px;
+    background: transparent;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    label-text := Text {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text-3;
+        font-family: Theme.mono;
+        font-size: 8px;
+        letter-spacing: 0.7px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component SettingItem inherits Rectangle {
+    in property <SettingRow> data;
+    callback change(string, string);
+    callback commit(string, string);
+    callback reset(string);
+
+    height: data.kind == 3 ? 42px : (data.kind == 0 ? 70px : (data.advanced ? 104px : 92px));
+    background: transparent;
+
+    if data.kind == 3 : Text {
+        x: 18px;
+        width: parent.width - 36px;
+        height: parent.height;
+        text: root.data.label;
+        color: Theme.text-3;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 1.2px;
+        vertical-alignment: bottom;
+        y: -4px;
+    }
+
+    if data.kind != 3 : HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 18px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.data.label;
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: 13px;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                if root.data.advanced : Tag { label: "ADVANCED"; }
+                if root.data.restart : Tag { label: "RESTART"; }
+            }
+            Text {
+                text: root.data.description;
+                color: Theme.text-3;
+                font-family: Theme.sans;
+                font-size: 11px;
+                wrap: word-wrap;
+                height: 30px;
+                overflow: elide;
+            }
+            if root.data.default != "" : Text {
+                text: "Default: " + root.data.default;
+                color: Theme.text-3;
+                font-family: Theme.mono;
+                font-size: 9px;
+                overflow: elide;
+            }
+        }
+
+        if root.data.kind == 0 : Toggle {
+            checked: root.data.value == "true";
+            toggled(value) => { root.commit(root.data.name, value ? "true" : "false"); }
+        }
+
+        if root.data.kind == 1 : Field {
+            width: root.data.wide ? 360px : 220px;
+            value: root.data.value;
+            placeholder: root.data.default;
+            edited(value) => { root.change(root.data.name, value); }
+            committed(value) => { root.commit(root.data.name, value); }
+        }
+
+        if root.data.kind == 2 : HorizontalLayout {
+            spacing: 4px;
+            for choice[i] in root.data.choices : Chip {
+                height: 28px;
+                label: choice;
+                selected: root.data.value == root.data.choice-values[i];
+                clicked => { root.commit(root.data.name, root.data.choice-values[i]); }
+            }
+        }
+
+        LinkButton {
+            width: 50px;
+            label: "RESET";
+            visible: root.data.changed;
+            clicked => { root.reset(root.data.name); }
+        }
+    }
+
+    if data.kind != 3 : Rectangle {
+        x: 18px;
+        y: parent.height - 1px;
+        width: parent.width - 36px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    in property <[SettingRow]> rows;
+    in property <[GroupRow]> groups;
+    in property <int> selected-group: 0;
+    in property <string> search;
+    in property <bool> changed-only;
+    in property <bool> advanced;
+    in property <bool> restart-needed;
+
+    callback back-clicked();
+    callback group-clicked(int);
+    callback search-edited(string);
+    callback changed-toggled(bool);
+    callback advanced-toggled(bool);
+    callback setting-changed(string, string);
+    callback setting-committed(string, string);
+    callback setting-reset(string);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 18px;
+
+            VerticalLayout {
+                spacing: 6px;
+                MicroLabel { text: "NH / 04"; }
+                Text {
+                    text: "Settings";
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: 30px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "Changes save as you go.";
+                    color: Theme.text-3;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 0.4px;
+                }
+            }
+            PrimaryButton {
+                width: 152px;
+                label: "Back to downloads";
+                clicked => { root.back-clicked(); }
+            }
+        }
+
+        if root.restart-needed : Rectangle {
+            height: 48px;
+            border-radius: Theme.radius-control;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Some changes apply the next time you open NH Downloader.";
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                MicroLabel { text: "RESTART NEEDED"; vertical-alignment: center; }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            Field {
+                width: 300px;
+                value: root.search;
+                placeholder: "Search settings";
+                edited(value) => {
+                    root.search-edited(value);
+                }
+                committed(value) => {
+                    root.search-edited(value);
+                }
+            }
+            Chip {
+                width: 88px;
+                label: "Changed";
+                selected: root.changed-only;
+                clicked => { root.changed-toggled(!root.changed-only); }
+            }
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+            MicroLabel {
+                text: "SHOW TECHNICAL NAMES";
+                vertical-alignment: center;
+            }
+            Toggle {
+                checked: root.advanced;
+                toggled(value) => { root.advanced-toggled(value); }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 18px;
+
+            VerticalLayout {
+                width: 186px;
+                spacing: 3px;
+                MicroLabel {
+                    text: "GROUPS";
+                    height: 22px;
+                    vertical-alignment: bottom;
+                }
+                for group[i] in root.groups : GroupItem {
+                    label: group.name;
+                    count: group.count;
+                    selected: root.selected-group == i;
+                    clicked => { root.group-clicked(i); }
+                }
+                Rectangle { vertical-stretch: 1; background: transparent; }
+                Text {
+                    text: "Options with a technical name are marked Advanced.";
+                    color: Theme.text-3;
+                    font-family: Theme.sans;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.radius-card;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                if root.rows.length == 0 : Rectangle {
+                    background: transparent;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Text {
+                            text: "No settings match";
+                            color: Theme.text;
+                            font-family: Theme.sans;
+                            font-size: 16px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Try a different word or clear the filters.";
+                            color: Theme.text-3;
+                            font-family: Theme.sans;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                if root.rows.length > 0 : flick := Flickable {
+                    content-width: self.width;
+                    content-height: list.preferred-height;
+
+                    list := VerticalLayout {
+                        width: flick.content-width;
+                        for row in root.rows : SettingItem {
+                            data: row;
+                            change(name, value) => { root.setting-changed(name, value); }
+                            commit(name, value) => { root.setting-committed(name, value); }
+                            reset(name) => { root.setting-reset(name); }
+                        }
+                    }
+
+                    // Thin monochrome scroll indicator.
+                    property <length> bar-size: max(28px, self.height * self.height / max(flick.content-height, 1px));
+                    Rectangle {
+                        x: parent.width - 5px;
+                        width: 2px;
+                        y: (-flick.content-y / max(flick.content-height - flick.height, 1px)) * (flick.height - flick.bar-size);
+                        height: flick.bar-size;
+                        border-radius: 1px;
+                        background: Theme.text-3;
+                        opacity: 0.5;
+                        visible: flick.content-height > flick.height;
+                    }
+                }
+            }
+        }
+    }
+}

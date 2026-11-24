@@ -43,6 +43,8 @@ impl State {
 pub struct Download {
     pub gid: String,
     pub name: String,
+    /// Friendly category name, chosen when the download was added.
+    pub category: String,
     /// Full path reported by the component, used for space reservation.
     pub path: Option<String>,
     /// True once the app has reserved room for the file.
@@ -51,19 +53,36 @@ pub struct Download {
     pub total: u64,
     pub speed: u64,
     pub state: State,
+    /// How many pieces the row's progress bar shows.
+    pub pieces: u32,
+    /// Last error code reported by the component, kept for a friendly notice.
+    pub error_code: u64,
+    /// True once the user has been told about this failure.
+    pub reported_error: bool,
 }
 
 impl Download {
-    pub fn new(gid: String, name: String) -> Self {
+    pub fn new(gid: String, name: String, category: impl Into<String>) -> Self {
         Self {
             gid,
             name,
+            category: category.into(),
             path: None,
             reserved: false,
             completed: 0,
             total: 0,
             speed: 0,
             state: State::Queued,
+            pieces: 5,
+            error_code: 0,
+            reported_error: false,
+        }
+    }
+
+    /// Take the piece count from the "Pieces per file" setting.
+    pub fn set_pieces(&mut self, value: &str) {
+        if let Ok(pieces) = value.trim().parse::<u32>() {
+            self.pieces = pieces.clamp(1, 16);
         }
     }
 
@@ -73,6 +92,22 @@ impl Download {
         } else {
             (self.completed as f64 / self.total as f64).clamp(0.0, 1.0) as f32
         }
+    }
+
+    /// The one action offered on this row. Cancel/remove is offered separately.
+    pub fn action_label(&self) -> &'static str {
+        match self.state {
+            State::Downloading | State::Queued => "Pause",
+            State::Paused => "Resume",
+            State::Complete | State::Failed => "Remove",
+        }
+    }
+
+    pub fn can_cancel(&self) -> bool {
+        matches!(
+            self.state,
+            State::Downloading | State::Queued | State::Paused
+        )
     }
 
     /// "112 of 412 MB", or "31 MB downloaded" while the size is unknown.
@@ -100,14 +135,31 @@ impl Download {
     }
 
     pub fn eta_text(&self) -> String {
-        if self.state == State::Complete {
-            return "Done".to_owned();
-        }
         if self.state != State::Downloading || self.speed == 0 || self.total == 0 {
             return "—".to_owned();
         }
         let remaining = self.total.saturating_sub(self.completed);
         human_eta(remaining / self.speed)
+    }
+
+    /// A plain sentence for a failed download, never a raw code.
+    pub fn failure_text(&self, error_code: u64) -> String {
+        let reason = failure_reason(error_code);
+        format!("{} · {reason}", self.name)
+    }
+}
+
+/// Friendly text for a failed download based only on its error code.
+pub fn failure_reason(error_code: u64) -> &'static str {
+    match error_code {
+        3 => "The file isn't on the website any more.",
+        5 => "The download was too slow and stopped.",
+        6 | 19 => "The connection was lost.",
+        9 => "There isn't enough free space.",
+        13 => "A file with that name already exists.",
+        23 => "The website redirected too many times.",
+        24 => "The website needs a sign-in.",
+        _ => "The download couldn't finish.",
     }
 }
 
@@ -235,7 +287,7 @@ mod tests {
 
     #[test]
     fn progress_is_clamped_and_safe_without_a_total() {
-        let mut download = Download::new("1".into(), "file.bin".into());
+        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
         assert_eq!(download.progress(), 0.0);
         download.total = 100;
         download.completed = 25;
@@ -263,7 +315,7 @@ mod tests {
 
     #[test]
     fn the_status_is_not_repeated_under_the_progress_bar() {
-        let mut download = Download::new("1".into(), "file.bin".into());
+        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
         for state in [State::Queued, State::Paused, State::Complete, State::Failed] {
             download.state = state;
             assert_eq!(download.speed_text(), "", "{state:?}");

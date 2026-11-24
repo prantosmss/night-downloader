@@ -1,69 +1,1653 @@
 [
-  {
-    "name": "max-connection-per-server",
-    "label": "Connections per website",
-    "description": "How many connections to open to the same website for one file.",
-    "type": "int",
-    "default": "1",
-    "category": "Speed & connections",
-    "scope": "each_download"
-  },
-  {
-    "name": "split",
-    "label": "Pieces per file",
-    "description": "Fetch each file in this many pieces at the same time.",
-    "type": "int",
-    "default": "5",
-    "category": "Speed & connections",
-    "scope": "each_download"
-  },
-  {
-    "name": "min-split-size",
-    "label": "Smallest piece size",
-    "description": "Small files are not cut into pieces smaller than this.",
-    "type": "size",
-    "default": "20M",
-    "category": "Speed & connections",
-    "scope": "each_download"
-  },
-  {
-    "name": "max-concurrent-downloads",
-    "label": "Downloads at once",
-    "description": "How many files download at the same time.",
-    "type": "int",
-    "default": "5",
-    "category": "Speed & connections",
-    "scope": "instant"
-  },
-  {
-    "name": "file-allocation",
-    "label": "Reserve disk space",
-    "description": "Keep a file's full size ready before its pieces arrive.",
-    "type": "enum",
-    "default": "none",
-    "category": "Disk space",
-    "scope": "each_download",
-    "choices": [
-      { "value": "none", "label": "Smart (recommended)" },
-      { "value": "prealloc", "label": "Standard" }
-    ]
-  },
-  {
-    "name": "continue",
-    "label": "Resume unfinished files",
-    "description": "Pick up where an earlier download stopped.",
-    "type": "bool",
-    "default": "false",
-    "category": "General",
-    "scope": "each_download"
-  },
-  {
-    "name": "disk-cache",
-    "label": "Write buffer",
-    "description": "Memory used to save files in bigger batches.",
-    "type": "size",
-    "default": "16M",
-    "category": "Advanced",
-    "scope": "after_restart"
-  }
+    {
+        "name":  "max-tries",
+        "label":  "Attempts per link",
+        "description":  "How many times to try a link before giving up.",
+        "type":  "int",
+        "default":  "5",
+        "category":  "General",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "max-file-not-found",
+        "label":  "Missing-file limit",
+        "description":  "Stop after this many file-not-found answers. 0 means no limit.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "General",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "continue",
+        "label":  "Resume unfinished files",
+        "description":  "Pick up where an earlier download stopped.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "General",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "lowest-speed-limit",
+        "label":  "Stop when slower than",
+        "description":  "Give up when a download stays below this speed. 0 means never.",
+        "type":  "size",
+        "default":  "0",
+        "category":  "General",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "retry-wait",
+        "label":  "Wait between attempts",
+        "description":  "How long to wait before trying again, in seconds.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "General",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "allow-piece-length-change",
+        "label":  "allow-piece-length-change",
+        "description":  "] If false is given, aria2 aborts download when a piece length is different from one in a control file.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "async-dns",
+        "label":  "async-dns",
+        "description":  "] Enable asynchronous DNS.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "async-dns-server",
+        "label":  "async-dns-server",
+        "description":  "] Comma separated list of DNS server address used in asynchronous DNS resolver.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "console-log-level",
+        "label":  "console-log-level",
+        "description":  "Set log level to output to console.",
+        "type":  "text",
+        "default":  "notice",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "disable-ipv6",
+        "label":  "disable-ipv6",
+        "description":  "] Disable IPv6.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "download-result",
+        "label":  "download-result",
+        "description":  "This option changes the way \"Download Results\" is formatted.",
+        "type":  "text",
+        "default":  "default",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dscp",
+        "label":  "dscp",
+        "description":  "Set DSCP value in outgoing IP packets of BitTorrent traffic for QoS.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-async-dns6",
+        "label":  "enable-async-dns6",
+        "description":  "] Enable IPv6 name resolution in asynchronous DNS resolver.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-color",
+        "label":  "enable-color",
+        "description":  "] Enable color output for a terminal.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-mmap",
+        "label":  "enable-mmap",
+        "description":  "] Map files into memory.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "event-poll",
+        "label":  "event-poll",
+        "description":  "Specify the method for polling events.",
+        "type":  "text",
+        "default":  "select",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "force-sequential",
+        "label":  "force-sequential",
+        "description":  "] Fetch URIs in the command-line sequentially and download each URI in a separate session, like the usual command-line download utilities.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "human-readable",
+        "label":  "human-readable",
+        "description":  "] Print sizes and speed in human readable format (e.g., 1.2Ki, 3.4Mi) in the console readout.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "interface",
+        "label":  "interface",
+        "description":  "Bind sockets to given interface.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "max-mmap-limit",
+        "label":  "max-mmap-limit",
+        "description":  "Set the maximum file size to enable mmap (see --enable-mmap option).",
+        "type":  "int",
+        "default":  "9223372036854775807",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "multiple-interface",
+        "label":  "multiple-interface",
+        "description":  "Comma separated list of interfaces to bind sockets to.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "on-bt-download-complete",
+        "label":  "on-bt-download-complete",
+        "description":  "For BitTorrent, a command specified in --on-download-complete is called after download completed and seeding is over.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "on-download-complete",
+        "label":  "on-download-complete",
+        "description":  "Set the command to be executed after download completed.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "on-download-error",
+        "label":  "on-download-error",
+        "description":  "Set the command to be executed after download aborted due to error.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "on-download-pause",
+        "label":  "on-download-pause",
+        "description":  "Set the command to be executed after download was paused.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "on-download-start",
+        "label":  "on-download-start",
+        "description":  "Set the command to be executed after download got started.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "on-download-stop",
+        "label":  "on-download-stop",
+        "description":  "Set the command to be executed after download stopped.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "parameterized-uri",
+        "label":  "parameterized-uri",
+        "description":  "] Enable parameterized URI support.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "quiet",
+        "label":  "quiet",
+        "description":  "] Make aria2 quiet(no console output).",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "remove-control-file",
+        "label":  "remove-control-file",
+        "description":  "] Remove control file before download.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "show-console-readout",
+        "label":  "show-console-readout",
+        "description":  "] Show console readout.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "socket-recv-buffer-size",
+        "label":  "socket-recv-buffer-size",
+        "description":  "Set the maximum socket receive buffer in bytes.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "stderr",
+        "label":  "stderr",
+        "description":  "] Redirect all console output that would be otherwise printed in stdout to stderr.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "stop-with-process",
+        "label":  "stop-with-process",
+        "description":  "Stop application when process PID is not running.",
+        "type":  "text",
+        "default":  "",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "summary-interval",
+        "label":  "summary-interval",
+        "description":  "Set interval to output download progress summary.",
+        "type":  "int",
+        "default":  "60",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "truncate-console-readout",
+        "label":  "truncate-console-readout",
+        "description":  "] Truncate console readout to fit in a single line.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "General",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "optimize-concurrent-downloads",
+        "label":  "Adjust connections automatically",
+        "description":  "Let NH Downloader tune the number of connections for each file.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Speed \u0026 connections",
+        "scope":  "instant"
+    },
+    {
+        "name":  "max-connection-per-server",
+        "label":  "Connections per website",
+        "description":  "How many connections to open to the same website for one file.",
+        "type":  "int",
+        "default":  "16",
+        "category":  "Speed \u0026 connections",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "max-concurrent-downloads",
+        "label":  "Downloads at once",
+        "description":  "How many files download at the same time.",
+        "type":  "int",
+        "default":  "5",
+        "category":  "Speed \u0026 connections",
+        "scope":  "instant"
+    },
+    {
+        "name":  "max-overall-download-limit",
+        "label":  "Overall speed limit",
+        "description":  "The most all downloads together may use. 0 means no limit.",
+        "type":  "size",
+        "default":  "0",
+        "category":  "Speed \u0026 connections",
+        "scope":  "instant"
+    },
+    {
+        "name":  "split",
+        "label":  "Pieces per file",
+        "description":  "Fetch each file in this many pieces at the same time.",
+        "type":  "int",
+        "default":  "5",
+        "category":  "Speed \u0026 connections",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "min-split-size",
+        "label":  "Smallest piece size",
+        "description":  "Small files are not cut into pieces smaller than this.",
+        "type":  "size",
+        "default":  "20M",
+        "category":  "Speed \u0026 connections",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "max-download-limit",
+        "label":  "Speed limit per file",
+        "description":  "The most one file may use. 0 means no limit.",
+        "type":  "size",
+        "default":  "0",
+        "category":  "Speed \u0026 connections",
+        "scope":  "instant"
+    },
+    {
+        "name":  "disk-cache",
+        "label":  "Memory for faster saving",
+        "description":  "How much memory to use while writing files. 0 turns it off.",
+        "type":  "size",
+        "default":  "16M",
+        "category":  "Disk space",
+        "scope":  "instant"
+    },
+    {
+        "name":  "file-allocation",
+        "label":  "Reserve disk space",
+        "description":  "Keep a file\u0027s full size ready before its pieces arrive.",
+        "type":  "enum",
+        "default":  "smart",
+        "category":  "Disk space",
+        "scope":  "each_download",
+        "choices":  [
+                        {
+                            "value":  "smart",
+                            "label":  "Smart (recommended)"
+                        },
+                        {
+                            "value":  "standard",
+                            "label":  "Standard"
+                        }
+                    ]
+    },
+    {
+        "name":  "no-file-allocation-limit",
+        "label":  "no-file-allocation-limit",
+        "description":  "No file allocation is made for files whose size is smaller than SIZE.",
+        "type":  "size",
+        "default":  "5M",
+        "category":  "Disk space",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "check-integrity",
+        "label":  "Check finished files",
+        "description":  "Verify the file after it finishes downloading.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Saving files",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "conditional-get",
+        "label":  "Only when the file changed",
+        "description":  "Don\u0027t download again if the local copy is already current.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Saving files",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "auto-file-renaming",
+        "label":  "Rename duplicate files",
+        "description":  "Add a number when the name is already taken.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Saving files",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "allow-overwrite",
+        "label":  "Replace files with the same name",
+        "description":  "Start again instead of keeping what was already downloaded.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Saving files",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "remote-time",
+        "label":  "Use the website\u0027s date",
+        "description":  "Give the saved file the date the website reports.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Saving files",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "check-certificate",
+        "label":  "Check website certificates",
+        "description":  "Refuse secure sites with an invalid certificate.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Network",
+        "scope":  "after_restart"
+    },
+    {
+        "name":  "timeout",
+        "label":  "Connection timeout",
+        "description":  "How long to wait for data before trying again, in seconds.",
+        "type":  "int",
+        "default":  "60",
+        "category":  "Network",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "min-tls-version",
+        "label":  "Oldest secure connection",
+        "description":  "The oldest security version allowed for secure sites.",
+        "type":  "enum",
+        "default":  "TLSv1.2",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "choices":  [
+                        {
+                            "value":  "TLSv1.1",
+                            "label":  "TLS 1.1 (older)"
+                        },
+                        {
+                            "value":  "TLSv1.2",
+                            "label":  "TLS 1.2 (recommended)"
+                        },
+                        {
+                            "value":  "TLSv1.3",
+                            "label":  "TLS 1.3 (newest)"
+                        }
+                    ]
+    },
+    {
+        "name":  "connect-timeout",
+        "label":  "Time to connect",
+        "description":  "How long to wait for a website to answer, in seconds.",
+        "type":  "int",
+        "default":  "60",
+        "category":  "Network",
+        "scope":  "each_download"
+    },
+    {
+        "name":  "all-proxy",
+        "label":  "all-proxy",
+        "description":  "Use a proxy server for all protocols.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "all-proxy-passwd",
+        "label":  "all-proxy-passwd",
+        "description":  "Set password for --all-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "all-proxy-user",
+        "label":  "all-proxy-user",
+        "description":  "Set user for --all-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "always-resume",
+        "label":  "always-resume",
+        "description":  "] Always resume download.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ca-certificate",
+        "label":  "ca-certificate",
+        "description":  "Use the certificate authorities in FILE to verify the peers.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "certificate",
+        "label":  "certificate",
+        "description":  "Use the client certificate in FILE.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "checksum",
+        "label":  "checksum",
+        "description":  "Set checksum.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "content-disposition-default-utf8",
+        "label":  "content-disposition-default-utf8",
+        "description":  "] Handle quoted string in Content-Disposition header as UTF-8 instead of ISO-8859-1, for example, the filename parameter, but not the extended version filename*.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dry-run",
+        "label":  "dry-run",
+        "description":  "] If true is given, aria2 just checks whether the remote file is available and doesn\u0027t download data.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-http-keep-alive",
+        "label":  "enable-http-keep-alive",
+        "description":  "] Enable HTTP/1.1 persistent connection.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-http-pipelining",
+        "label":  "enable-http-pipelining",
+        "description":  "] Enable HTTP/1.1 pipelining.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-passwd",
+        "label":  "ftp-passwd",
+        "description":  "Set FTP password.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-pasv",
+        "label":  "ftp-pasv",
+        "description":  "] Use the passive mode in FTP.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-proxy",
+        "label":  "ftp-proxy",
+        "description":  "Use a proxy server for FTP.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-proxy-passwd",
+        "label":  "ftp-proxy-passwd",
+        "description":  "Set password for --ftp-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-proxy-user",
+        "label":  "ftp-proxy-user",
+        "description":  "Set user for --ftp-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-reuse-connection",
+        "label":  "ftp-reuse-connection",
+        "description":  "] Reuse connection in FTP.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-type",
+        "label":  "ftp-type",
+        "description":  "Set FTP transfer type.",
+        "type":  "text",
+        "default":  "binary",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ftp-user",
+        "label":  "ftp-user",
+        "description":  "Set FTP user.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "header",
+        "label":  "header",
+        "description":  "Append HEADER to HTTP request header.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-accept-gzip",
+        "label":  "http-accept-gzip",
+        "description":  "] Send \u0027Accept-Encoding: deflate, gzip\u0027 request header and inflate response if remote server responds with \u0027Content-Encoding: gzip\u0027 or \u0027Content-Encoding: deflate\u0027.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-auth-challenge",
+        "label":  "http-auth-challenge",
+        "description":  "] Send HTTP authorization header only when it is requested by the server.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-no-cache",
+        "label":  "http-no-cache",
+        "description":  "] Send Cache-Control: no-cache and Pragma: no-cache header to avoid cached content.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-passwd",
+        "label":  "http-passwd",
+        "description":  "Set HTTP password.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-proxy",
+        "label":  "http-proxy",
+        "description":  "Use a proxy server for HTTP.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-proxy-passwd",
+        "label":  "http-proxy-passwd",
+        "description":  "Set password for --http-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-proxy-user",
+        "label":  "http-proxy-user",
+        "description":  "Set user for --http-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "https-proxy",
+        "label":  "https-proxy",
+        "description":  "Use a proxy server for HTTPS.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "https-proxy-passwd",
+        "label":  "https-proxy-passwd",
+        "description":  "Set password for --https-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "https-proxy-user",
+        "label":  "https-proxy-user",
+        "description":  "Set user for --https-proxy.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "http-user",
+        "label":  "http-user",
+        "description":  "Set HTTP user.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "load-cookies",
+        "label":  "load-cookies",
+        "description":  "Load Cookies from FILE using the Firefox3 format and Mozilla/Firefox(1.x/2.x)/Netscape format.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "max-resume-failure-tries",
+        "label":  "max-resume-failure-tries",
+        "description":  "When used with --always-resume=false, aria2 downloads file from scratch when aria2 detects N number of URIs that does not support resume.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "no-netrc",
+        "label":  "no-netrc",
+        "description":  "] Disables netrc support.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "no-proxy",
+        "label":  "no-proxy",
+        "description":  "Specify comma separated hostnames, domains or network address with or without CIDR block where proxy should not be used.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "no-want-digest-header",
+        "label":  "no-want-digest-header",
+        "description":  "] Whether to disable Want-Digest header when doing requests.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "piece-length",
+        "label":  "piece-length",
+        "description":  "Set a piece length for HTTP/FTP downloads.",
+        "type":  "size",
+        "default":  "1M",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "private-key",
+        "label":  "private-key",
+        "description":  "Use the private key in FILE.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "proxy-method",
+        "label":  "proxy-method",
+        "description":  "Set the method to use in proxy request.",
+        "type":  "text",
+        "default":  "get",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "referer",
+        "label":  "referer",
+        "description":  "Set an http referrrer (Referer).",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "reuse-uri",
+        "label":  "reuse-uri",
+        "description":  "] Reuse already used URIs if no unused URIs are left.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "save-cookies",
+        "label":  "save-cookies",
+        "description":  "Save Cookies to FILE in Mozilla/Firefox(1.x/2.x)/ Netscape format.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "server-stat-if",
+        "label":  "server-stat-if",
+        "description":  "Specify the filename to load performance profile of the servers.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "server-stat-of",
+        "label":  "server-stat-of",
+        "description":  "Specify the filename to which performance profile of the servers is saved.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "server-stat-timeout",
+        "label":  "server-stat-timeout",
+        "description":  "Specifies timeout in seconds to invalidate performance profile of the servers since the last contact to them.",
+        "type":  "int",
+        "default":  "86400",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "ssh-host-key-md",
+        "label":  "ssh-host-key-md",
+        "description":  "Set checksum for SSH host public key.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "stream-piece-selector",
+        "label":  "stream-piece-selector",
+        "description":  "Specify piece selection algorithm used in HTTP/FTP download.",
+        "type":  "text",
+        "default":  "default",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "uri-selector",
+        "label":  "uri-selector",
+        "description":  "Specify URI selection algorithm.",
+        "type":  "text",
+        "default":  "feedback",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "use-head",
+        "label":  "use-head",
+        "description":  "] Use HEAD method for the first request to the HTTP server.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "user-agent",
+        "label":  "user-agent",
+        "description":  "Set user agent for http(s) downloads.",
+        "type":  "text",
+        "default":  "aria2/1.37.0",
+        "category":  "Network",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-detach-seed-only",
+        "label":  "bt-detach-seed-only",
+        "description":  "] Exclude seed only downloads when counting concurrent active downloads (See -j option).",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-enable-hook-after-hash-check",
+        "label":  "bt-enable-hook-after-hash-check",
+        "description":  "] Allow hook command invocation after hash check (see -V option) in BitTorrent download.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-enable-lpd",
+        "label":  "bt-enable-lpd",
+        "description":  "] Enable Local Peer Discovery.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-exclude-tracker",
+        "label":  "bt-exclude-tracker",
+        "description":  "] Comma separated list of BitTorrent tracker\u0027s announce URI to remove.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-external-ip",
+        "label":  "bt-external-ip",
+        "description":  "Specify the external IP address to use in BitTorrent download and DHT.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-force-encryption",
+        "label":  "bt-force-encryption",
+        "description":  "] Requires BitTorrent message payload encryption with arc4.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-hash-check-seed",
+        "label":  "bt-hash-check-seed",
+        "description":  "] If true is given, after hash check using --check-integrity option and file is complete, continue to seed file.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-load-saved-metadata",
+        "label":  "bt-load-saved-metadata",
+        "description":  "] Before getting torrent metadata from DHT when downloading with magnet link, first try to read file saved by --bt-save-metadata option.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-lpd-interface",
+        "label":  "bt-lpd-interface",
+        "description":  "Use given interface for Local Peer Discovery.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-max-open-files",
+        "label":  "bt-max-open-files",
+        "description":  "Specify maximum number of files to open in multi-file BitTorrent/Metalink downloads globally.",
+        "type":  "int",
+        "default":  "100",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-max-peers",
+        "label":  "bt-max-peers",
+        "description":  "Specify the maximum number of peers per torrent.",
+        "type":  "int",
+        "default":  "55",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-metadata-only",
+        "label":  "bt-metadata-only",
+        "description":  "] Download metadata only.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-min-crypto-level",
+        "label":  "bt-min-crypto-level",
+        "description":  "Set minimum level of encryption method.",
+        "type":  "text",
+        "default":  "plain",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-prioritize-piece",
+        "label":  "bt-prioritize-piece",
+        "description":  "],tail[=SIZE] Try to download first and last pieces of each file first.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-remove-unselected-file",
+        "label":  "bt-remove-unselected-file",
+        "description":  "] Removes the unselected files when download is completed in BitTorrent.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-request-peer-speed-limit",
+        "label":  "bt-request-peer-speed-limit",
+        "description":  "If the whole download speed of every torrent is lower than SPEED, aria2 temporarily increases the number of peers to try for more download speed.",
+        "type":  "size",
+        "default":  "50K",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-require-crypto",
+        "label":  "bt-require-crypto",
+        "description":  "] If true is given, aria2 doesn\u0027t accept and establish connection with legacy BitTorrent handshake.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-save-metadata",
+        "label":  "bt-save-metadata",
+        "description":  "] Save metadata as .torrent file.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-seed-unverified",
+        "label":  "bt-seed-unverified",
+        "description":  "] Seed previously downloaded files without verifying piece hashes.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-stop-timeout",
+        "label":  "bt-stop-timeout",
+        "description":  "Stop BitTorrent download if download speed is 0 in consecutive SEC seconds.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-tracker",
+        "label":  "bt-tracker",
+        "description":  "] Comma separated list of additional BitTorrent tracker\u0027s announce URI.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-tracker-connect-timeout",
+        "label":  "bt-tracker-connect-timeout",
+        "description":  "Set the connect timeout in seconds to establish connection to tracker.",
+        "type":  "int",
+        "default":  "60",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-tracker-interval",
+        "label":  "bt-tracker-interval",
+        "description":  "Set the interval in seconds between tracker requests.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "bt-tracker-timeout",
+        "label":  "bt-tracker-timeout",
+        "description":  "Set timeout in seconds.",
+        "type":  "int",
+        "default":  "60",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dht-entry-point",
+        "label":  "dht-entry-point",
+        "description":  "Set host and port as an entry point to IPv4 DHT network.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dht-entry-point6",
+        "label":  "dht-entry-point6",
+        "description":  "Set host and port as an entry point to IPv6 DHT network.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dht-file-path",
+        "label":  "dht-file-path",
+        "description":  "Change the IPv4 DHT routing table file to PATH.",
+        "type":  "text",
+        "default":  "C:/Users/Sadik Pranto/.cache/aria2/dht.dat",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dht-file-path6",
+        "label":  "dht-file-path6",
+        "description":  "Change the IPv6 DHT routing table file to PATH.",
+        "type":  "text",
+        "default":  "C:/Users/Sadik Pranto/.cache/aria2/dht6.dat",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dht-listen-addr6",
+        "label":  "dht-listen-addr6",
+        "description":  "Specify address to bind socket for IPv6 DHT.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dht-listen-port",
+        "label":  "dht-listen-port",
+        "description":  "Set UDP listening port used by DHT(IPv4, IPv6) and UDP tracker.",
+        "type":  "text",
+        "default":  "6881-6999",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "dht-message-timeout",
+        "label":  "dht-message-timeout",
+        "description":  "Set timeout in seconds.",
+        "type":  "int",
+        "default":  "10",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-dht",
+        "label":  "enable-dht",
+        "description":  "] Enable IPv4 DHT functionality.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-dht6",
+        "label":  "enable-dht6",
+        "description":  "] Enable IPv6 DHT functionality.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "enable-peer-exchange",
+        "label":  "enable-peer-exchange",
+        "description":  "] Enable Peer Exchange extension.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "follow-metalink",
+        "label":  "follow-metalink",
+        "description":  "If true or mem is specified, when a file whose suffix is .meta4 or .metalink, or content type of application/metalink4+xml or application/metalink+xml is downloaded, aria2 parses it as a metalink file and downloads files mentioned in it.",
+        "type":  "text",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "follow-torrent",
+        "label":  "follow-torrent",
+        "description":  "If true or mem is specified, when a file whose suffix is .torrent or content type is application/x-bittorrent is downloaded, aria2 parses it as a torrent file and downloads files mentioned in it.",
+        "type":  "text",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "hash-check-only",
+        "label":  "hash-check-only",
+        "description":  "] If true is given, after hash check using --check-integrity option, abort download whether or not download is complete.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "index-out",
+        "label":  "index-out",
+        "description":  "Set file path for file with index=INDEX.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "listen-port",
+        "label":  "listen-port",
+        "description":  "Set TCP port number for BitTorrent downloads.",
+        "type":  "text",
+        "default":  "6881-6999",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "max-overall-upload-limit",
+        "label":  "max-overall-upload-limit",
+        "description":  "Set max overall upload speed in bytes/sec.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "max-upload-limit",
+        "label":  "max-upload-limit",
+        "description":  "Set max upload speed per each torrent in bytes/sec.",
+        "type":  "int",
+        "default":  "0",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-base-uri",
+        "label":  "metalink-base-uri",
+        "description":  "Specify base URI to resolve relative URI in metalink:url and metalink:metaurl element in a metalink file stored in local disk.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-enable-unique-protocol",
+        "label":  "metalink-enable-unique-protocol",
+        "description":  "] If true is given and several protocols are available for a mirror in a metalink file, aria2 uses one of them.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-file",
+        "label":  "metalink-file",
+        "description":  "The file path to the .meta4 and .metalink file.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-language",
+        "label":  "metalink-language",
+        "description":  "The language of the file to download.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-location",
+        "label":  "metalink-location",
+        "description":  "] The location of the preferred server.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-os",
+        "label":  "metalink-os",
+        "description":  "The operating system of the file to download.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-preferred-protocol",
+        "label":  "metalink-preferred-protocol",
+        "description":  "Specify preferred protocol.",
+        "type":  "text",
+        "default":  "none",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "metalink-version",
+        "label":  "metalink-version",
+        "description":  "The version of the file to download.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "peer-agent",
+        "label":  "peer-agent",
+        "description":  "Set client reported during Extended torrent handshakes",
+        "type":  "text",
+        "default":  "aria2/1.37.0",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "peer-id-prefix",
+        "label":  "peer-id-prefix",
+        "description":  "Specify the prefix of peer ID.",
+        "type":  "text",
+        "default":  "A2-1-37-0-",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "realtime-chunk-checksum",
+        "label":  "realtime-chunk-checksum",
+        "description":  "] Validate chunk of data by calculating checksum while downloading a file if chunk checksums are provided.",
+        "type":  "bool",
+        "default":  "true",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "seed-ratio",
+        "label":  "seed-ratio",
+        "description":  "Specify share ratio.",
+        "type":  "text",
+        "default":  "1.0",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "seed-time",
+        "label":  "seed-time",
+        "description":  "Specify seeding time in (fractional) minutes.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "select-file",
+        "label":  "select-file",
+        "description":  "Set file to download by specifying its index.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "show-files",
+        "label":  "show-files",
+        "description":  "] Print file listing of .torrent, .meta4 and .metalink file and exit.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "torrent-file",
+        "label":  "torrent-file",
+        "description":  "The path to the .torrent file.",
+        "type":  "text",
+        "default":  "",
+        "category":  "Torrents \u0026 extras",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "pause",
+        "label":  "pause",
+        "description":  "] Pause download after added.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Connection control",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "pause-metadata",
+        "label":  "pause-metadata",
+        "description":  "] Pause downloads created as a result of metadata download.",
+        "type":  "bool",
+        "default":  "false",
+        "category":  "Connection control",
+        "scope":  "after_restart",
+        "advanced":  true
+    },
+    {
+        "name":  "netrc-path",
+        "label":  "netrc-path",
+        "description":  "Specify the path to the netrc file.",
+        "type":  "text",
+        "default":  "C:/Users/Sadik Pranto/.netrc",
+        "category":  "Advanced",
+        "scope":  "after_restart",
+        "advanced":  true
+    }
 ]

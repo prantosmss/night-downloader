@@ -1,0 +1,343 @@
+// The download list, its category rail, and the queue controls.
+import { ListView } from "std-widgets.slint";
+import { Theme } from "tokens.slint";
+import { MicroLabel, PrimaryButton, GhostButton, LinkButton } from "components.slint";
+import { DownloadRow, CategoryRow } from "types.slint";
+
+component RailItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 34px;
+    border-radius: Theme.radius-control;
+    background: selected ? Theme.surface : (touch.has-hover ? Theme.hover : transparent);
+    animate background { duration: Theme.motion ? 120ms : 0ms; }
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.label;
+        color: selected ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One connection's part of a download. The fill style names the state:
+// solid while moving, striped while paused, dashed after a failure, and an
+// empty outline while waiting.
+component BarPiece inherits Rectangle {
+    in property <float> fill: 0;
+    in property <string> status: "";
+
+    height: 5px;
+    border-radius: 1px;
+    clip: true;
+    background: root.status == "Queued" || root.status == "Failed" ? transparent : Theme.border;
+    border-width: root.status == "Queued" ? 1px : 0px;
+    border-color: Theme.border;
+
+    if root.status != "Paused" && root.status != "Failed" && root.status != "Queued" : Rectangle {
+        width: parent.width * root.fill;
+        height: parent.height;
+        background: Theme.text;
+    }
+
+    if root.status == "Paused" : Rectangle {
+        width: parent.width * root.fill;
+        height: parent.height;
+        clip: true;
+        HorizontalLayout {
+            spacing: 3px;
+            for i in 6 : Rectangle {
+                width: 3px;
+                height: parent.height;
+                background: Theme.text;
+            }
+        }
+    }
+
+    if root.status == "Failed" : HorizontalLayout {
+        y: 2px;
+        height: 1px;
+        spacing: 3px;
+        for i in 8 : Rectangle {
+            width: 4px;
+            height: 1px;
+            background: Theme.text-2;
+        }
+    }
+}
+
+export component DownloadsScreen inherits Rectangle {
+    in property <[DownloadRow]> downloads;
+    in property <[CategoryRow]> categories;
+    in property <string> summary;
+    in property <int> selected-category: -1;
+    in property <string> notice;
+
+    callback add-clicked();
+    callback settings-clicked();
+    callback dismiss-notice();
+    callback category-clicked(int);
+    callback row-action(string);
+    callback row-cancel(string);
+    callback pause-all();
+    callback resume-all();
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 18px;
+
+            VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    MicroLabel { text: "NH / 03"; }
+                }
+                Text {
+                    text: "Downloads";
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: 30px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: root.summary == "" ? "Nothing moving right now" : root.summary;
+                    color: Theme.text-3;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 0.4px;
+                    visible: root.downloads.length > 0;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                LinkButton {
+                    width: 76px;
+                    label: "PAUSE ALL";
+                    active: root.downloads.length > 0;
+                    clicked => { root.pause-all(); }
+                }
+                LinkButton {
+                    width: 84px;
+                    label: "RESUME ALL";
+                    active: root.downloads.length > 0;
+                    clicked => { root.resume-all(); }
+                }
+                GhostButton {
+                    width: 88px;
+                    label: "Settings";
+                    clicked => { root.settings-clicked(); }
+                }
+                PrimaryButton {
+                    width: 112px;
+                    label: "Add link";
+                    clicked => { root.add-clicked(); }
+                }
+            }
+        }
+
+        if root.notice != "" : Rectangle {
+            height: 44px;
+            border-radius: Theme.radius-control;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                spacing: 12px;
+                alignment: space-between;
+                Text {
+                    text: root.notice;
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+                LinkButton {
+                    width: 62px;
+                    label: "DISMISS";
+                    clicked => { root.dismiss-notice(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 18px;
+
+            // Category rail.
+            VerticalLayout {
+                width: 164px;
+                spacing: 4px;
+                MicroLabel {
+                    text: "SAVED IN";
+                    height: 22px;
+                    vertical-alignment: bottom;
+                }
+                RailItem {
+                    label: "All downloads";
+                    selected: root.selected-category < 0;
+                    clicked => { root.category-clicked(-1); }
+                }
+                for category[i] in root.categories : RailItem {
+                    label: category.name;
+                    selected: root.selected-category == i;
+                    clicked => { root.category-clicked(i); }
+                }
+                Rectangle { vertical-stretch: 1; background: transparent; }
+                Text {
+                    text: "Each category keeps its own folder.";
+                    color: Theme.text-3;
+                    font-family: Theme.sans;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+            }
+
+            // List card.
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.radius-card;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                if root.downloads.length == 0 : Rectangle {
+                    background: transparent;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Text {
+                            text: root.selected-category < 0 ? "No downloads yet" : "Nothing in this category";
+                            color: Theme.text;
+                            font-family: Theme.sans;
+                            font-size: 16px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Paste a link to start your first download.";
+                            color: Theme.text-3;
+                            font-family: Theme.sans;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                if root.downloads.length > 0 : ListView {
+                    for row in root.downloads : Rectangle {
+                        height: 80px;
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 18px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 5px;
+                                Text {
+                                    text: row.name;
+                                    color: Theme.text;
+                                    font-family: Theme.sans;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.meta;
+                                    color: Theme.text-3;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            VerticalLayout {
+                                width: 220px;
+                                alignment: center;
+                                spacing: 7px;
+                                HorizontalLayout {
+                                    height: 5px;
+                                    spacing: 2px;
+                                    for fill in row.pieces : BarPiece {
+                                        horizontal-stretch: 1;
+                                        fill: fill;
+                                        status: row.status;
+                                    }
+                                }
+                                Text {
+                                    text: (row.eta == "" || row.eta == "—") ? row.speed : row.speed + "  ·  " + row.eta;
+                                    color: Theme.text-2;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                width: 112px;
+                                alignment: end;
+                                spacing: 2px;
+                                LinkButton {
+                                    width: 54px;
+                                    label: row.action;
+                                    clicked => { root.row-action(row.gid); }
+                                }
+                                LinkButton {
+                                    width: 52px;
+                                    label: "CANCEL";
+                                    visible: row.can-cancel;
+                                    clicked => { root.row-cancel(row.gid); }
+                                }
+                            }
+
+                            Text {
+                                width: 96px;
+                                text: row.status;
+                                color: row.status == "Failed" ? Theme.text-2 : Theme.text-3;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                letter-spacing: 0.7px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -11,6 +11,43 @@ use tracing::{debug, warn};
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Options the app owns. A saved option must never be able to change the
+/// control channel, the session file or the folders the app reserves in.
+const MANAGED: &[&str] = &[
+    "enable-rpc",
+    "rpc-listen-port",
+    "rpc-listen-all",
+    "rpc-secret",
+    "rpc-user",
+    "rpc-passwd",
+    "rpc-allow-origin-all",
+    "rpc-certificate",
+    "rpc-private-key",
+    "rpc-secure",
+    "rpc-save-upload-metadata",
+    "rpc-max-request-size",
+    "no-conf",
+    "conf-path",
+    "dir",
+    "out",
+    "log",
+    "log-level",
+    "save-session",
+    "save-session-interval",
+    "auto-save-interval",
+    "input-file",
+    "deferred-input",
+    "daemon",
+    "stop-with-process",
+    "stop",
+    "gid",
+    "force-save",
+    "max-download-result",
+    "keep-unfinished-download-result",
+    "save-not-found",
+    "file-allocation",
+];
+
 /// Everything needed to launch the component once. The secret and port are
 /// chosen per run by the caller.
 #[derive(Debug, Clone)]
@@ -23,6 +60,10 @@ pub struct EngineConfig {
     pub log_file: PathBuf,
     /// Re-open downloads left unfinished by an earlier run.
     pub resume: bool,
+    /// How many downloads may run at once. The user sets this in Settings.
+    pub max_concurrent: usize,
+    /// Start-up options the user changed, already validated against the schema.
+    pub extra_args: Vec<(String, String)>,
 }
 
 /// A fresh random secret for each run. Never log or store it.
@@ -44,6 +85,12 @@ pub fn free_local_port() -> Result<u16> {
         .context("reading the free local port")?
         .port();
     Ok(port)
+}
+
+/// True when an option can be appended to the command line without letting a
+/// saved value take over the app's own control channel.
+pub fn is_allowed_startup_option(name: &str) -> bool {
+    crate::settings::is_safe_option_name(name) && !MANAGED.contains(&name)
 }
 
 /// Command line for the component.
@@ -76,7 +123,25 @@ pub fn build_args(cfg: &EngineConfig) -> Vec<String> {
         "--timeout=30".to_owned(),
         "--remote-time=true".to_owned(),
         "--summary-interval=0".to_owned(),
+        format!("--max-concurrent-downloads={}", cfg.max_concurrent.max(1)),
+        // If the app exits or crashes, the download component stops too. This
+        // keeps a forced close from leaving background work behind.
+        format!("--stop-with-process={}", std::process::id()),
+        "--save-session-interval=30".to_owned(),
+        "--auto-save-interval=30".to_owned(),
+        "--max-download-result=200".to_owned(),
+        "--keep-unfinished-download-result=true".to_owned(),
     ];
+    for (name, value) in &cfg.extra_args {
+        if is_allowed_startup_option(name) && !value.contains(['\n', '\r', '\0']) {
+            args.push(format!("--{name}={value}"));
+        } else {
+            warn!(
+                name,
+                "ignoring a start-up option that the app does not allow"
+            );
+        }
+    }
     if cfg.resume && cfg.session_file.is_file() {
         args.push(format!("--input-file={}", cfg.session_file.display()));
     }
@@ -148,6 +213,8 @@ mod tests {
             session_file: PathBuf::from("session.txt"),
             log_file: PathBuf::from("engine.log"),
             resume,
+            max_concurrent: 5,
+            extra_args: Vec::new(),
         }
     }
 
@@ -186,5 +253,36 @@ mod tests {
         let args = build_args(&cfg(false));
         assert!(args.contains(&"--file-allocation=none".to_owned()));
         assert!(!args.contains(&"--file-allocation=falloc".to_owned()));
+    }
+
+    #[test]
+    fn concurrency_comes_from_the_user_setting() {
+        let mut config = cfg(false);
+        config.max_concurrent = 9;
+        assert!(build_args(&config).contains(&"--max-concurrent-downloads=9".to_owned()));
+    }
+
+    #[test]
+    fn changed_startup_options_are_applied_but_managed_ones_are_not() {
+        let mut config = cfg(false);
+        config.extra_args = vec![
+            ("min-tls-version".to_owned(), "TLSv1.3".to_owned()),
+            ("rpc-listen-port".to_owned(), "1".to_owned()),
+            ("bad name".to_owned(), "x".to_owned()),
+        ];
+        let args = build_args(&config);
+        assert!(args.contains(&"--min-tls-version=TLSv1.3".to_owned()));
+        assert!(!args.iter().any(|arg| arg.contains("rpc-listen-port=1")));
+        assert!(!args.iter().any(|arg| arg.contains("bad name")));
+    }
+
+    #[test]
+    fn values_with_line_breaks_are_rejected() {
+        assert!(!is_allowed_startup_option("min-tls-version\n--rpc-secret"));
+        let mut config = cfg(false);
+        config.extra_args = vec![("timeout".to_owned(), "5\n--rpc-listen-all=true".to_owned())];
+        assert!(!build_args(&config)
+            .iter()
+            .any(|arg| arg.contains("rpc-listen-all=true")));
     }
 }

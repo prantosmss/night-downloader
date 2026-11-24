@@ -7,20 +7,26 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::sync::oneshot;
 use tokio::time::MissedTickBehavior;
 use tracing::{debug, info, warn};
+
+use slint::ComponentHandle;
 
 use crate::engine::{self, Engine, EngineConfig};
 use crate::model::{self, Download, State};
 use crate::platform;
 use crate::rpc::{Notification, RpcClient};
+use crate::settings::{self, OptionDef, Settings};
 
 /// Shown when the download component could not be started or found.
 pub const STARTUP_NOTICE: &str =
     "Downloads aren't available right now. Close NH Downloader and open it again.";
 const ADD_FAILED: &str = "That link couldn't be added. Check it and try again.";
+const ACTION_FAILED: &str = "That action didn't work. Try again in a moment.";
+const SETTINGS_FAILED: &str = "Some settings couldn't be applied. Try again.";
 const LIST_LOST: &str = "The download list stopped updating · reopen NH Downloader to reconnect.";
 const RESERVE_FAILED: &str =
     "This download can't be saved. Check that the folder has enough free space.";
@@ -29,10 +35,24 @@ const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const START_ATTEMPTS: usize = 3;
 const READY_TIMEOUT: Duration = Duration::from_secs(8);
 
+/// A link handed to the app, either by the Add dialog or by the browser helper.
+#[derive(Debug, Clone, Default)]
+pub struct AddRequest {
+    pub url: String,
+    /// None means pick a folder from the file type.
+    pub category: Option<String>,
+    pub filename: Option<String>,
+    pub referrer: Option<String>,
+    pub user_agent: Option<String>,
+    /// One Cookie header value, already joined with "; ".
+    pub cookies: Option<String>,
+    pub headers: Vec<(String, String)>,
+}
+
 /// A running app backend. Dropping it stops the background component.
 pub struct Backend {
     pub handle: BackendHandle,
-    _engine: Engine,
+    engine: Engine,
     _client: RpcClient,
 }
 
@@ -44,15 +64,54 @@ pub struct BackendHandle {
 
 impl BackendHandle {
     /// Queue a link for download. Returns false when the worker is gone.
-    pub fn add_link(&self, link: String) -> bool {
-        self.commands.send(Command::Add(link)).is_ok()
+    pub fn add(&self, request: AddRequest) -> bool {
+        self.commands
+            .send(Command::Add {
+                request,
+                reply: None,
+            })
+            .is_ok()
+    }
+
+    pub fn apply_settings(&self, settings: Settings) -> bool {
+        self.commands
+            .send(Command::ApplySettings(Box::new(settings)))
+            .is_ok()
+    }
+
+    pub fn row_action(&self, gid: String) -> bool {
+        self.commands.send(Command::RowAction(gid)).is_ok()
+    }
+
+    pub fn cancel(&self, gid: String) -> bool {
+        self.commands.send(Command::Cancel(gid)).is_ok()
+    }
+
+    pub fn pause_all(&self) -> bool {
+        self.commands.send(Command::PauseAll).is_ok()
+    }
+
+    pub fn resume_all(&self) -> bool {
+        self.commands.send(Command::ResumeAll).is_ok()
+    }
+
+    pub fn set_visible(&self, visible: bool) -> bool {
+        self.commands.send(Command::Visible(visible)).is_ok()
+    }
+
+    pub fn filter(&self, category: Option<String>) -> bool {
+        self.commands.send(Command::Filter(category)).is_ok()
     }
 }
 
 /// Start the engine, connect, and launch the background update worker.
-pub async fn start(ui: slint::Weak<crate::AppWindow>) -> Result<Backend> {
+pub async fn start(
+    ui: slint::Weak<crate::AppWindow>,
+    settings: Settings,
+    schema: Vec<OptionDef>,
+) -> Result<Backend> {
     let data_dir = platform::data_dir();
-    let download_dir = platform::default_download_dir();
+    let download_dir = settings.folder_for("Other");
     std::fs::create_dir_all(&data_dir)
         .with_context(|| format!("creating {}", data_dir.display()))?;
     std::fs::create_dir_all(&download_dir)
@@ -64,6 +123,9 @@ pub async fn start(ui: slint::Weak<crate::AppWindow>) -> Result<Backend> {
     for attempt in 1..=START_ATTEMPTS {
         let port = engine::free_local_port()?;
         let secret = engine::generate_secret();
+        let max_concurrent = settings::find(&schema, "max-concurrent-downloads")
+            .and_then(|def| settings.value(def).parse::<usize>().ok())
+            .unwrap_or(5);
         let cfg = EngineConfig {
             binary: binary.clone(),
             port,
@@ -72,6 +134,8 @@ pub async fn start(ui: slint::Weak<crate::AppWindow>) -> Result<Backend> {
             session_file: data_dir.join("session.txt"),
             log_file: data_dir.join("engine.log"),
             resume: true,
+            max_concurrent,
+            extra_args: settings.restart_options(&schema),
         };
 
         let mut engine = Engine::spawn(&cfg)?;
@@ -79,15 +143,29 @@ pub async fn start(ui: slint::Weak<crate::AppWindow>) -> Result<Backend> {
         match wait_until_ready(&mut engine, port, secret, notification_tx).await {
             Ok(client) => {
                 info!(port, "download component is ready");
+                let downloads = restore_downloads(&client, &settings, &schema).await;
                 let (command_tx, command_rx) = mpsc::unbounded_channel();
                 let updater = UiUpdater::new(ui);
-                tokio::spawn(run_worker(client.clone(), updater, command_rx));
+                tokio::spawn(run_worker(
+                    client.clone(),
+                    updater,
+                    command_rx,
+                    settings,
+                    schema,
+                    downloads,
+                ));
                 tokio::spawn(forward_notifications(notification_rx, command_tx.clone()));
+
+                let token = engine::generate_secret();
+                if let Err(error) = write_host_token(&token) {
+                    warn!(%error, "the browser helper token could not be written");
+                }
+                crate::ipc::start(command_tx.clone(), token);
                 return Ok(Backend {
                     handle: BackendHandle {
                         commands: command_tx,
                     },
-                    _engine: engine,
+                    engine,
                     _client: client,
                 });
             }
@@ -100,6 +178,27 @@ pub async fn start(ui: slint::Weak<crate::AppWindow>) -> Result<Backend> {
     }
 
     Err(last_error.unwrap_or_else(|| anyhow::anyhow!("the download component did not start")))
+}
+
+impl Backend {
+    /// Ask the worker to save the unfinished list first, then stop the engine.
+    pub async fn shutdown(self) {
+        let (reply, answer) = oneshot::channel();
+        if self.handle.commands.send(Command::Shutdown(reply)).is_ok() {
+            let _ = tokio::time::timeout(Duration::from_secs(3), answer).await;
+        }
+        self.engine.stop().await;
+        let _ = std::fs::remove_file(platform::host_token_path());
+    }
+}
+
+fn write_host_token(token: &str) -> Result<()> {
+    let path = platform::host_token_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, token)?;
+    Ok(())
 }
 
 async fn wait_until_ready(
@@ -130,10 +229,66 @@ async fn wait_until_ready(
     }
 }
 
-#[derive(Debug)]
-enum Command {
-    Add(String),
-    Refresh,
+/// Read downloads saved by an earlier run.
+async fn restore_downloads(
+    client: &RpcClient,
+    settings: &Settings,
+    schema: &[OptionDef],
+) -> Vec<Download> {
+    let keys = json!([
+        "gid",
+        "status",
+        "totalLength",
+        "completedLength",
+        "downloadSpeed",
+        "errorCode",
+        "dir",
+        "files"
+    ]);
+    let calls = [
+        ("aria2.tellActive", vec![keys.clone()]),
+        (
+            "aria2.tellWaiting",
+            vec![json!(0), json!(1000), keys.clone()],
+        ),
+        ("aria2.tellStopped", vec![json!(0), json!(1000), keys]),
+    ];
+    let mut downloads = Vec::new();
+    let mut seen = Vec::new();
+    for (method, params) in calls {
+        match client.call(method, params).await {
+            Ok(value) => {
+                let Some(entries) = value.as_array() else {
+                    continue;
+                };
+                for entry in entries {
+                    let Some(gid) = entry.get("gid").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if seen.iter().any(|seen| seen == gid) {
+                        continue;
+                    }
+                    if entry.get("status").and_then(Value::as_str) == Some("removed") {
+                        continue;
+                    }
+                    seen.push(gid.to_owned());
+                    let name = status_name(entry).unwrap_or_else(|| "download".to_owned());
+                    let category = category_for_path(settings, entry);
+                    let mut download = Download::new(gid.to_owned(), name, category);
+                    if let Some(def) = settings::find(schema, "split") {
+                        download.set_pieces(settings.value(def));
+                    }
+                    apply_status(&mut download, entry);
+                    downloads.push(download);
+                }
+            }
+            Err(error) => debug!(%error, method, "could not read the saved list"),
+        }
+    }
+    if !downloads.is_empty() {
+        info!(count = downloads.len(), "downloads restored");
+    }
+    downloads
 }
 
 async fn forward_notifications(
@@ -154,22 +309,157 @@ async fn forward_notifications(
     }
 }
 
-async fn run_worker(client: RpcClient, ui: UiUpdater, mut commands: UnboundedReceiver<Command>) {
-    let mut downloads: Vec<Download> = Vec::new();
+#[derive(Debug)]
+pub(crate) enum Command {
+    Add {
+        request: AddRequest,
+        reply: Option<oneshot::Sender<Result<(), String>>>,
+    },
+    ApplySettings(Box<Settings>),
+    RowAction(String),
+    Cancel(String),
+    PauseAll,
+    ResumeAll,
+    Refresh,
+    Visible(bool),
+    Activate,
+    Filter(Option<String>),
+    Shutdown(oneshot::Sender<()>),
+}
+
+async fn run_worker(
+    client: RpcClient,
+    ui: UiUpdater,
+    mut commands: UnboundedReceiver<Command>,
+    mut settings: Settings,
+    schema: Vec<OptionDef>,
+    mut downloads: Vec<Download>,
+) {
     let mut ticker = tokio::time::interval(POLL_INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut list_lost = false;
+    let mut visible = true;
+    let mut filter: Option<String> = None;
+    ui.set_downloads(&downloads, filter.as_deref());
 
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                refresh(&client, &mut downloads, &mut list_lost, &ui).await;
+                if visible {
+                    refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                }
             }
             command = commands.recv() => {
                 match command {
-                    Some(Command::Add(link)) => add(&client, &mut downloads, &link, &ui).await,
+                    Some(Command::Add { request, reply }) => {
+                        let result = add(&client, &settings, &schema, &request).await;
+                        let acknowledged = match result {
+                            Ok(download) => {
+                                info!("download added");
+                                downloads.push(download);
+                                ui.set_downloads(&downloads, filter.as_deref());
+                                Ok(())
+                            }
+                            Err(error) => {
+                                warn!(%error, "adding a download failed");
+                                ui.set_notice(ADD_FAILED.to_owned());
+                                Err("could-not-add".to_owned())
+                            }
+                        };
+                        if let Some(reply) = reply {
+                            let _ = reply.send(acknowledged);
+                        }
+                    }
+                    Some(Command::ApplySettings(next)) => {
+                        match apply_instant_options(&client, &settings, &next, &schema).await {
+                            Ok(()) => settings = *next,
+                            Err(error) => {
+                                warn!(%error, "applying settings failed");
+                                ui.set_notice(SETTINGS_FAILED.to_owned());
+                            }
+                        }
+                    }
+                    Some(Command::RowAction(gid)) => {
+                        let target = downloads
+                            .iter()
+                            .find(|download| download.gid == gid)
+                            .cloned();
+                        match row_action(&client, &downloads, &gid, &ui).await {
+                            Ok(()) => {
+                                if let Some(target) = target {
+                                    if matches!(target.state, State::Complete | State::Failed) {
+                                        remove_unfinished_files(&target).await;
+                                        downloads.retain(|download| download.gid != gid);
+                                        ui.set_downloads(&downloads, filter.as_deref());
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                warn!(%error, "row action failed");
+                                ui.set_notice(ACTION_FAILED.to_owned());
+                            }
+                        }
+                        refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                    }
+                    Some(Command::Cancel(gid)) => {
+                        let target = downloads
+                            .iter()
+                            .find(|download| download.gid == gid)
+                            .cloned();
+                        match cancel(&client, &gid).await {
+                            Ok(()) => {
+                                if let Some(target) = &target {
+                                    remove_unfinished_files(target).await;
+                                }
+                                downloads.retain(|download| download.gid != gid);
+                                ui.set_downloads(&downloads, filter.as_deref());
+                            }
+                            Err(error) => {
+                                warn!(%error, "cancel failed");
+                                ui.set_notice(ACTION_FAILED.to_owned());
+                            }
+                        }
+                        refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                    }
+                    Some(Command::PauseAll) => {
+                        if let Err(error) = client.call("aria2.pauseAll", Vec::new()).await {
+                            warn!(%error, "pausing all downloads failed");
+                            ui.set_notice(ACTION_FAILED.to_owned());
+                        }
+                        refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                    }
+                    Some(Command::ResumeAll) => {
+                        if let Err(error) = client.call("aria2.unpauseAll", Vec::new()).await {
+                            warn!(%error, "resuming all downloads failed");
+                            ui.set_notice(ACTION_FAILED.to_owned());
+                        }
+                        refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                    }
                     Some(Command::Refresh) => {
-                        refresh(&client, &mut downloads, &mut list_lost, &ui).await;
+                        if visible {
+                            refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                        }
+                    }
+                    Some(Command::Visible(next)) => {
+                        visible = next;
+                        if visible {
+                            refresh(&client, &mut downloads, &mut list_lost, &ui, settings.reserve_space(&schema)).await;
+                        }
+                    }
+                    Some(Command::Activate) => {
+                        visible = true;
+                        ui.activate();
+                    }
+                    Some(Command::Filter(next)) => {
+                        filter = next;
+                        ui.set_downloads(&downloads, filter.as_deref());
+                    }
+                    Some(Command::Shutdown(reply)) => {
+                        if let Err(error) = client.call("aria2.saveSession", Vec::new()).await {
+                            warn!(%error, "saving the unfinished list failed");
+                        }
+                        let _ = reply.send(());
+                        break;
                     }
                     None => break,
                 }
@@ -178,28 +468,174 @@ async fn run_worker(client: RpcClient, ui: UiUpdater, mut commands: UnboundedRec
     }
 }
 
-async fn add(client: &RpcClient, downloads: &mut Vec<Download>, link: &str, ui: &UiUpdater) {
-    if !model::is_supported_link(link) {
-        ui.set_notice(ADD_FAILED.to_owned());
+async fn add(
+    client: &RpcClient,
+    settings: &Settings,
+    schema: &[OptionDef],
+    request: &AddRequest,
+) -> Result<Download> {
+    if !model::is_supported_link(&request.url) {
+        bail!("unsupported link");
+    }
+    let filename = request
+        .filename
+        .as_deref()
+        .and_then(clean_filename)
+        .unwrap_or_else(|| model::name_from_url(&request.url));
+    let category = request
+        .category
+        .as_deref()
+        .filter(|name| settings.category(name).is_some())
+        .unwrap_or_else(|| settings.category_for_filename(&filename))
+        .to_owned();
+    let folder = settings.folder_for(&category);
+
+    let mut options = Map::new();
+    options.insert("dir".to_owned(), json!(folder.display().to_string()));
+    options.insert("out".to_owned(), json!(filename));
+    for (name, value) in settings.each_download_options(schema) {
+        if engine::is_allowed_startup_option(&name) {
+            options.insert(name, json!(value));
+        }
+    }
+    if let Some(referrer) = request.referrer.as_deref().filter(|text| !text.is_empty()) {
+        options.insert("referer".to_owned(), json!(referrer));
+    }
+    if let Some(agent) = request
+        .user_agent
+        .as_deref()
+        .filter(|text| !text.is_empty())
+    {
+        options.insert("user-agent".to_owned(), json!(agent));
+    }
+    let mut headers = Vec::new();
+    if let Some(cookies) = request.cookies.as_deref().filter(|text| !text.is_empty()) {
+        headers.push(format!("Cookie: {cookies}"));
+    }
+    for (name, value) in &request.headers {
+        if is_safe_header(name, value) {
+            headers.push(format!("{name}: {value}"));
+        }
+    }
+    if !headers.is_empty() {
+        options.insert("header".to_owned(), json!(headers));
+    }
+
+    let params = vec![json!([request.url]), Value::Object(options)];
+    let gid = client
+        .call("aria2.addUri", params)
+        .await
+        .context("the component refused the link")?;
+    let Some(gid) = gid.as_str() else {
+        bail!("the component returned no identifier");
+    };
+    let reserve = settings.reserve_space(schema);
+    let mut download = Download::new(gid.to_owned(), filename, category);
+    if let Some(def) = settings::find(schema, "split") {
+        download.set_pieces(settings.value(def));
+    }
+    download.reserved = !reserve;
+    Ok(download)
+}
+
+fn clean_filename(name: &str) -> Option<String> {
+    let name = Path::new(name).file_name()?.to_str()?.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        None
+    } else {
+        Some(name.to_owned())
+    }
+}
+
+fn is_safe_header(name: &str, value: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        && !value.contains(['\r', '\n', '\0'])
+}
+
+async fn apply_instant_options(
+    client: &RpcClient,
+    current: &Settings,
+    next: &Settings,
+    schema: &[OptionDef],
+) -> Result<()> {
+    let mut changed = Map::new();
+    for (name, value) in next.instant_options(schema) {
+        let old = settings::find(schema, &name)
+            .map(|def| current.value(def))
+            .unwrap_or_default();
+        if old != value {
+            changed.insert(name, json!(value));
+        }
+    }
+    if changed.is_empty() {
+        return Ok(());
+    }
+    client
+        .call("aria2.changeGlobalOption", vec![Value::Object(changed)])
+        .await?;
+    Ok(())
+}
+
+async fn row_action(
+    client: &RpcClient,
+    downloads: &[Download],
+    gid: &str,
+    _ui: &UiUpdater,
+) -> Result<()> {
+    let Some(download) = downloads.iter().find(|download| download.gid == gid) else {
+        bail!("download is no longer in the list");
+    };
+    match download.state {
+        State::Downloading | State::Queued => {
+            client.call("aria2.pause", vec![json!(gid)]).await?;
+        }
+        State::Paused => {
+            client.call("aria2.unpause", vec![json!(gid)]).await?;
+        }
+        State::Complete | State::Failed => {
+            client
+                .call("aria2.removeDownloadResult", vec![json!(gid)])
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn cancel(client: &RpcClient, gid: &str) -> Result<()> {
+    client.call("aria2.forceRemove", vec![json!(gid)]).await?;
+    if let Err(error) = client
+        .call("aria2.removeDownloadResult", vec![json!(gid)])
+        .await
+    {
+        debug!(%error, "control file will be cleaned up by the component");
+    }
+    Ok(())
+}
+
+/// Delete the partial file and its resume marker after a cancel or after a
+/// failed row is removed. The component writes the marker only while a file
+/// is unfinished, so a finished file is never touched.
+async fn remove_unfinished_files(download: &Download) {
+    let Some(path) = download.path.as_deref() else {
+        return;
+    };
+    let control = format!("{path}.aria2");
+    if !Path::new(&control).exists() {
         return;
     }
-    let params = vec![json!([link])];
-    match client.call("aria2.addUri", params).await {
-        Ok(gid) => {
-            let Some(gid) = gid.as_str() else {
-                warn!("the download component did not return an identifier");
-                ui.set_notice(ADD_FAILED.to_owned());
-                return;
-            };
-            downloads.push(Download::new(gid.to_owned(), model::name_from_url(link)));
-            info!("download added");
-            ui.set_downloads(downloads);
+    for _ in 0..20 {
+        let file_gone = std::fs::remove_file(path).is_ok() || !Path::new(path).exists();
+        let control_gone = std::fs::remove_file(&control).is_ok() || !Path::new(&control).exists();
+        if file_gone && control_gone {
+            info!(%path, "removed unfinished download");
+            return;
         }
-        Err(error) => {
-            warn!(%error, "adding a download failed");
-            ui.set_notice(ADD_FAILED.to_owned());
-        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    warn!(%path, "could not remove every unfinished file");
 }
 
 async fn refresh(
@@ -207,6 +643,7 @@ async fn refresh(
     downloads: &mut Vec<Download>,
     list_lost: &mut bool,
     ui: &UiUpdater,
+    reserve: bool,
 ) {
     if downloads.is_empty() {
         return;
@@ -215,6 +652,9 @@ async fn refresh(
     let mut failed = false;
 
     for download in downloads.iter_mut() {
+        if matches!(download.state, State::Complete | State::Failed) {
+            continue;
+        }
         let params = vec![
             json!(download.gid),
             json!([
@@ -222,13 +662,22 @@ async fn refresh(
                 "totalLength",
                 "completedLength",
                 "downloadSpeed",
+                "errorCode",
                 "files"
             ]),
         ];
         match client.call("aria2.tellStatus", params).await {
             Ok(value) => {
+                let was = download.state;
                 apply_status(download, &value);
-                reserve_space(download, ui).await;
+                if download.state == State::Failed
+                    && was != State::Failed
+                    && !download.reported_error
+                {
+                    download.reported_error = true;
+                    ui.set_notice(download.failure_text(download.error_code));
+                }
+                reserve_space(download, ui, reserve).await;
             }
             Err(error) => {
                 failed = true;
@@ -245,14 +694,19 @@ async fn refresh(
     }
 
     if downloads != &before {
-        ui.set_downloads(downloads);
+        let filter = ui.filter();
+        ui.set_downloads(downloads, filter.as_deref());
     }
 }
 
 /// Reserve disk space once the component has told us the final path and size.
 /// Runs on a blocking thread because it is a file-system metadata operation.
-async fn reserve_space(download: &mut Download, ui: &UiUpdater) {
+async fn reserve_space(download: &mut Download, ui: &UiUpdater, enabled: bool) {
     if download.reserved || download.state == State::Complete || download.total == 0 {
+        return;
+    }
+    if !enabled {
+        download.reserved = true;
         return;
     }
     let Some(path) = download.path.clone() else {
@@ -287,11 +741,16 @@ async fn reserve_space(download: &mut Download, ui: &UiUpdater) {
 
 fn apply_status(download: &mut Download, value: &Value) {
     if let Some(status) = value.get("status").and_then(Value::as_str) {
-        download.state = State::from_engine(status);
+        let state = State::from_engine(status);
+        if state != State::Failed {
+            download.reported_error = false;
+        }
+        download.state = state;
     }
     download.total = number(value.get("totalLength"));
     download.completed = number(value.get("completedLength"));
     download.speed = number(value.get("downloadSpeed"));
+    download.error_code = number(value.get("errorCode"));
 
     if download.state == State::Complete {
         download.speed = 0;
@@ -322,6 +781,48 @@ fn apply_status(download: &mut Download, value: &Value) {
     }
 }
 
+fn status_name(value: &Value) -> Option<String> {
+    value
+        .get("files")
+        .and_then(Value::as_array)
+        .and_then(|files| files.first())
+        .and_then(|file| file.get("path"))
+        .and_then(Value::as_str)
+        .and_then(|path| Path::new(path).file_name())
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            value
+                .get("bittorrent")
+                .and_then(|torrent| torrent.get("info"))
+                .and_then(|info| info.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+}
+
+fn category_for_path(settings: &Settings, value: &Value) -> String {
+    let path = value
+        .get("files")
+        .and_then(Value::as_array)
+        .and_then(|files| files.first())
+        .and_then(|file| file.get("path"))
+        .and_then(Value::as_str)
+        .or_else(|| value.get("dir").and_then(Value::as_str));
+    let Some(path) = path else {
+        return "Other".to_owned();
+    };
+    let path = Path::new(path);
+    settings
+        .categories
+        .iter()
+        .filter(|category| path.starts_with(&category.folder))
+        .max_by_key(|category| category.folder.components().count())
+        .map(|category| category.name.clone())
+        .unwrap_or_else(|| "Other".to_owned())
+}
+
 fn number(value: Option<&Value>) -> u64 {
     let Some(value) = value else { return 0 };
     value
@@ -331,37 +832,105 @@ fn number(value: Option<&Value>) -> u64 {
         .unwrap_or(0)
 }
 
+/// Split the overall progress across the pieces drawn on the row.
+fn pieces(download: &Download) -> Vec<f32> {
+    let count = download.pieces.clamp(1, 16) as usize;
+    let progress = download.progress();
+    (0..count)
+        .map(|index| (progress * count as f32 - index as f32).clamp(0.0, 1.0))
+        .collect()
+}
+
 /// The only place the worker touches the UI. All updates run on the UI thread.
 #[derive(Clone)]
 struct UiUpdater {
     ui: slint::Weak<crate::AppWindow>,
+    filter: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl UiUpdater {
     fn new(ui: slint::Weak<crate::AppWindow>) -> Self {
-        Self { ui }
+        Self {
+            ui,
+            filter: std::sync::Arc::new(std::sync::Mutex::new(None)),
+        }
     }
 
-    fn set_downloads(&self, downloads: &[Download]) {
-        let rows: Vec<crate::DownloadRow> = downloads
+    fn set_downloads(&self, downloads: &[Download], filter: Option<&str>) {
+        if let Ok(mut stored) = self.filter.lock() {
+            *stored = filter.map(str::to_owned);
+        }
+        let visible: Vec<Download> = downloads
             .iter()
-            .map(|download| crate::DownloadRow {
-                name: download.name.clone().into(),
-                meta: download.size_text().into(),
-                progress: download.progress(),
-                speed: download.speed_text().into(),
-                eta: if download.state == State::Downloading {
-                    download.eta_text().into()
-                } else {
-                    "".into()
-                },
-                status: download.state.label().into(),
-            })
+            .filter(|download| filter.is_none_or(|name| download.category == name))
+            .cloned()
             .collect();
+
+        let downloading = visible
+            .iter()
+            .filter(|download| download.state == State::Downloading)
+            .count();
+        let waiting = visible
+            .iter()
+            .filter(|download| download.state == State::Queued)
+            .count();
+        let paused = visible
+            .iter()
+            .filter(|download| download.state == State::Paused)
+            .count();
+        let done = visible
+            .iter()
+            .filter(|download| download.state == State::Complete)
+            .count();
+        let failed = visible
+            .iter()
+            .filter(|download| download.state == State::Failed)
+            .count();
+        let mut parts = Vec::new();
+        if downloading > 0 {
+            parts.push(format!("{downloading} downloading"));
+        }
+        if waiting > 0 {
+            parts.push(format!("{waiting} waiting"));
+        }
+        if paused > 0 {
+            parts.push(format!("{paused} paused"));
+        }
+        if failed > 0 {
+            parts.push(format!("{failed} failed"));
+        }
+        if done > 0 {
+            parts.push(format!("{done} done"));
+        }
+        let summary = parts.join("  ·  ");
+
         let weak = self.ui.clone();
         let result = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
+                // The piece model is not safe to move between threads, so
+                // build the rows here on the UI thread.
+                let rows: Vec<crate::DownloadRow> = visible
+                    .iter()
+                    .map(|download| crate::DownloadRow {
+                        gid: download.gid.clone().into(),
+                        name: download.name.clone().into(),
+                        meta: format!("{}  ·  {}", download.size_text(), download.category).into(),
+                        category: download.category.clone().into(),
+                        progress: download.progress(),
+                        pieces: slint::ModelRc::new(slint::VecModel::from(pieces(download))),
+                        speed: download.speed_text().into(),
+                        eta: if download.state == State::Downloading {
+                            download.eta_text().into()
+                        } else {
+                            "".into()
+                        },
+                        status: download.state.label().into(),
+                        action: download.action_label().into(),
+                        can_cancel: download.can_cancel(),
+                    })
+                    .collect();
                 ui.set_downloads(slint::ModelRc::new(slint::VecModel::from(rows)));
+                ui.set_summary(summary.into());
             }
         });
         if let Err(error) = result {
@@ -380,6 +949,25 @@ impl UiUpdater {
             debug!(%error, "could not send a notice to the window");
         }
     }
+
+    /// Bring the window back when another copy of the app asks for it.
+    fn activate(&self) {
+        let weak = self.ui.clone();
+        let result = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Err(error) = ui.show() {
+                    debug!(%error, "window could not be shown");
+                }
+            }
+        });
+        if let Err(error) = result {
+            debug!(%error, "could not send a show request to the window");
+        }
+    }
+
+    fn filter(&self) -> Option<String> {
+        self.filter.lock().ok().and_then(|filter| filter.clone())
+    }
 }
 
 #[cfg(test)]
@@ -396,7 +984,7 @@ mod tests {
 
     #[test]
     fn a_completed_download_is_full() {
-        let mut download = Download::new("1".into(), "file.bin".into());
+        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
         download.total = 100;
         download.completed = 40;
         apply_status(
@@ -414,7 +1002,7 @@ mod tests {
 
     #[test]
     fn a_running_download_takes_its_name_from_the_saved_path() {
-        let mut download = Download::new("1".into(), "old.bin".into());
+        let mut download = Download::new("1".into(), "old.bin".into(), "Other");
         apply_status(
             &mut download,
             &json!({
@@ -422,10 +1010,67 @@ mod tests {
                 "totalLength": "100",
                 "completedLength": "10",
                 "downloadSpeed": "2048",
+                "errorCode": "0",
                 "files": [{ "path": "C:\\Downloads\\নতুন-ফাইল.pdf" }]
             }),
         );
         assert_eq!(download.name, "নতুন-ফাইল.pdf");
         assert_eq!(download.path.as_deref(), Some("C:\\Downloads\\নতুন-ফাইল.pdf"));
+    }
+
+    #[test]
+    fn failed_downloads_carry_a_plain_reason() {
+        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
+        apply_status(
+            &mut download,
+            &json!({ "status": "error", "errorCode": "9" }),
+        );
+        assert_eq!(download.state, State::Failed);
+        assert!(download.failure_text(9).contains("free space"));
+    }
+
+    #[test]
+    fn progress_bars_split_the_fill_across_pieces() {
+        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
+        download.total = 100;
+        download.completed = 50;
+        download.pieces = 4;
+        assert_eq!(pieces(&download), vec![1.0, 1.0, 0.0, 0.0]);
+        download.completed = 62;
+        let split = pieces(&download);
+        assert_eq!(&split[..2], &[1.0, 1.0]);
+        assert!((split[2] - 0.48).abs() < 0.001);
+        assert_eq!(split[3], 0.0);
+    }
+
+    #[test]
+    fn category_follows_the_longest_matching_folder() {
+        let mut settings = Settings::default();
+        settings.set_category_folder(
+            "Documents",
+            "C:\\Downloads\\NH Downloader\\Documents".into(),
+        );
+        let value =
+            json!({ "files": [{ "path": "C:\\Downloads\\NH Downloader\\Documents\\a.pdf" }] });
+        assert_eq!(category_for_path(&settings, &value), "Documents");
+        let value = json!({ "files": [{ "path": "C:\\Downloads\\NH Downloader\\Other\\a.pdf" }] });
+        assert_eq!(category_for_path(&settings, &value), "Other");
+    }
+
+    #[test]
+    fn filenames_from_the_browser_are_stripped_to_a_name() {
+        assert_eq!(
+            clean_filename("C:\\Users\\me\\Downloads\\photo.jpg"),
+            Some("photo.jpg".to_owned())
+        );
+        assert_eq!(clean_filename(".."), None);
+        assert_eq!(clean_filename(""), None);
+    }
+
+    #[test]
+    fn unsafe_headers_are_rejected() {
+        assert!(is_safe_header("Authorization", "Bearer x"));
+        assert!(!is_safe_header("Bad Header", "x"));
+        assert!(!is_safe_header("Cookie", "a=b\r\nX: y"));
     }
 }

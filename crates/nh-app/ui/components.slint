@@ -1,0 +1,209 @@
+// Small monochrome controls used by every screen.
+import { Theme } from "tokens.slint";
+
+export component MicroLabel inherits Text {
+    color: Theme.text-3;
+    font-family: Theme.mono;
+    font-size: 10px;
+    letter-spacing: 1.3px;
+}
+
+export component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: true;
+    callback clicked;
+    height: 38px;
+    border-radius: Theme.radius-control;
+    background: Theme.primary-bg;
+    opacity: active ? 1 : 0.45;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: Theme.primary-fg;
+        font-family: Theme.sans;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => { if (root.active) { root.clicked(); } }
+    }
+}
+
+export component GhostButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: true;
+    in property <bool> bordered: true;
+    callback clicked;
+    height: 34px;
+    border-radius: Theme.radius-control;
+    background: touch.has-hover && active ? Theme.hover : transparent;
+    border-width: bordered ? 1px : 0px;
+    border-color: Theme.border;
+    opacity: active ? 1 : 0.45;
+    animate background { duration: Theme.motion ? 120ms : 0ms; easing: ease-out; }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text-2;
+        font-family: Theme.sans;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => { if (root.active) { root.clicked(); } }
+    }
+}
+
+export component LinkButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: true;
+    callback clicked;
+    height: 24px;
+    background: transparent;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: touch.has-hover && root.active ? Theme.text : Theme.text-3;
+        font-family: Theme.mono;
+        font-size: 10px;
+        letter-spacing: 0.8px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => { if (root.active) { root.clicked(); } }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 30px;
+    min-width: 54px;
+    preferred-width: chip-label.preferred-width + 22px;
+    border-radius: Theme.radius-control;
+    background: selected ? Theme.border : (touch.has-hover ? Theme.hover : transparent);
+    border-width: selected ? 0px : 1px;
+    border-color: Theme.border;
+    animate background { duration: Theme.motion ? 120ms : 0ms; }
+
+    chip-label := Text {
+        text: root.label;
+        color: selected ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width - 20px;
+        x: 10px;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled(bool);
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: checked ? Theme.primary-bg : Theme.bg;
+    border-width: 1px;
+    border-color: checked ? Theme.primary-bg : Theme.border;
+    animate background { duration: Theme.motion ? 120ms : 0ms; }
+
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        y: 3px;
+        x: checked ? 22px : 3px;
+        border-radius: 7px;
+        background: checked ? Theme.primary-fg : Theme.text-3;
+        animate x { duration: Theme.motion ? 120ms : 0ms; easing: ease-out; }
+    }
+    TouchArea {
+        accessible-role: switch;
+        accessible-label: "Toggle";
+        accessible-checked: root.checked;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+// Text field that owns its buffer, so editing never fights a property
+// binding. `value` is the saved value; `edited` fires while typing and
+// `committed` on Enter or when focus leaves.
+export component Field inherits Rectangle {
+    in property <string> value: "";
+    in property <string> placeholder;
+    callback edited(string);
+    callback committed(string);
+    height: 40px;
+    border-radius: Theme.radius-control;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.text : Theme.border;
+
+    init => { input.text = root.value; }
+    changed value => {
+        if (!input.has-focus && input.text != root.value) {
+            input.text = root.value;
+        }
+    }
+
+    if input.text == "" : Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.text-3;
+        font-family: Theme.sans;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: parent.height;
+        color: Theme.text;
+        font-family: Theme.sans;
+        font-size: 12px;
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: Theme.text;
+        selection-foreground-color: Theme.bg;
+        edited => { root.edited(self.text); }
+        accepted => { root.committed(self.text); }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.committed(self.text);
+            }
+        }
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
