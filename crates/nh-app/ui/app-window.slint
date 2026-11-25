@@ -8,6 +8,9 @@ import { SettingsScreen } from "settings.slint";
 import { AddDialog } from "add-dialog.slint";
 import { BrowserDialog } from "browser-dialog.slint";
 import { ConfirmDialog } from "confirm-dialog.slint";
+// The browser popup lives in its own Slint file; re-export it so the Rust
+// side can build it from this one compiled UI.
+export { QuickWindow } from "quick-window.slint";
 
 import "fonts/Inter-Variable.ttf";
 import "fonts/JetBrainsMono-Variable.ttf";
@@ -222,6 +225,8 @@ export component AppTray inherits SystemTrayIcon {
     tooltip: "NH Downloader";
 
     callback open-app();
+    callback quick-add();
+    callback quick-status();
     callback pause-all();
     callback resume-all();
     callback quit-app();
@@ -230,6 +235,14 @@ export component AppTray inherits SystemTrayIcon {
         MenuItem {
             title: "Open NH Downloader";
             activated => { root.open-app(); }
+        }
+        MenuItem {
+            title: "Add a download";
+            activated => { root.quick-add(); }
+        }
+        MenuItem {
+            title: "Download status";
+            activated => { root.quick-status(); }
         }
         MenuSeparator { }
         MenuItem {

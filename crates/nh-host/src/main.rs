@@ -73,7 +73,14 @@ fn app_path() -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-fn start_app() -> io::Result<()> {
+/// A browser handoff should not open the full app. Starting the app for an
+/// add request therefore keeps the main window hidden; the popup appears when
+/// the request reaches the running copy.
+fn starts_hidden(payload: &Value) -> bool {
+    payload.get("type").and_then(Value::as_str) == Some("add")
+}
+
+fn start_app(hidden: bool) -> io::Result<()> {
     let Some(path) = app_path() else {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -81,6 +88,9 @@ fn start_app() -> io::Result<()> {
         ));
     };
     let mut command = Command::new(path);
+    if hidden {
+        command.env("NH_QUICK_START", "1");
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -107,7 +117,7 @@ fn forward(payload: &Value) -> Value {
             }
         }
         if !started {
-            if start_app().is_err() {
+            if start_app(starts_hidden(payload)).is_err() {
                 return json!({ "ok": false, "reason": "unavailable" });
             }
             started = true;
@@ -233,6 +243,15 @@ mod tests {
             request_kind(&json!({ "type": "add", "url": "https://e/x" })),
             Some("add")
         );
+    }
+
+    #[test]
+    fn only_add_requests_start_the_app_hidden() {
+        assert!(starts_hidden(
+            &json!({ "type": "add", "url": "https://e/x" })
+        ));
+        assert!(!starts_hidden(&json!({ "type": "activate" })));
+        assert!(!starts_hidden(&json!({ "type": "hello" })));
     }
 
     #[test]

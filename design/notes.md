@@ -329,10 +329,11 @@ Browser handoff fixes (after milestone 6):
   console window beside the main window; logs still go to the support file.
 - A browser handoff is no longer added straight away. The app parks the full
   request (link, file name, referrer, user agent, cookie header and extra
-  headers) and opens the normal Add dialog with the link filled in. The host
-  replies as soon as the dialog is queued, so the browser does not wait. The
-  request details are used only when the user presses Add; Cancel discards the
+  headers) and opens an Add form with the link filled in. The host replies as
+  soon as the form is queued, so the browser does not wait. The request
+  details are used only when the user presses Add; Cancel discards the
   handoff. This also applies to the right-click "Download with NH" menu item.
+  (The form moved out of the main window later; see the popup section below.)
 - A live handoff through `nh-host` from the tray replied `{"ok":true}` in under
   150 ms, reopened the window, showed the Add dialog with the URL, logged
   "browser download is waiting for confirmation", and logged no "download
@@ -359,6 +360,32 @@ Browser handoff fixes (after milestone 6):
   browser's save prompt; a real browser already has the add-on loaded before a
   click.
 
+Standalone download popup (after milestone 6):
+
+- A browser handoff no longer opens the main window. The app shows a small
+  460 x 600 always-on-top window in the bottom-right corner, above the
+  taskbar, with its own frameless title strip. It starts as the Add form
+  (link, save category, Add) and switches in place to a compact list of the
+  newest 8 downloads after Add, so a browser download can be followed,
+  paused, retried, opened or shown in its folder without the full app.
+- `nh-host` now starts a cold app with `NH_QUICK_START=1` for `add` messages
+  only, so only the popup appears. A message to a running copy leaves its
+  windows as they are. Tray menus gained "Add a download" (blank popup form)
+  and "Download status" (reopen the progress list); closing the popup while
+  the main window is hidden leaves the app running in the tray.
+- Verified end to end through `nh-host` with an isolated profile: the host
+  started the app, the log said "started hidden for a browser handoff", the
+  window list showed only the popup, Add downloaded a 1.4 MB file with the
+  handed-over headers, and closing the popup left the app running for the
+  tray. A throttled 10 MB download showed speed and time left, paused into the
+  warning colour with a play button, and resumed from the bytes it had already
+  saved. A second handoff while the app was already running replaced the link
+  in the open form, and the popup's "Open NH Downloader" hid it and showed the
+  main window. The popup reuses the shared progress, chip, banner and toast
+  components.
+- Screenshots: `quick-popup-add.png`, `quick-popup-progress.png`,
+  `quick-popup-paused.png`.
+
 ## Verification gaps
 
 - Store publishing, Firefox signing, code signing and auto-update hosting need
@@ -375,6 +402,10 @@ Browser handoff fixes (after milestone 6):
   untested. Internet Download Manager is not installed here, so no direct
   comparison was possible; run both on the same machine before treating the
   numbers as competitive.
+- The standalone popup was exercised with a debug build and an isolated
+  profile beside the installed copy, not from a packaged installer build.
+  Tray entries were not clicked through the real notification-area menu; the
+  popup was shown from a browser handoff and its own buttons were exercised.
 - The Slint license choice is still open (AGENTS.md section 9).
 
 ## Startup and port handling

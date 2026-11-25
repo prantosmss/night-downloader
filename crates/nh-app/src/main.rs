@@ -39,6 +39,93 @@ fn show_notice(ui: &AppWindow, message: &str, tone: i32) {
     ui.set_notice(message.into());
 }
 
+thread_local! {
+    // The first real appearance is the only one that centres the window; a
+    // window the user has moved keeps its place when it comes back.
+    static MAIN_EVER_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // One reusable timer, so a show request never leaves a stray timer behind.
+    static MAIN_CENTER_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// Show the main window. A popup-only start leaves it hidden, so this is also
+/// where its first frame gets centred.
+pub(crate) fn show_main_window(ui: &AppWindow) {
+    let first = MAIN_EVER_SHOWN.with(|shown| !shown.replace(true));
+    if let Err(error) = ui.show() {
+        warn!(%error, "window could not be shown");
+        return;
+    }
+    if first {
+        let weak = ui.as_weak();
+        MAIN_CENTER_TIMER.with(|timer| {
+            timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::from_millis(120),
+                move || {
+                    if let Some(ui) = weak.upgrade() {
+                        platform::center_window(ui.window());
+                        platform::set_window_theme(ui.get_dark());
+                    }
+                },
+            );
+        });
+    }
+}
+
+/// Show the popup near the notification area unless it is already open.
+fn show_quick_window(quick: &QuickWindow) {
+    if quick.window().is_visible() {
+        return;
+    }
+    if let Err(error) = quick.show() {
+        warn!(%error, "the download popup could not be shown");
+        return;
+    }
+    platform::place_popup_window();
+}
+
+/// Open a blank quick Add form from the tray.
+fn open_quick_add(
+    ui: &AppWindow,
+    quick: &QuickWindow,
+    pending_add: &app::PendingAdd,
+    handle: &Option<BackendHandle>,
+) {
+    if let Ok(mut slot) = pending_add.lock() {
+        *slot = None;
+    }
+    quick.set_dark(ui.get_dark());
+    quick.set_motion(ui.get_motion());
+    quick.set_categories(ui.get_categories());
+    quick.set_mode(0);
+    quick.set_add_url("".into());
+    quick.set_add_error("".into());
+    quick.set_selected_category("".into());
+    quick.set_from_browser(false);
+    quick.set_notice("".into());
+    show_quick_window(quick);
+    if let Some(handle) = handle {
+        handle.set_visible(true);
+    }
+}
+
+/// Reopen the compact progress view from the tray.
+fn open_quick_progress(ui: &AppWindow, quick: &QuickWindow, handle: &Option<BackendHandle>) {
+    quick.set_dark(ui.get_dark());
+    quick.set_motion(ui.get_motion());
+    quick.set_mode(1);
+    quick.set_notice("".into());
+    show_quick_window(quick);
+    if let Some(handle) = handle {
+        handle.set_visible(true);
+    }
+}
+
+fn quick_notice(quick: &QuickWindow, message: &str, tone: i32) {
+    quick.set_notice_tone(tone);
+    quick.set_notice(message.into());
+}
+
 /// Everything the UI callbacks need. All fields stay on the UI thread.
 struct AppCore {
     view: SettingsView,
@@ -234,6 +321,19 @@ fn main() -> Result<()> {
     ui.set_browser_folder("".into());
     ui.set_browser_error("".into());
 
+    // The browser popup is a second, small window. It is created up front so
+    // the background worker can keep it fresh even while it is hidden.
+    let quick = QuickWindow::new()?;
+    quick.set_dark(view.dark());
+    quick.set_motion(view.motion());
+    quick.set_mode(0);
+    quick.set_add_url("".into());
+    quick.set_add_error("".into());
+    quick.set_selected_category("".into());
+    quick.set_summary("".into());
+    quick.set_notice("".into());
+    quick.set_notice_tone(0);
+
     let core = Rc::new(RefCell::new(AppCore {
         view,
         settings_path,
@@ -247,6 +347,7 @@ fn main() -> Result<()> {
         ui.set_groups(ModelRc::from(core.groups.clone()));
     }
     core.borrow_mut().sync(&ui, true);
+    quick.set_categories(ui.get_categories());
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -265,6 +366,7 @@ fn main() -> Result<()> {
     } else {
         match runtime.block_on(app::start(
             ui.as_weak(),
+            quick.as_weak(),
             core.borrow().view.settings.clone(),
             core.borrow().view.schema.clone(),
             pending_add.clone(),
@@ -287,34 +389,38 @@ fn main() -> Result<()> {
     let restart_requested = Rc::new(std::cell::Cell::new(false));
     wire_settings_callbacks(&ui, &core, &handle, &restart_requested);
     wire_browser_callbacks(&ui, &core);
+    wire_quick_callbacks(&ui, &quick, &handle, &pending_add);
     let tray = AppTray::new()?;
-    wire_tray(&ui, &tray, &core, &backend_cell, &handle, &runtime);
+    wire_tray(&ui, &quick, &tray, &handle, &pending_add);
+    wire_tray_quit(&ui, &quick, &tray, &core, &backend_cell, &runtime);
     ui.window().on_close_requested({
         let handle = handle.clone();
+        let quick = quick.as_weak();
         move || {
-            if let Some(handle) = &handle {
-                handle.set_visible(false);
+            // The popup may still be showing progress; only stop refreshing
+            // when nothing of ours is on screen.
+            let popup_visible = quick
+                .upgrade()
+                .map(|quick| quick.window().is_visible())
+                .unwrap_or(false);
+            if !popup_visible {
+                if let Some(handle) = &handle {
+                    handle.set_visible(false);
+                }
             }
             slint::CloseRequestResponse::HideWindow
         }
     });
 
-    ui.show()?;
-    // The window receives its final size shortly after it is shown, so wait one
-    // frame before placing it in the middle of the usable desktop.
-    let center_timer = slint::Timer::default();
-    let center_ui = ui.as_weak();
-    center_timer.start(
-        slint::TimerMode::SingleShot,
-        std::time::Duration::from_millis(120),
-        move || {
-            if let Some(ui) = center_ui.upgrade() {
-                platform::center_window(ui.window());
-                platform::set_window_theme(ui.get_dark());
-            }
-        },
-    );
-    info!("window ready");
+    // A browser handoff starts the app without the big window. The popup is
+    // shown by the handoff message once the background worker is ready.
+    let quick_start = std::env::var("NH_QUICK_START").as_deref() == Ok("1");
+    if quick_start {
+        info!("started hidden for a browser handoff");
+    } else {
+        show_main_window(&ui);
+        info!("window ready");
+    }
 
     // Internal test hooks. They are never shown in the UI.
     if let Ok(links) = std::env::var("NH_SPIKE_ADD_URL") {
@@ -453,6 +559,7 @@ fn main() -> Result<()> {
         if let Ok(exe) = std::env::current_exe() {
             match std::process::Command::new(exe)
                 .env("NH_RESTARTING", "1")
+                .env_remove("NH_QUICK_START")
                 .spawn()
             {
                 Ok(_) => info!("restarting after a settings change"),
@@ -967,25 +1074,211 @@ fn wire_browser_callbacks(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
     });
 }
 
-fn wire_tray(
+fn wire_quick_callbacks(
     ui: &AppWindow,
-    tray: &AppTray,
-    core: &Rc<RefCell<AppCore>>,
-    backend_cell: &Rc<RefCell<Option<Backend>>>,
+    quick: &QuickWindow,
     handle: &Option<BackendHandle>,
-    runtime: &tokio::runtime::Runtime,
+    pending_add: &app::PendingAdd,
 ) {
-    tray.on_open_app({
+    quick.on_dismiss({
+        let quick = quick.as_weak();
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        let pending_add = pending_add.clone();
+        move || {
+            // Closing a handoff form is the same as cancelling it: the parked
+            // cookies must not follow a later, unrelated add.
+            let add_mode = quick
+                .upgrade()
+                .map(|quick| quick.get_mode() == 0)
+                .unwrap_or(false);
+            if add_mode {
+                if let Ok(mut slot) = pending_add.lock() {
+                    *slot = None;
+                }
+            }
+            if let Some(quick) = quick.upgrade() {
+                let _ = quick.hide();
+            }
+            let main_visible = ui
+                .upgrade()
+                .map(|ui| ui.window().is_visible())
+                .unwrap_or(false);
+            if !main_visible {
+                if let Some(handle) = &handle {
+                    handle.set_visible(false);
+                }
+            }
+        }
+    });
+
+    quick.on_submit({
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        let pending_add = pending_add.clone();
+        move |link: slint::SharedString, category: slint::SharedString| {
+            let Some(quick) = quick.upgrade() else { return };
+            let link = link.trim().to_owned();
+            if link.is_empty() {
+                quick.set_add_error("Paste a link to download.".into());
+                return;
+            }
+            if !model::is_supported_link(&link) {
+                quick.set_add_error(
+                    "Use a link that starts with http://, https:// or ftp://.".into(),
+                );
+                return;
+            }
+            let Some(handle) = &handle else {
+                quick.set_add_error(app::STARTUP_NOTICE.into());
+                return;
+            };
+            // Keep the signed-in details from the browser handoff. A link
+            // typed by hand starts from an empty request.
+            let browser_request = pending_add.lock().ok().and_then(|mut slot| slot.take());
+            let mut request = browser_request.clone().unwrap_or_default();
+            request.url = link;
+            request.category = if category.is_empty() {
+                None
+            } else {
+                Some(category.to_string())
+            };
+            if handle.add(request) {
+                quick.set_add_url("".into());
+                quick.set_add_error("".into());
+                quick.set_selected_category("".into());
+                quick.set_mode(1);
+            } else {
+                if let Ok(mut slot) = pending_add.lock() {
+                    *slot = browser_request;
+                }
+                quick.set_add_error(app::STARTUP_NOTICE.into());
+            }
+        }
+    });
+
+    quick.on_open_app({
+        let quick = quick.as_weak();
         let ui = ui.as_weak();
         let handle = handle.clone();
         move || {
             if let Some(ui) = ui.upgrade() {
-                if let Err(error) = ui.show() {
-                    warn!(%error, "window could not be shown from the tray");
-                }
+                show_main_window(&ui);
                 if let Some(handle) = &handle {
                     handle.set_visible(true);
                 }
+            }
+            if let Some(quick) = quick.upgrade() {
+                let _ = quick.hide();
+            }
+        }
+    });
+
+    quick.on_row_toggle({
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(handle) = &handle else { return };
+            if !handle.row_toggle(gid.to_string()) {
+                if let Some(quick) = quick.upgrade() {
+                    quick_notice(&quick, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    quick.on_row_retry({
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(handle) = &handle else { return };
+            if !handle.row_retry(gid.to_string()) {
+                if let Some(quick) = quick.upgrade() {
+                    quick_notice(&quick, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    quick.on_row_open({
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(handle) = &handle else { return };
+            if !handle.row_open(gid.to_string()) {
+                if let Some(quick) = quick.upgrade() {
+                    quick_notice(&quick, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    quick.on_row_show({
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(handle) = &handle else { return };
+            if !handle.row_show_in_folder(gid.to_string()) {
+                if let Some(quick) = quick.upgrade() {
+                    quick_notice(&quick, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    quick.on_dismiss_notice({
+        let quick = quick.as_weak();
+        move || {
+            if let Some(quick) = quick.upgrade() {
+                quick.set_notice("".into());
+            }
+        }
+    });
+}
+
+fn wire_tray(
+    ui: &AppWindow,
+    quick: &QuickWindow,
+    tray: &AppTray,
+    handle: &Option<BackendHandle>,
+    pending_add: &app::PendingAdd,
+) {
+    tray.on_open_app({
+        let ui = ui.as_weak();
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        move || {
+            if let Some(quick) = quick.upgrade() {
+                let _ = quick.hide();
+            }
+            if let Some(ui) = ui.upgrade() {
+                show_main_window(&ui);
+                if let Some(handle) = &handle {
+                    handle.set_visible(true);
+                }
+            }
+        }
+    });
+
+    tray.on_quick_add({
+        let ui = ui.as_weak();
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        let pending_add = pending_add.clone();
+        move || {
+            if let (Some(ui), Some(quick)) = (ui.upgrade(), quick.upgrade()) {
+                open_quick_add(&ui, &quick, &pending_add, &handle);
+            }
+        }
+    });
+
+    tray.on_quick_status({
+        let ui = ui.as_weak();
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        move || {
+            if let (Some(ui), Some(quick)) = (ui.upgrade(), quick.upgrade()) {
+                open_quick_progress(&ui, &quick, &handle);
             }
         }
     });
@@ -1007,9 +1300,19 @@ fn wire_tray(
             }
         }
     });
+}
 
+fn wire_tray_quit(
+    ui: &AppWindow,
+    quick: &QuickWindow,
+    tray: &AppTray,
+    core: &Rc<RefCell<AppCore>>,
+    backend_cell: &Rc<RefCell<Option<Backend>>>,
+    runtime: &tokio::runtime::Runtime,
+) {
     tray.on_quit_app({
         let ui = ui.as_weak();
+        let quick = quick.as_weak();
         let tray = tray.as_weak();
         let core = core.clone();
         let backend_cell = backend_cell.clone();
@@ -1019,6 +1322,9 @@ fn wire_tray(
                 if let Err(error) = core.save() {
                     warn!(%error, "settings could not be saved on exit");
                 }
+            }
+            if let Some(quick) = quick.upgrade() {
+                let _ = quick.hide();
             }
             if let Some(ui) = ui.upgrade() {
                 let _ = ui.hide();
@@ -1158,6 +1464,113 @@ mod toast_geometry {
         assert!(
             (0.0..=8.0).contains(&right_gap),
             "dismiss button right gap is {right_gap}, layout right {layout_right}, close right {close_right}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod quick_geometry {
+    //! The popup's header and footer must span the fixed popup width. A layout
+    //! that only takes its preferred width leaves the close and Add buttons
+    //! floating in the middle of the bar.
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+
+    fn element(window: &crate::QuickWindow, id: &str) -> ElementHandle {
+        ElementHandle::find_by_element_id(window, id)
+            .next()
+            .unwrap_or_else(|| panic!("{id} is missing"))
+    }
+
+    #[test]
+    fn bars_span_the_popup_width() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::QuickWindow::new().expect("create the popup");
+        window.show().expect("show the popup");
+
+        let header = element(&window, "QuickWindow::header_layout");
+        let close = element(&window, "QuickWindow::close_button");
+        let footer = element(&window, "QuickWindow::footer_layout");
+        let add = element(&window, "QuickWindow::add_button");
+
+        let header_size = header.size();
+        let footer_size = footer.size();
+        let close_position = close.absolute_position();
+        let close_size = close.size();
+        let add_position = add.absolute_position();
+        let add_size = add.size();
+        let popup_width = window.window().size().width as f32 / window.window().scale_factor();
+
+        println!(
+            "popup={popup_width} header={}x{} footer={}x{} close_right={} add_right={}",
+            header_size.width,
+            header_size.height,
+            footer_size.width,
+            footer_size.height,
+            close_position.x + close_size.width,
+            add_position.x + add_size.width
+        );
+
+        assert!(
+            (header_size.width - popup_width).abs() < 1.0,
+            "header is {} wide in a {} popup",
+            header_size.width,
+            popup_width
+        );
+        assert!(
+            (footer_size.width - popup_width).abs() < 1.0,
+            "footer is {} wide in a {} popup",
+            footer_size.width,
+            popup_width
+        );
+        assert!(
+            close_position.x + close_size.width > popup_width - 16.0,
+            "close button ends at {}, popup is {} wide",
+            close_position.x + close_size.width,
+            popup_width
+        );
+        assert!(
+            add_position.x + add_size.width > popup_width - 20.0,
+            "Add button ends at {}, popup is {} wide",
+            add_position.x + add_size.width,
+            popup_width
+        );
+    }
+
+    #[test]
+    fn the_link_field_sits_under_its_label() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::QuickWindow::new().expect("create the popup");
+        window.show().expect("show the popup");
+
+        let label = element(&window, "QuickWindow::link_label");
+        let field = element(&window, "QuickWindow::link_field");
+        let label_position = label.absolute_position();
+        let label_size = label.size();
+        let field_position = field.absolute_position();
+        let field_size = field.size();
+        let gap = field_position.y - (label_position.y + label_size.height);
+
+        println!(
+            "label={}x{} at y={} field={}x{} at y={} gap={gap}",
+            label_size.width,
+            label_size.height,
+            label_position.y,
+            field_size.width,
+            field_size.height,
+            field_position.y
+        );
+
+        // The spare height belongs to the filler at the end of the form.
+        assert!(
+            (0.0..=8.0).contains(&gap),
+            "the link field starts {gap} px below its label"
+        );
+        assert!(
+            (field_size.height - 40.0).abs() < 1.0,
+            "the link field is {} px tall",
+            field_size.height
         );
     }
 }

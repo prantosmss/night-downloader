@@ -4,6 +4,21 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// Name of the single-instance lock. Debug builds accept an override so an
+/// isolated test copy can run beside the installed app. Release builds always
+/// use the fixed name.
+#[cfg(all(windows, debug_assertions))]
+fn instance_name() -> Vec<u16> {
+    let name =
+        std::env::var("NH_INSTANCE").unwrap_or_else(|_| "Local\\NH Downloader instance".to_owned());
+    format!("{name}\0").encode_utf16().collect()
+}
+
+#[cfg(all(windows, not(debug_assertions)))]
+fn instance_name() -> Vec<u16> {
+    "Local\\NH Downloader instance\0".encode_utf16().collect()
+}
+
 #[cfg(windows)]
 pub fn already_running() -> bool {
     use std::sync::OnceLock;
@@ -11,7 +26,7 @@ pub fn already_running() -> bool {
     use windows_sys::Win32::System::Threading::CreateMutexW;
 
     static GUARD: OnceLock<usize> = OnceLock::new();
-    let name: Vec<u16> = "Local\\NH Downloader instance\0".encode_utf16().collect();
+    let name = instance_name();
     // SAFETY: the name is nul-terminated and the attributes pointer is null,
     // which asks for the default security attributes.
     let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };

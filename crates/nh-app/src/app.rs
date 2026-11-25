@@ -38,6 +38,8 @@ const RESERVE_FAILED: &str =
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const START_ATTEMPTS: usize = 3;
 const READY_TIMEOUT: Duration = Duration::from_secs(8);
+/// Newest rows kept in the small popup. The main window still shows them all.
+const QUICK_ROWS: usize = 8;
 
 /// A link handed to the app, either by the Add dialog or by the browser helper.
 #[derive(Debug, Clone, Default)]
@@ -125,6 +127,7 @@ impl BackendHandle {
 /// Start the engine, connect, and launch the background update worker.
 pub async fn start(
     ui: slint::Weak<crate::AppWindow>,
+    quick: slint::Weak<crate::QuickWindow>,
     settings: Settings,
     schema: Vec<OptionDef>,
     pending_add: PendingAdd,
@@ -164,7 +167,7 @@ pub async fn start(
                 info!(port, "download component is ready");
                 let downloads = restore_downloads(&client, &settings).await;
                 let (command_tx, command_rx) = mpsc::unbounded_channel();
-                let updater = UiUpdater::new(ui, pending_add);
+                let updater = UiUpdater::new(ui, quick, pending_add);
                 tokio::spawn(run_worker(
                     client.clone(),
                     updater,
@@ -975,10 +978,63 @@ fn number(value: Option<&Value>) -> u64 {
         .unwrap_or(0)
 }
 
+/// One plain sentence above the list, shared by the main window and the popup.
+fn list_summary<'a>(downloads: impl IntoIterator<Item = &'a Download>) -> String {
+    let mut total = 0;
+    let mut done = 0;
+    let mut active = 0;
+    let mut retrying = 0;
+    for download in downloads {
+        total += 1;
+        match download.state {
+            State::Complete => done += 1,
+            State::Downloading => active += 1,
+            State::Retrying => retrying += 1,
+            _ => {}
+        }
+    }
+    let mut summary = format!(
+        "{total} {} · {done} completed",
+        if total == 1 { "download" } else { "downloads" }
+    );
+    if active > 0 {
+        summary.push_str(&format!(" · {active} downloading"));
+    }
+    if retrying > 0 {
+        summary.push_str(&format!(" · {retrying} retrying"));
+    }
+    summary
+}
+
+/// Map a download to the plain data both windows draw.
+fn download_row(download: &Download, progress: f32) -> crate::DownloadRow {
+    crate::DownloadRow {
+        gid: download.gid.clone().into(),
+        name: download.name.clone().into(),
+        meta: download.meta_text().into(),
+        meta_short: download.meta_short().into(),
+        category: download.category.clone().into(),
+        icon: model::category_icon(&download.category).into(),
+        progress,
+        percent: download.percent_text().into(),
+        status: download.state.label().into(),
+        state: download.state_code(),
+        failure: if matches!(download.state, State::Failed | State::Retrying) {
+            model::failure_reason(download.error_code).into()
+        } else {
+            "".into()
+        },
+        can_delete: download.can_delete(),
+    }
+}
+
 /// The only place the worker touches the UI. All updates run on the UI thread.
 #[derive(Clone)]
 struct UiUpdater {
     ui: slint::Weak<crate::AppWindow>,
+    /// The browser popup. It mirrors the newest rows so a handoff can be
+    /// followed without opening the main window.
+    quick: slint::Weak<crate::QuickWindow>,
     filter: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     pending_add: PendingAdd,
     // Progress never moves backwards on normal updates. A retried download
@@ -987,9 +1043,14 @@ struct UiUpdater {
 }
 
 impl UiUpdater {
-    fn new(ui: slint::Weak<crate::AppWindow>, pending_add: PendingAdd) -> Self {
+    fn new(
+        ui: slint::Weak<crate::AppWindow>,
+        quick: slint::Weak<crate::QuickWindow>,
+        pending_add: PendingAdd,
+    ) -> Self {
         Self {
             ui,
+            quick,
             filter: std::sync::Arc::new(std::sync::Mutex::new(None)),
             pending_add,
             progress: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
@@ -1000,39 +1061,15 @@ impl UiUpdater {
         if let Ok(mut stored) = self.filter.lock() {
             *stored = filter.map(str::to_owned);
         }
-        let visible: Vec<Download> = downloads
+        let visible = downloads
             .iter()
-            .filter(|download| filter.is_none_or(|name| download.category == name))
-            .cloned()
-            .collect();
+            .filter(|download| filter.is_none_or(|name| download.category == name));
+        let summary = list_summary(visible.clone());
+        let summary_all = list_summary(downloads.iter());
 
-        let done = visible
-            .iter()
-            .filter(|download| download.state == State::Complete)
-            .count();
-        let active = visible
-            .iter()
-            .filter(|download| download.state == State::Downloading)
-            .count();
-        let retrying = visible
-            .iter()
-            .filter(|download| download.state == State::Retrying)
-            .count();
-        let total = visible.len();
-        let mut summary = format!(
-            "{total} {} · {done} completed",
-            if total == 1 { "download" } else { "downloads" }
-        );
-        if active > 0 {
-            summary.push_str(&format!(" · {active} downloading"));
-        }
-        if retrying > 0 {
-            summary.push_str(&format!(" · {retrying} retrying"));
-        }
-
-        let mut progress_values = Vec::with_capacity(visible.len());
+        let mut progress_values = Vec::with_capacity(downloads.len());
         if let Ok(mut progress) = self.progress.lock() {
-            for download in &visible {
+            for download in downloads {
                 let raw = download.progress();
                 let stored = progress.entry(download.gid.clone()).or_insert(raw);
                 if raw > *stored {
@@ -1042,8 +1079,22 @@ impl UiUpdater {
             }
             progress.retain(|gid, _| downloads.iter().any(|download| &download.gid == gid));
         } else {
-            progress_values = visible.iter().map(Download::progress).collect();
+            progress_values = downloads.iter().map(Download::progress).collect();
         }
+
+        let rows: Vec<crate::DownloadRow> = downloads
+            .iter()
+            .zip(progress_values.iter())
+            .filter(|(download, _)| filter.is_none_or(|name| download.category == name))
+            .map(|(download, progress)| download_row(download, *progress))
+            .collect();
+        let quick_rows: Vec<crate::DownloadRow> = downloads
+            .iter()
+            .zip(progress_values.iter())
+            .rev()
+            .take(QUICK_ROWS)
+            .map(|(download, progress)| download_row(download, *progress))
+            .collect();
 
         let category_counts: Vec<(String, i32)> = {
             let mut names = Vec::new();
@@ -1066,31 +1117,9 @@ impl UiUpdater {
         let total_downloads = downloads.len() as i32;
 
         let weak = self.ui.clone();
+        let quick = self.quick.clone();
         let result = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
-                let rows: Vec<crate::DownloadRow> = visible
-                    .iter()
-                    .zip(progress_values)
-                    .map(|(download, progress)| crate::DownloadRow {
-                        gid: download.gid.clone().into(),
-                        name: download.name.clone().into(),
-                        meta: download.meta_text().into(),
-                        meta_short: download.meta_short().into(),
-                        category: download.category.clone().into(),
-                        icon: model::category_icon(&download.category).into(),
-                        progress,
-                        percent: download.percent_text().into(),
-                        status: download.state.label().into(),
-                        state: download.state_code(),
-                        failure: if matches!(download.state, State::Failed | State::Retrying) {
-                            model::failure_reason(download.error_code).into()
-                        } else {
-                            "".into()
-                        },
-                        can_delete: download.can_delete(),
-                    })
-                    .collect();
-
                 let categories: Vec<crate::CategoryRow> = ui
                     .get_categories()
                     .iter()
@@ -1108,6 +1137,10 @@ impl UiUpdater {
                 ui.set_downloads(slint::ModelRc::new(slint::VecModel::from(rows)));
                 ui.set_summary(summary.into());
             }
+            if let Some(quick) = quick.upgrade() {
+                quick.set_downloads(slint::ModelRc::new(slint::VecModel::from(quick_rows)));
+                quick.set_summary(summary_all.into());
+            }
         });
         if let Err(error) = result {
             debug!(%error, "could not send a download update to the window");
@@ -1118,10 +1151,15 @@ impl UiUpdater {
     fn notify(&self, notice: &str, tone: i32) {
         let notice = notice.to_owned();
         let weak = self.ui.clone();
+        let quick = self.quick.clone();
         let result = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_notice_tone(tone);
-                ui.set_notice(notice.into());
+                ui.set_notice(notice.clone().into());
+            }
+            if let Some(quick) = quick.upgrade() {
+                quick.set_notice_tone(tone);
+                quick.set_notice(notice.into());
             }
         });
         if let Err(error) = result {
@@ -1143,37 +1181,56 @@ impl UiUpdater {
     }
 
     /// A browser download is ready to add. Park the signed-in details and open
-    /// the Add dialog with the link filled in; nothing starts until Add.
+    /// the small popup with the link filled in; nothing starts until Add. The
+    /// main window stays exactly as it is, so a handoff never yanks the user
+    /// into the full app.
     fn browser_add(&self, request: AddRequest) {
         let weak = self.ui.clone();
+        let quick = self.quick.clone();
         let pending_add = self.pending_add.clone();
         let url = request.url.clone();
         let result = slint::invoke_from_event_loop(move || {
             if let Ok(mut slot) = pending_add.lock() {
                 *slot = Some(request);
             }
-            if let Some(ui) = weak.upgrade() {
-                ui.set_add_error("".into());
-                ui.set_add_url(url.into());
-                ui.set_add_open(true);
-                if let Err(error) = ui.show() {
-                    debug!(%error, "window could not be shown");
+            let Some(ui) = weak.upgrade() else { return };
+            // A handoff owns the add flow from here. Close the main dialog so
+            // two forms cannot fight over the same pending details.
+            ui.set_add_open(false);
+            ui.set_add_url("".into());
+            ui.set_add_error("".into());
+            let Some(quick) = quick.upgrade() else { return };
+            quick.set_dark(ui.get_dark());
+            quick.set_motion(ui.get_motion());
+            quick.set_categories(ui.get_categories());
+            quick.set_mode(0);
+            quick.set_add_url(url.into());
+            quick.set_add_error("".into());
+            quick.set_selected_category("".into());
+            quick.set_from_browser(true);
+            quick.set_notice("".into());
+            if !quick.window().is_visible() {
+                if let Err(error) = quick.show() {
+                    debug!(%error, "the download popup could not be shown");
                 }
+                crate::platform::place_popup_window();
             }
         });
         if let Err(error) = result {
-            debug!(%error, "could not ask the window to add a browser download");
+            debug!(%error, "could not ask the popup to add a browser download");
         }
     }
 
     /// Bring the window back when another copy of the app asks for it.
     fn activate(&self) {
         let weak = self.ui.clone();
+        let quick = self.quick.clone();
         let result = slint::invoke_from_event_loop(move || {
+            if let Some(quick) = quick.upgrade() {
+                let _ = quick.hide();
+            }
             if let Some(ui) = weak.upgrade() {
-                if let Err(error) = ui.show() {
-                    debug!(%error, "window could not be shown");
-                }
+                crate::show_main_window(&ui);
             }
         });
         if let Err(error) = result {

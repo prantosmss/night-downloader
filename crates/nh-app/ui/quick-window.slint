@@ -1,0 +1,438 @@
+// Small always-on-top window the browser add-on uses. It starts as an Add
+// form and turns into a compact progress list after the user presses Add, so
+// a browser download never needs the main window.
+import { ListView } from "std-widgets.slint";
+import { Theme } from "tokens.slint";
+import {
+    SectionLabel, PrimaryButton, SecondaryButton, LinkButton, IconButton, Chip,
+    Glyph, TextField, Banner, ProgressBar, EmptyState, Scrollbar, Toast
+} from "components.slint";
+import { DownloadRow, CategoryRow } from "types.slint";
+
+import "fonts/Inter-Variable.ttf";
+import "fonts/JetBrainsMono-Variable.ttf";
+
+// One row in the compact list. The state label is plain text because the pill
+// would take too much room at this width; the bar and percentage carry the
+// progress.
+component QuickRow inherits Rectangle {
+    in property <DownloadRow> data;
+    callback toggle();
+    callback retry();
+    callback open();
+    callback show();
+
+    height: Theme.height-row;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: Theme.space-3;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-2;
+        cross-axis-alignment: center;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.space-1;
+
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                Text {
+                    horizontal-stretch: 1;
+                    height: 20px;
+                    text: root.data.name;
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-body;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.data.status != "Downloading" : Text {
+                    height: 20px;
+                    text: root.data.status;
+                    color: root.data.status == "Failed"
+                        ? Theme.danger
+                        : root.data.status == "Done"
+                            ? Theme.success
+                            : (root.data.status == "Paused" || root.data.status == "Retrying")
+                                ? Theme.warning
+                                : Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-micro;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: root.data.meta;
+                color: root.data.status == "Failed" ? Theme.danger : Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-micro;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+
+            if root.data.status != "Done" : ProgressBar {
+                progress: root.data.progress;
+                percent: root.data.percent;
+                status: root.data.status;
+            }
+        }
+
+        HorizontalLayout {
+            // Two 32 px actions plus their gap, so a finished row never
+            // squeezes its open and folder buttons together.
+            width: 68px;
+            alignment: end;
+            spacing: Theme.space-1;
+
+            if root.data.status == "Downloading"
+                || root.data.status == "Queued"
+                || root.data.status == "Retrying" : IconButton {
+                icon: "pause";
+                label: "Pause";
+                clicked => { root.toggle(); }
+            }
+            if root.data.status == "Paused" : IconButton {
+                icon: "play";
+                label: "Resume";
+                clicked => { root.toggle(); }
+            }
+            if root.data.status == "Failed" : IconButton {
+                icon: "retry";
+                label: "Retry";
+                clicked => { root.retry(); }
+            }
+            if root.data.status == "Done" : IconButton {
+                icon: "open";
+                label: "Open file";
+                clicked => { root.open(); }
+            }
+            if root.data.status == "Done" : IconButton {
+                icon: "folder";
+                label: "Show in folder";
+                clicked => { root.show(); }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+export component QuickWindow inherits Window {
+    title: "NH Downloader";
+    no-frame: true;
+    always-on-top: true;
+    width: 460px;
+    height: 600px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+    icon: @image-url("../../../assets/nh-downloader-mark-dark-512.png");
+
+    in-out property <bool> dark: true;
+    in-out property <bool> motion: true;
+
+    // 0 = add form, 1 = progress list.
+    in-out property <int> mode: 0;
+
+    in-out property <string> add-url: "";
+    in-out property <string> add-error: "";
+    in-out property <string> selected-category: "";
+    // True when a browser handoff filled the form, false for a blank quick add.
+    in-out property <bool> from-browser: true;
+    in-out property <[CategoryRow]> categories;
+
+    in-out property <[DownloadRow]> downloads;
+    in-out property <string> summary: "";
+
+    in-out property <string> notice: "";
+    in-out property <int> notice-tone: 0;
+
+    callback dismiss();
+    callback submit(string, string);
+    callback open-app();
+    callback row-toggle(string);
+    callback row-retry(string);
+    callback row-open(string);
+    callback row-show(string);
+    callback dismiss-notice();
+
+    init => {
+        Theme.dark = root.dark;
+        Theme.motion = root.motion;
+    }
+    changed dark => { Theme.dark = root.dark; }
+    changed motion => { Theme.motion = root.motion; }
+
+    // A toast is a short confirmation, not a permanent banner.
+    Timer {
+        interval: 5s;
+        running: root.notice != "";
+        triggered => { root.notice = ""; }
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+
+        // Title row. The whole strip drags the frameless window; the close
+        // button stays clickable because a plain click never starts a move.
+        Rectangle {
+            height: 68px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            WindowMoveArea {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                header_layout := HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: Theme.space-4;
+                    padding-right: Theme.space-2;
+                    padding-top: Theme.space-3;
+                    padding-bottom: Theme.space-3;
+                    spacing: Theme.space-3;
+
+                    Rectangle {
+                        width: Theme.size-tile;
+                        height: Theme.size-tile;
+                        border-radius: Theme.radius-control;
+                        background: transparent;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        Glyph {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            kind: "down";
+                            tint: Theme.text-2;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: Theme.space-1;
+                        Text {
+                            text: root.mode == 0 ? "Add a download" : "Downloads";
+                            color: Theme.text;
+                            font-family: Theme.sans;
+                            font-size: Theme.size-heading;
+                            font-weight: Theme.weight-bold;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.mode == 0
+                                ? (root.from-browser
+                                    ? "A link from your browser is ready."
+                                    : "Paste a link to download it here.")
+                                : (root.summary == "" ? "Nothing moving right now" : root.summary);
+                            color: Theme.text-2;
+                            font-family: Theme.sans;
+                            font-size: Theme.size-micro;
+                            font-weight: Theme.weight-medium;
+                            overflow: elide;
+                        }
+                    }
+                    close_button := IconButton {
+                        icon: "close";
+                        label: "Close";
+                        quiet: true;
+                        clicked => { root.dismiss(); }
+                    }
+                }
+            }
+        }
+
+        if root.mode == 0 : VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-3;
+
+            Text {
+                text: "Check the link, then choose where it is saved.";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                wrap: word-wrap;
+            }
+
+            link_group := VerticalLayout {
+                // Only the filler below takes the spare height; without this
+                // the label swallows it and drifts away from the field.
+                vertical-stretch: 0;
+                spacing: Theme.space-1;
+                link_label := Text {
+                    text: "Link";
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: Theme.weight-semibold;
+                }
+                link_field := TextField {
+                    // Two-way so a later browser handoff replaces whatever the
+                    // user typed last time.
+                    value <=> root.add-url;
+                    placeholder: "https://example.com/file.zip";
+                    invalid: root.add-error != "";
+                    committed(value) => {
+                        root.add-url = value;
+                        root.submit(value, root.selected-category);
+                    }
+                }
+            }
+
+            if root.add-error != "" : Banner {
+                tone: 2;
+                message: root.add-error;
+            }
+
+            SectionLabel { text: "Save in"; }
+
+            GridLayout {
+                spacing: Theme.space-2;
+                for choice[i] in root.categories : Chip {
+                    row: i / 3;
+                    col: Math.mod(i, 3);
+                    label: choice.name;
+                    centered: true;
+                    selected: root.selected-category == choice.name;
+                    clicked => { root.selected-category = choice.name; }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                Chip {
+                    width: 120px;
+                    label: "Automatic";
+                    centered: true;
+                    selected: root.selected-category == "";
+                    clicked => { root.selected-category = ""; }
+                }
+            }
+
+            Text {
+                text: "Nothing starts until you press Add.";
+                color: Theme.text-3;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                wrap: word-wrap;
+            }
+
+            Rectangle { vertical-stretch: 1; background: transparent; }
+        }
+
+        if root.mode == 1 : VerticalLayout {
+            padding: Theme.space-4;
+            spacing: Theme.space-3;
+            vertical-stretch: 1;
+
+            if root.downloads.length == 0 : EmptyState {
+                vertical-stretch: 1;
+                icon: "down";
+                title: "Nothing moving yet";
+                message: "Add a link from your browser and its progress appears here.";
+                action-label: "Open NH Downloader";
+                action => { root.open-app(); }
+            }
+
+            if root.downloads.length > 0 : Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.radius-card;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                list := ListView {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 10px;
+                    height: parent.height - 2px;
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                    for row in root.downloads : QuickRow {
+                        data: row;
+                        toggle => { root.row-toggle(row.gid); }
+                        retry => { root.row-retry(row.gid); }
+                        open => { root.row-open(row.gid); }
+                        show => { root.row-show(row.gid); }
+                    }
+                }
+
+                Scrollbar {
+                    x: parent.width - 9px;
+                    y: 5px;
+                    height: parent.height - 10px;
+                    content-height: list.content-height;
+                    view-height: list.height;
+                    content-y: list.content-y;
+                }
+            }
+        }
+
+        // Footer action bar.
+        Rectangle {
+            height: 60px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            footer_layout := HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                padding-left: Theme.space-4;
+                padding-right: Theme.space-4;
+                spacing: Theme.space-2;
+
+                LinkButton {
+                    width: 176px;
+                    label: "Open NH Downloader";
+                    clicked => { root.open-app(); }
+                }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                if root.mode == 0 : SecondaryButton {
+                    width: 88px;
+                    label: "Cancel";
+                    clicked => { root.dismiss(); }
+                }
+                if root.mode == 0 : add_button := PrimaryButton {
+                    width: 96px;
+                    label: "Add";
+                    clicked => { root.submit(root.add-url, root.selected-category); }
+                }
+                if root.mode == 1 : SecondaryButton {
+                    width: 88px;
+                    label: "Close";
+                    clicked => { root.dismiss(); }
+                }
+            }
+        }
+    }
+
+    if root.notice != "" : Toast {
+        width: min(root.width - Theme.space-6, 396px);
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 72px;
+        message: root.notice;
+        tone: root.notice-tone;
+        dismissed => { root.dismiss-notice(); }
+    }
+}

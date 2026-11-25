@@ -146,6 +146,144 @@ fn main_window() -> windows_sys::Win32::Foundation::HWND {
     }
 }
 
+/// The small popup is the smallest top-level window this process owns. The
+/// main window is much larger, so the two never get mixed up even when both
+/// are visible at once.
+#[cfg(windows)]
+fn popup_window() -> windows_sys::Win32::Foundation::HWND {
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, TRUE};
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    struct Search {
+        pid: u32,
+        smallest: HWND,
+        smallest_area: i64,
+    }
+
+    unsafe extern "system" fn find(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` points at the `Search` that lives for the whole
+        // EnumWindows call.
+        let search = unsafe { &mut *(lparam as *mut Search) };
+        let mut pid = 0u32;
+        // SAFETY: the handle comes from the enumeration and the pid pointer
+        // is valid.
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if pid != search.pid {
+            return TRUE;
+        }
+        // SAFETY: `hwnd` is a window handle supplied by the system.
+        if unsafe { IsWindowVisible(hwnd) } == 0 {
+            return TRUE;
+        }
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: `rect` is a valid writable RECT.
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return TRUE;
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        // Ignore helper windows and the main window.
+        if width < 360 || height < 400 || width > 700 {
+            return TRUE;
+        }
+        let area = (width as i64) * (height as i64);
+        if area < search.smallest_area || search.smallest.is_null() {
+            search.smallest = hwnd;
+            search.smallest_area = area;
+        }
+        TRUE
+    }
+
+    let mut search = Search {
+        // SAFETY: no arguments and no side effects.
+        pid: unsafe { GetCurrentProcessId() },
+        smallest: std::ptr::null_mut(),
+        smallest_area: 0,
+    };
+    // SAFETY: the callback only touches the `Search` behind `lparam`, which
+    // outlives this call.
+    unsafe {
+        EnumWindows(Some(find), &mut search as *mut Search as LPARAM);
+    }
+    search.smallest
+}
+
+/// Place the popup near the notification area, clear of the taskbar. Uses the
+/// real outer size so the whole window stays on screen.
+#[cfg(windows)]
+pub fn place_popup_window() {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, SetWindowPos, SystemParametersInfoW, SPI_GETWORKAREA, SWP_NOACTIVATE,
+        SWP_NOSIZE, SWP_NOZORDER,
+    };
+
+    let hwnd = popup_window();
+    if hwnd.is_null() {
+        return;
+    }
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: `hwnd` belongs to this process and `rect` is writable.
+    if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+        return;
+    }
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+
+    let mut area = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: the action expects a pointer to a RECT, which `area` is.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            &mut area as *mut RECT as *mut core::ffi::c_void,
+            0,
+        )
+    };
+    if ok == 0 {
+        return;
+    }
+
+    let margin = 24;
+    let x = (area.right - width - margin).max(area.left);
+    let y = (area.bottom - height - margin).max(area.top);
+    // SAFETY: the handle was found by enumeration for this process and the
+    // size flags keep its current dimensions.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn place_popup_window() {}
+
 /// Put the window in the middle of the usable desktop, above the taskbar.
 /// Called once at start-up; after that the window remembers where the user
 /// moved it. Uses the real outer size, so the title bar and borders are
