@@ -1466,6 +1466,42 @@ mod toast_geometry {
             "dismiss button right gap is {right_gap}, layout right {layout_right}, close right {close_right}"
         );
     }
+
+    #[test]
+    fn the_main_window_toast_keeps_the_dismiss_button_at_the_right_edge() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = crate::AppWindow::new().expect("create the main window");
+        window.set_notice("Download added".into());
+        window.show().expect("show the main window");
+
+        let layout = ElementHandle::find_by_element_id(&window, "Toast::toast_layout")
+            .next()
+            .expect("toast layout is missing");
+        let close = ElementHandle::find_by_element_id(&window, "Toast::toast_close")
+            .next()
+            .expect("toast close button is missing");
+        let layout_position = layout.absolute_position();
+        let layout_size = layout.size();
+        let close_position = close.absolute_position();
+        let close_size = close.size();
+        let layout_right = layout_position.x + layout_size.width;
+        let close_right = close_position.x + close_size.width;
+        let right_gap = layout_right - close_right;
+
+        println!(
+            "main toast layout={}x{} at {} close={}x{} right gap={right_gap}",
+            layout_size.width,
+            layout_size.height,
+            layout_position.x,
+            close_size.width,
+            close_size.height
+        );
+        assert!(
+            (0.0..=8.0).contains(&right_gap),
+            "dismiss button right gap is {right_gap}, layout right {layout_right}, close right {close_right}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -1571,6 +1607,38 @@ mod quick_geometry {
             (field_size.height - 40.0).abs() < 1.0,
             "the link field is {} px tall",
             field_size.height
+        );
+    }
+
+    #[test]
+    fn the_popup_toast_keeps_the_dismiss_button_at_the_right_edge() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::QuickWindow::new().expect("create the popup");
+        window.set_notice("Download added".into());
+        window.show().expect("show the popup");
+
+        let layout = element(&window, "Toast::toast_layout");
+        let close = element(&window, "Toast::toast_close");
+        let layout_position = layout.absolute_position();
+        let layout_size = layout.size();
+        let close_position = close.absolute_position();
+        let close_size = close.size();
+        let right_gap =
+            layout_position.x + layout_size.width - (close_position.x + close_size.width);
+        let popup_width = window.window().size().width as f32 / window.window().scale_factor();
+
+        println!(
+            "popup={popup_width} toast={}x{} at {} close={}x{} right gap={right_gap}",
+            layout_size.width,
+            layout_size.height,
+            layout_position.x,
+            close_size.width,
+            close_size.height
+        );
+        assert!(
+            (0.0..=8.0).contains(&right_gap),
+            "dismiss button right gap is {right_gap}, toast width {}, popup {popup_width}",
+            layout_size.width
         );
     }
 }
