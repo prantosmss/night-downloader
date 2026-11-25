@@ -61,12 +61,20 @@ pub fn default_download_dir() -> PathBuf {
     home.join("Downloads").join("NH Downloader")
 }
 
+/// Explorer reads forward slashes as a search and falls back to Documents.
+/// The download component reports paths with forward slashes, so translate
+/// them to the backslashes Explorer expects before opening anything.
+#[cfg(windows)]
+fn explorer_path(path: &Path) -> std::ffi::OsString {
+    std::ffi::OsString::from(path.to_string_lossy().replace('/', "\\"))
+}
+
 /// Ask Windows to open a finished file with whatever app owns it.
 pub fn open_path(path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         std::process::Command::new("explorer.exe")
-            .arg(path)
+            .arg(explorer_path(path))
             .spawn()
             .with_context(|| format!("opening {}", path.display()))?;
         Ok(())
@@ -81,14 +89,20 @@ pub fn open_path(path: &Path) -> Result<()> {
     }
 }
 
+/// Explorer fails to select a file when `/select,` and a path containing
+/// spaces arrive as one quoted argument; it silently falls back to Documents.
+/// Keep the switch and the path as separate arguments.
+#[cfg(windows)]
+fn explorer_select_arguments(path: &Path) -> [std::ffi::OsString; 2] {
+    [std::ffi::OsString::from("/select,"), explorer_path(path)]
+}
+
 /// Open the containing folder with the file selected.
 pub fn show_in_folder(path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
-        let mut argument = std::ffi::OsString::from("/select,");
-        argument.push(path);
         std::process::Command::new("explorer.exe")
-            .arg(argument)
+            .args(explorer_select_arguments(path))
             .spawn()
             .with_context(|| format!("showing {}", path.display()))?;
         Ok(())
@@ -159,5 +173,30 @@ mod tests {
     #[test]
     fn default_downloads_are_inside_the_user_profile() {
         assert!(default_download_dir().ends_with("NH Downloader"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explorer_paths_use_backslashes() {
+        assert_eq!(
+            explorer_path(Path::new("C:/Users/You/Downloads/NH Downloader/file.zip")),
+            std::ffi::OsString::from("C:\\Users\\You\\Downloads\\NH Downloader\\file.zip")
+        );
+        assert_eq!(
+            explorer_path(Path::new("C:/Users/You/নতুন ফাইল.pdf")),
+            std::ffi::OsString::from("C:\\Users\\You\\নতুন ফাইল.pdf")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explorer_select_keeps_the_switch_and_path_apart() {
+        let arguments =
+            explorer_select_arguments(Path::new("C:/Users/You/Downloads/NH Downloader/file.zip"));
+        assert_eq!(arguments[0], std::ffi::OsString::from("/select,"));
+        assert_eq!(
+            arguments[1],
+            std::ffi::OsString::from("C:\\Users\\You\\Downloads\\NH Downloader\\file.zip")
+        );
     }
 }
