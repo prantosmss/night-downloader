@@ -1,4 +1,7 @@
-NH Downloader 0.1.0
+NH Downloader Alpha 0.1.0-alpha.1
+
+This is an early alpha build: it may change quickly and can break. Your
+downloaded files are never touched.
 
 WHAT THIS IS
 A fast, calm download manager for Windows. Files are saved under
@@ -9,8 +12,8 @@ Run the setup file. If you downloaded the ZIP instead, extract it and
 double-click Install.cmd.
 
 It installs only for you, so no administrator password is needed. When it
-finishes, NH Downloader opens and shortcuts appear on your desktop and in the
-Start menu.
+finishes, NH Downloader Alpha opens and shortcuts appear on your desktop and in
+the Start menu.
 
 BROWSER ADD-ON (OPTIONAL, FOR NOW)
 The add-on hands browser downloads to the app, including signed-in links.
@@ -28,9 +31,9 @@ The add-on hands browser downloads to the app, including signed-in links.
 This manual step goes away once the add-on is in each browser's store.
 
 UNINSTALL
-Open Settings > Apps > NH Downloader > Uninstall. You can choose whether to
-remove your settings. Downloaded files and the Downloads\NH Downloader folder
-are never deleted.
+Open Settings > Apps > NH Downloader Alpha > Uninstall. You can choose whether
+to remove your settings. Downloaded files and the Downloads\NH Downloader
+folder are never deleted.
 
 PRIVACY
 No account and no telemetry. The app contacts only the sites you download from.

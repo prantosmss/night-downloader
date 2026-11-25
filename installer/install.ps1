@@ -1,4 +1,5 @@
-﻿# Installs NH Downloader for the current user. No administrator rights needed.
+﻿# Installs NH Downloader Alpha for the current user. No administrator rights
+# needed.
 [CmdletBinding()]
 param(
     [string]$Source = "",
@@ -7,8 +8,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$AppName = "NH Downloader"
-$Version = "0.1.0"
+$AppName = "NH Downloader Alpha"
+$Version = "0.1.0-alpha.1"
 $ExtensionId = "koemigncogohaicglclenpkldhlcbomk"
 $FirefoxId = "nh-downloader@nh.app"
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\NH Downloader"
@@ -22,7 +23,7 @@ function Show-Failure([string]$Message) {
         Add-Type -AssemblyName System.Windows.Forms
         [System.Windows.Forms.MessageBox]::Show(
             $Message,
-            "NH Downloader",
+            "NH Downloader Alpha",
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Warning
         ) | Out-Null
@@ -66,7 +67,7 @@ try {
     if (-not $Source) { $Source = $PSScriptRoot }
     New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
     Write-Log "install started, source $Source"
-    Start-NHProgress "NH Downloader" "Getting ready…"
+    Start-NHProgress "NH Downloader Alpha" "Getting ready…"
     Set-NHProgress "Checking the files…" 10
 
     $files = @("nh-downloader.exe", "aria2c.exe", "nh-host.exe")
@@ -162,12 +163,16 @@ try {
     New-Item -Path "HKCU:\Software\Mozilla\NativeMessagingHosts\com.nhdownloader.host" -Force | Out-Null
     Set-Item -Path "HKCU:\Software\Mozilla\NativeMessagingHosts\com.nhdownloader.host" -Value $firefoxManifest
 
-    $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\NH Downloader.lnk"
+    $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\NH Downloader Alpha.lnk"
+    $oldStartMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\NH Downloader.lnk"
     Set-NHProgress "Creating shortcuts…" 85
     New-Shortcut $startMenu (Join-Path $InstallDir "nh-downloader.exe")
+    Remove-Shortcut $oldStartMenu
+    $desktop = [Environment]::GetFolderPath("Desktop")
     if (-not $NoDesktopShortcut) {
-        New-Shortcut (Join-Path ([Environment]::GetFolderPath("Desktop")) "NH Downloader.lnk") (Join-Path $InstallDir "nh-downloader.exe")
+        New-Shortcut (Join-Path $desktop "NH Downloader Alpha.lnk") (Join-Path $InstallDir "nh-downloader.exe")
     }
+    Remove-Shortcut (Join-Path $desktop "NH Downloader.lnk")
 
     $sizeKb = [int]((Get-ChildItem $InstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
     $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NH Downloader"
@@ -194,6 +199,6 @@ try {
 } catch {
     Close-NHProgress
     Write-Log "install failed: $($_.Exception.Message)"
-    Show-Failure "NH Downloader could not be installed. Nothing else on your PC was changed.`n`nTry running the setup again, or open the folder you extracted and run Install.cmd."
+    Show-Failure "NH Downloader Alpha could not be installed. Nothing else on your PC was changed.`n`nTry running the setup again, or open the folder you extracted and run Install.cmd."
     exit 1
 }

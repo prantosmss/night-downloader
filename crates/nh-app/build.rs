@@ -17,8 +17,8 @@ fn main() {
             .join("app.ico");
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon(icon.to_string_lossy().as_ref());
-        resource.set("FileDescription", "NH Downloader");
-        resource.set("ProductName", "NH Downloader");
+        resource.set("FileDescription", "NH Downloader Alpha");
+        resource.set("ProductName", "NH Downloader Alpha");
         resource.set("OriginalFilename", "nh-downloader.exe");
         resource.set("FileVersion", env!("CARGO_PKG_VERSION"));
         resource.set("ProductVersion", env!("CARGO_PKG_VERSION"));

@@ -1,21 +1,21 @@
-; NH Downloader setup.
+; NH Downloader Alpha setup.
 ;
 ; Build with:
-;   ISCC.exe /DAppVersion=0.1.0 /DStageDir="D:\...\dist\NH-Downloader-0.1.0" nh-downloader.iss
+;   ISCC.exe /DAppVersion=0.1.0-alpha.1 /DStageDir="D:\...\dist\NH-Downloader-0.1.0-alpha.1" nh-downloader.iss
 ;
 ; The setup installs only for the current user. It copies the app and the
 ; browser add-on and registers the native messaging helper. The app guides the
 ; one-time "Load unpacked" step from Settings > Browser, because Chrome, Edge
 ; and Brave do not allow a setup program to add a local add-on.
 
-#define AppName "NH Downloader"
+#define AppName "NH Downloader Alpha"
 #define AppPublisher "NH Downloader"
 #define AppExeName "nh-downloader.exe"
 #define ExtensionId "koemigncogohaicglclenpkldhlcbomk"
 #define FirefoxId "nh-downloader@nh.app"
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.0-alpha.1"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\NH-Downloader-" + AppVersion
@@ -25,6 +25,9 @@
 AppId={{2F62EA13-CED2-4B01-8201-A809D5445F7A}
 AppName={#AppName}
 AppVersion={#AppVersion}
+; Windows file versions are numeric, so the setup carries the release part
+; while AppVersion keeps the alpha label in Apps & Features.
+VersionInfoVersion=0.1.0.0
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\NH Downloader
 DefaultGroupName={#AppName}
@@ -64,6 +67,12 @@ Source: "{#StageDir}\browser\*"; DestDir: "{app}\browser"; Flags: ignoreversion 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+
+; The alpha replaces an earlier copy in place under the same product folder, so
+; the old shortcut names would otherwise linger beside the new ones.
+[InstallDelete]
+Type: files; Name: "{userprograms}\NH Downloader.lnk"
+Type: files; Name: "{autodesktop}\NH Downloader.lnk"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.nhdownloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\com.nhdownloader.host.json"; Flags: uninsdeletekey

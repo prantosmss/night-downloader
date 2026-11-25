@@ -1,4 +1,4 @@
-# Removes NH Downloader for the current user. Downloads are never touched.
+# Removes NH Downloader Alpha for the current user. Downloads are never touched.
 [CmdletBinding()]
 param(
     [switch]$Quiet,
@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$AppName = "NH Downloader"
+$AppName = "NH Downloader Alpha"
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\NH Downloader"
 $DataDir = Join-Path $env:LOCALAPPDATA "NH Downloader"
 $LogFile = Join-Path $env:TEMP "nh-downloader-uninstall.log"
@@ -28,7 +28,7 @@ function Ask-RemoveSettings {
         Add-Type -AssemblyName System.Windows.Forms
         $answer = [System.Windows.Forms.MessageBox]::Show(
             "Also remove your NH Downloader settings and download list?`n`nYour downloaded files are never deleted.",
-            "Uninstall NH Downloader",
+            "Uninstall NH Downloader Alpha",
             [System.Windows.Forms.MessageBoxButtons]::YesNo,
             [System.Windows.Forms.MessageBoxIcon]::Question
         )
@@ -41,7 +41,7 @@ function Ask-RemoveSettings {
 try {
     $removeSettings = $RemoveSettings -or (Ask-RemoveSettings)
     Write-Log "uninstall started"
-    Start-NHProgress "Removing NH Downloader" "Closing the app…"
+    Start-NHProgress "Removing NH Downloader Alpha" "Closing the app…"
     Set-NHProgress "Closing the app…" 15
 
     Get-Process nh-downloader, nh-host, aria2c -ErrorAction SilentlyContinue |
@@ -50,10 +50,16 @@ try {
     Start-Sleep -Milliseconds 400
 
     Set-NHProgress "Removing shortcuts…" 35
-    $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\NH Downloader.lnk"
-    if (Test-Path $startMenu) { Remove-Item $startMenu -Force }
-    $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "NH Downloader.lnk"
-    if (Test-Path $desktop) { Remove-Item $desktop -Force }
+    $programs = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+    foreach ($name in @("NH Downloader Alpha.lnk", "NH Downloader.lnk")) {
+        $shortcut = Join-Path $programs $name
+        if (Test-Path $shortcut) { Remove-Item $shortcut -Force }
+    }
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    foreach ($name in @("NH Downloader Alpha.lnk", "NH Downloader.lnk")) {
+        $shortcut = Join-Path $desktop $name
+        if (Test-Path $shortcut) { Remove-Item $shortcut -Force }
+    }
 
     Set-NHProgress "Disconnecting your browsers…" 55
     $keys = @(

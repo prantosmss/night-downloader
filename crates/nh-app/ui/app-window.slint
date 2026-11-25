@@ -16,7 +16,7 @@ import "fonts/Inter-Variable.ttf";
 import "fonts/JetBrainsMono-Variable.ttf";
 
 export component AppWindow inherits Window {
-    title: "NH Downloader";
+    title: "NH Downloader Alpha";
     preferred-width: 1120px;
     preferred-height: 656px;
     min-width: 640px;
@@ -222,7 +222,7 @@ export component AppWindow inherits Window {
 // after the window is hidden, so downloads keep running in the background.
 export component AppTray inherits SystemTrayIcon {
     icon: @image-url("../../../assets/tray-icon.png");
-    tooltip: "NH Downloader";
+    tooltip: "NH Downloader Alpha";
 
     callback open-app();
     callback quick-add();
