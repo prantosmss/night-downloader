@@ -1127,6 +1127,42 @@ mod ui_lint {
 }
 
 #[cfg(test)]
+mod toast_geometry {
+    //! The dismiss button belongs at the toast's right edge. A layout that
+    //! only takes its preferred width leaves it beside the message instead.
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+
+    #[test]
+    fn dismiss_button_sits_at_the_right_edge() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let probe = crate::ToastProbe::new().expect("create the toast probe");
+        probe.show().expect("show the toast probe");
+
+        let layout = ElementHandle::find_by_element_id(&probe, "Toast::toast_layout")
+            .next()
+            .expect("toast layout is missing");
+        let close = ElementHandle::find_by_element_id(&probe, "Toast::toast_close")
+            .next()
+            .expect("toast close button is missing");
+        let layout_position = layout.absolute_position();
+        let layout_size = layout.size();
+        let close_position = close.absolute_position();
+        let close_size = close.size();
+        let layout_right = layout_position.x + layout_size.width;
+        let close_right = close_position.x + close_size.width;
+        let right_gap = layout_right - close_right;
+
+        assert!(
+            (0.0..=8.0).contains(&right_gap),
+            "dismiss button right gap is {right_gap}, layout right {layout_right}, close right {close_right}"
+        );
+    }
+}
+
+#[cfg(test)]
 mod progress_geometry {
     //! The progress fill must grow from the track's left edge, never from the
     //! centre. This renders the real ProgressBar through the test-only

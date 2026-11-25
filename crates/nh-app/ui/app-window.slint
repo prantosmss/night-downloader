@@ -1,7 +1,7 @@
 // The application window: two screens, one shared theme, and a tray component
 // that keeps the app available after the window is closed.
 import { Theme } from "tokens.slint";
-import { ProgressBar } from "components.slint";
+import { ProgressBar, Toast } from "components.slint";
 import { DownloadRow, CategoryRow, SettingRow, GroupRow } from "types.slint";
 import { DownloadsScreen } from "downloads.slint";
 import { SettingsScreen } from "settings.slint";
@@ -268,5 +268,20 @@ export component ProgressProbe inherits Window {
         percent: "";
         status: root.status;
         show-percent: false;
+    }
+}
+
+// Test-only probe for the toast layout: the dismiss button must sit at the
+// right edge, not next to the message.
+export component ToastProbe inherits Window {
+    in property <string> message: "Download added";
+    width: 460px;
+    height: 56px;
+    background: Theme.bg;
+
+    toast := Toast {
+        width: parent.width;
+        height: parent.height;
+        message: root.message;
     }
 }

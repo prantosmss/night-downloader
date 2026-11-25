@@ -731,7 +731,6 @@ export component Banner inherits Rectangle {
         padding-left: Theme.space-3;
         padding-right: Theme.space-1;
         spacing: Theme.space-3;
-        alignment: start;
 
         Glyph {
             y: (parent.height - self.height) / 2;
@@ -776,11 +775,12 @@ export component Toast inherits Rectangle {
     border-width: 1px;
     border-color: tone == 2 ? Theme.danger-border : (tone == 1 ? Theme.warning-border : Theme.border);
 
-    HorizontalLayout {
+    toast_layout := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
         padding-left: Theme.space-4;
         padding-right: Theme.space-1;
         spacing: Theme.space-3;
-        alignment: start;
 
         Glyph {
             y: (parent.height - self.height) / 2;
@@ -799,7 +799,7 @@ export component Toast inherits Rectangle {
             wrap: word-wrap;
             overflow: elide;
         }
-        IconButton {
+        toast_close := IconButton {
             icon: "close";
             label: "Dismiss";
             quiet: true;
