@@ -392,6 +392,9 @@ export component LinkButton inherits Rectangle {
 export component IconButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
+    // Spoken label for assistive tech; the tooltip may be shorter so it fits
+    // beside buttons at the window edge.
+    in property <string> tooltip: root.label;
     in property <bool> quiet: false;
     in property <bool> active: true;
     callback clicked;
@@ -410,9 +413,6 @@ export component IconButton inherits Rectangle {
         kind: root.icon;
         tint: touch.has-hover || focus.has-focus ? Theme.text : Theme.text-2;
     }
-    Tooltip {
-        TooltipBubble { label: root.label; }
-    }
     focus := FocusScope {
         width: parent.width;
         height: parent.height;
@@ -430,6 +430,12 @@ export component IconButton inherits Rectangle {
             mouse-cursor: pointer;
             clicked => { if (root.active) { root.clicked(); } }
         }
+    }
+    // Keep the tooltip after the touch area: the hover tracker must be the
+    // topmost child, otherwise the touch area consumes the pointer move and
+    // the tooltip never appears.
+    Tooltip {
+        TooltipBubble { label: root.tooltip; }
     }
 }
 

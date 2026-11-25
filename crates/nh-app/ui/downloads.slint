@@ -52,6 +52,7 @@ component RowActions inherits Rectangle {
         IconButton {
             icon: "trash";
             label: "Remove download";
+            tooltip: "Remove";
             quiet: true;
             clicked => { root.remove(); }
         }
