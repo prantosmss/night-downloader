@@ -108,6 +108,9 @@ async fn run_socket(
         tokio::select! {
             command = commands.recv() => {
                 let Some(command) = command else { break };
+                // A caller that timed out dropped its receiver; don't keep
+                // the reply slot for an answer nobody will read.
+                pending.retain(|_, reply| !reply.is_closed());
                 let body = request(command.id, &command.method, &secret, command.params);
                 if let Err(error) = socket.send(Message::Text(body.to_string().into())).await {
                     let _ = command.reply.send(Err(anyhow!("sending a request failed: {error}")));

@@ -138,7 +138,7 @@ impl SettingsView {
         let mut rows = Vec::new();
         if self.group == ALL {
             for category in self.schema_categories() {
-                let defs = self.visible_defs(Some(category.clone()));
+                let defs = self.visible_defs(Some(category.as_str()));
                 if defs.is_empty() {
                     continue;
                 }
@@ -168,7 +168,7 @@ impl SettingsView {
             rows.extend(self.folder_rows());
         } else {
             rows.extend(
-                self.visible_defs(Some(self.group.clone()))
+                self.visible_defs(Some(self.group.as_str()))
                     .into_iter()
                     .map(|def| self.def_row(def)),
             );
@@ -183,7 +183,7 @@ impl SettingsView {
         let all_count = self
             .schema_categories()
             .iter()
-            .map(|category| self.visible_defs(Some(category.clone())).len())
+            .map(|category| self.visible_defs(Some(category.as_str())).len())
             .sum::<usize>()
             + self.appearance_rows().len()
             + self.browser_rows().len()
@@ -193,7 +193,7 @@ impl SettingsView {
             count: all_count as i32,
         });
         for category in self.schema_categories() {
-            let count = self.visible_defs(Some(category.clone())).len();
+            let count = self.visible_defs(Some(category.as_str())).len();
             if count > 0 {
                 groups.push(GroupRow {
                     name: category.into(),
@@ -374,14 +374,10 @@ impl SettingsView {
         categories
     }
 
-    fn visible_defs(&self, category: Option<String>) -> Vec<&OptionDef> {
+    fn visible_defs(&self, category: Option<&str>) -> Vec<&OptionDef> {
         self.schema
             .iter()
-            .filter(|option| {
-                category
-                    .as_ref()
-                    .is_none_or(|name| &option.category == name)
-            })
+            .filter(|option| category.is_none_or(|name| option.category.as_str() == name))
             .filter(|option| self.def_visible(option))
             .collect()
     }

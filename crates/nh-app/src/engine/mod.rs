@@ -50,7 +50,7 @@ const MANAGED: &[&str] = &[
 
 /// Everything needed to launch the component once. The secret and port are
 /// chosen per run by the caller.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct EngineConfig {
     pub binary: PathBuf,
     pub port: u16,
@@ -64,6 +64,29 @@ pub struct EngineConfig {
     pub max_concurrent: usize,
     /// Start-up options the user changed, already validated against the schema.
     pub extra_args: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for EngineConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Extra start-up options can carry proxy or server passwords, so only
+        // their names are shown here.
+        let extra_args: Vec<&str> = self
+            .extra_args
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        f.debug_struct("EngineConfig")
+            .field("binary", &self.binary)
+            .field("port", &self.port)
+            .field("secret", &"<redacted>")
+            .field("download_dir", &self.download_dir)
+            .field("session_file", &self.session_file)
+            .field("log_file", &self.log_file)
+            .field("resume", &self.resume)
+            .field("max_concurrent", &self.max_concurrent)
+            .field("extra_args", &extra_args)
+            .finish()
+    }
 }
 
 /// A fresh random secret for each run. Never log or store it.
@@ -233,6 +256,17 @@ mod tests {
         let b = generate_secret();
         assert_eq!(a.len(), 32);
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn debug_output_hides_the_control_secret() {
+        let mut config = cfg(false);
+        config.extra_args = vec![("http-passwd".to_owned(), "hunter2".to_owned())];
+        let text = format!("{config:?}");
+        assert!(text.contains("<redacted>"));
+        assert!(!text.contains("s3cret"));
+        assert!(text.contains("http-passwd"));
+        assert!(!text.contains("hunter2"));
     }
 
     #[test]

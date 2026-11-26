@@ -42,7 +42,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(8);
 const QUICK_ROWS: usize = 8;
 
 /// A link handed to the app, either by the Add dialog or by the browser helper.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct AddRequest {
     pub url: String,
     /// None means pick a folder from the file type.
@@ -53,6 +53,22 @@ pub struct AddRequest {
     /// One Cookie header value, already joined with "; ".
     pub cookies: Option<String>,
     pub headers: Vec<(String, String)>,
+}
+
+// Cookies and signed headers are credentials, so they never appear in a log
+// line even if a request is formatted for diagnostics.
+impl std::fmt::Debug for AddRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AddRequest")
+            .field("url", &self.url)
+            .field("category", &self.category)
+            .field("filename", &self.filename)
+            .field("has_referrer", &self.referrer.is_some())
+            .field("has_user_agent", &self.user_agent.is_some())
+            .field("has_cookies", &self.cookies.is_some())
+            .field("header_count", &self.headers.len())
+            .finish()
+    }
 }
 
 /// A browser handoff waiting for the user to confirm it in the Add dialog.
@@ -682,6 +698,12 @@ async fn remove_download(client: &RpcClient, download: &Download, delete_file: b
         client
             .call("aria2.removeDownloadResult", vec![json!(download.gid)])
             .await?;
+        // The remove dialog tells the user an unfinished file is deleted.
+        // A failed row is unfinished, but its file is only touched when the
+        // resume marker is present, so a completed file is never at risk.
+        if download.state == State::Failed {
+            remove_unfinished_files(download).await;
+        }
     } else {
         cancel(client, &download.gid).await?;
         remove_unfinished_files(download).await;
@@ -1366,5 +1388,39 @@ mod tests {
         assert!(is_safe_header("Authorization", "Bearer x"));
         assert!(!is_safe_header("Bad Header", "x"));
         assert!(!is_safe_header("Cookie", "a=b\r\nX: y"));
+    }
+
+    #[test]
+    fn debug_output_drops_signed_browser_details() {
+        let request = AddRequest {
+            url: "https://example.com/file".to_owned(),
+            cookies: Some("session=secret".to_owned()),
+            headers: vec![("Authorization".to_owned(), "Bearer secret".to_owned())],
+            ..AddRequest::default()
+        };
+        let text = format!("{request:?}");
+        assert!(!text.contains("session=secret"));
+        assert!(!text.contains("Bearer secret"));
+        assert!(text.contains("header_count: 1"));
+    }
+
+    #[tokio::test]
+    async fn removing_an_unfinished_download_deletes_the_file_and_marker() {
+        let dir = std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join(format!("remove-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("test folder");
+        let file = dir.join("part.bin");
+        let marker = dir.join("part.bin.aria2");
+        std::fs::write(&file, b"partial").expect("partial file");
+        std::fs::write(&marker, b"resume").expect("resume marker");
+
+        let mut download = Download::new("1".into(), "part.bin".into(), "Other");
+        download.path = Some(file.display().to_string());
+        remove_unfinished_files(&download).await;
+
+        assert!(!file.exists());
+        assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -22,10 +22,14 @@ use std::rc::Rc;
 
 use anyhow::{Context, Result};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use tracing::{debug, error, info, warn};
+#[cfg(debug_assertions)]
+use tracing::debug;
+use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
-use app::{AddRequest, Backend, BackendHandle};
+#[cfg(debug_assertions)]
+use app::AddRequest;
+use app::{Backend, BackendHandle};
 use settings::Settings;
 use ui_state::SettingsView;
 
@@ -93,7 +97,7 @@ fn open_quick_add(
     ui: &AppWindow,
     quick: &QuickWindow,
     pending_add: &app::PendingAdd,
-    handle: &Option<BackendHandle>,
+    handle: Option<&BackendHandle>,
 ) {
     if let Ok(mut slot) = pending_add.lock() {
         *slot = None;
@@ -114,7 +118,7 @@ fn open_quick_add(
 }
 
 /// Reopen the compact progress view from the tray.
-fn open_quick_progress(ui: &AppWindow, quick: &QuickWindow, handle: &Option<BackendHandle>) {
+fn open_quick_progress(ui: &AppWindow, quick: &QuickWindow, handle: Option<&BackendHandle>) {
     quick.set_dark(ui.get_dark());
     quick.set_motion(ui.get_motion());
     quick.set_mode(1);
@@ -389,13 +393,13 @@ fn main() -> Result<()> {
         .as_ref()
         .map(|backend| backend.handle.clone());
 
-    wire_download_callbacks(&ui, &core, &handle, &pending_add);
+    wire_download_callbacks(&ui, &core, handle.as_ref(), &pending_add);
     let restart_requested = Rc::new(std::cell::Cell::new(false));
-    wire_settings_callbacks(&ui, &core, &handle, &restart_requested);
+    wire_settings_callbacks(&ui, &core, handle.as_ref(), &restart_requested);
     wire_browser_callbacks(&ui, &core);
-    wire_quick_callbacks(&ui, &quick, &handle, &pending_add);
+    wire_quick_callbacks(&ui, &quick, handle.as_ref(), &pending_add);
     let tray = AppTray::new()?;
-    wire_tray(&ui, &quick, &tray, &handle, &pending_add);
+    wire_tray(&ui, &quick, &tray, handle.as_ref(), &pending_add);
     wire_tray_quit(&ui, &quick, &tray, &core, &backend_cell, &runtime);
     ui.window().on_close_requested({
         let handle = handle.clone();
@@ -426,64 +430,68 @@ fn main() -> Result<()> {
         info!("window ready");
     }
 
-    // Internal test hooks. They are never shown in the UI.
-    if let Ok(links) = std::env::var("NH_SPIKE_ADD_URL") {
-        if let Some(handle) = &handle {
-            for link in links
-                .split('|')
-                .map(str::trim)
-                .filter(|link| !link.is_empty())
-            {
-                if handle.add(AddRequest {
-                    url: link.to_owned(),
-                    ..AddRequest::default()
-                }) {
-                    debug!("test download queued");
+    // Internal test hooks. They are compiled out of release builds so an
+    // environment variable can never start a download in a shipped copy.
+    #[cfg(debug_assertions)]
+    {
+        if let Ok(links) = std::env::var("NH_SPIKE_ADD_URL") {
+            if let Some(handle) = &handle {
+                for link in links
+                    .split('|')
+                    .map(str::trim)
+                    .filter(|link| !link.is_empty())
+                {
+                    if handle.add(AddRequest {
+                        url: link.to_owned(),
+                        ..AddRequest::default()
+                    }) {
+                        debug!("test download queued");
+                    }
                 }
             }
         }
-    }
-    if std::env::var("NH_SPIKE_SCREEN").as_deref() == Ok("settings") {
-        core.borrow_mut().sync(&ui, true);
-        ui.set_screen(1);
-    }
-    if let Ok(query) = std::env::var("NH_SPIKE_SEARCH") {
-        if !query.is_empty() {
-            core.borrow_mut().view.search = query.clone();
-            ui.set_settings_search(query.into());
+        if std::env::var("NH_SPIKE_SCREEN").as_deref() == Ok("settings") {
             core.borrow_mut().sync(&ui, true);
+            ui.set_screen(1);
         }
-    }
-    if std::env::var("NH_SPIKE_ADVANCED").as_deref() == Ok("1") {
-        core.borrow_mut().view.advanced = true;
-        core.borrow_mut().sync(&ui, true);
-    }
-    if let Ok(pairs) = std::env::var("NH_SPIKE_SET") {
-        let mut core = core.borrow_mut();
-        for pair in pairs.split('|') {
-            if let Some((name, value)) = pair.split_once('=') {
-                core.view.set_value(name.trim(), value.trim());
+        if let Ok(query) = std::env::var("NH_SPIKE_SEARCH") {
+            if !query.is_empty() {
+                core.borrow_mut().view.search = query.clone();
+                ui.set_settings_search(query.into());
+                core.borrow_mut().sync(&ui, true);
             }
         }
-        ui.set_dark(core.view.dark());
-        ui.set_motion(core.view.motion());
-        platform::set_window_theme(core.view.dark());
-        core.sync(&ui, true);
-    }
-    if std::env::var("NH_SPIKE_CHANGED").as_deref() == Ok("1") {
-        core.borrow_mut().view.changed_only = true;
-        core.borrow_mut().sync(&ui, true);
-    }
-    if let Ok(group) = std::env::var("NH_SPIKE_GROUP") {
-        let mut core = core.borrow_mut();
-        let groups = core.view.groups();
-        if let Some(index) = groups.iter().position(|row| row.name == group) {
-            core.view.select_group(&groups, index as i32);
+        if std::env::var("NH_SPIKE_ADVANCED").as_deref() == Ok("1") {
+            core.borrow_mut().view.advanced = true;
+            core.borrow_mut().sync(&ui, true);
+        }
+        if let Ok(pairs) = std::env::var("NH_SPIKE_SET") {
+            let mut core = core.borrow_mut();
+            for pair in pairs.split('|') {
+                if let Some((name, value)) = pair.split_once('=') {
+                    core.view.set_value(name.trim(), value.trim());
+                }
+            }
+            ui.set_dark(core.view.dark());
+            ui.set_motion(core.view.motion());
+            platform::set_window_theme(core.view.dark());
             core.sync(&ui, true);
         }
-    }
-    if std::env::var("NH_SPIKE_ADD_OPEN").as_deref() == Ok("1") {
-        ui.set_add_open(true);
+        if std::env::var("NH_SPIKE_CHANGED").as_deref() == Ok("1") {
+            core.borrow_mut().view.changed_only = true;
+            core.borrow_mut().sync(&ui, true);
+        }
+        if let Ok(group) = std::env::var("NH_SPIKE_GROUP") {
+            let mut core = core.borrow_mut();
+            let groups = core.view.groups();
+            if let Some(index) = groups.iter().position(|row| row.name == group) {
+                core.view.select_group(&groups, index as i32);
+                core.sync(&ui, true);
+            }
+        }
+        if std::env::var("NH_SPIKE_ADD_OPEN").as_deref() == Ok("1") {
+            ui.set_add_open(true);
+        }
     }
     #[cfg(debug_assertions)]
     if let Ok(kind) = std::env::var("NH_SPIKE_BROWSER") {
@@ -582,9 +590,10 @@ fn main() -> Result<()> {
 fn wire_download_callbacks(
     ui: &AppWindow,
     core: &Rc<RefCell<AppCore>>,
-    handle: &Option<BackendHandle>,
+    handle: Option<&BackendHandle>,
     pending_add: &app::PendingAdd,
 ) {
+    let handle = handle.cloned();
     ui.on_add_clicked({
         let ui = ui.as_weak();
         let pending_add = pending_add.clone();
@@ -822,9 +831,10 @@ fn wire_download_callbacks(
 fn wire_settings_callbacks(
     ui: &AppWindow,
     core: &Rc<RefCell<AppCore>>,
-    handle: &Option<BackendHandle>,
+    handle: Option<&BackendHandle>,
     restart_requested: &Rc<std::cell::Cell<bool>>,
 ) {
+    let handle = handle.cloned();
     ui.on_group_clicked({
         let ui = ui.as_weak();
         let core = core.clone();
@@ -1086,9 +1096,10 @@ fn wire_browser_callbacks(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
 fn wire_quick_callbacks(
     ui: &AppWindow,
     quick: &QuickWindow,
-    handle: &Option<BackendHandle>,
+    handle: Option<&BackendHandle>,
     pending_add: &app::PendingAdd,
 ) {
+    let handle = handle.cloned();
     quick.on_dismiss({
         let quick = quick.as_weak();
         let ui = ui.as_weak();
@@ -1249,9 +1260,10 @@ fn wire_tray(
     ui: &AppWindow,
     quick: &QuickWindow,
     tray: &AppTray,
-    handle: &Option<BackendHandle>,
+    handle: Option<&BackendHandle>,
     pending_add: &app::PendingAdd,
 ) {
+    let handle = handle.cloned();
     tray.on_open_app({
         let ui = ui.as_weak();
         let quick = quick.as_weak();
@@ -1276,7 +1288,7 @@ fn wire_tray(
         let pending_add = pending_add.clone();
         move || {
             if let (Some(ui), Some(quick)) = (ui.upgrade(), quick.upgrade()) {
-                open_quick_add(&ui, &quick, &pending_add, &handle);
+                open_quick_add(&ui, &quick, &pending_add, handle.as_ref());
             }
         }
     });
@@ -1287,7 +1299,7 @@ fn wire_tray(
         let handle = handle.clone();
         move || {
             if let (Some(ui), Some(quick)) = (ui.upgrade(), quick.upgrade()) {
-                open_quick_progress(&ui, &quick, &handle);
+                open_quick_progress(&ui, &quick, handle.as_ref());
             }
         }
     });

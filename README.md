@@ -25,9 +25,9 @@ The app looks for `resources/aria2c.exe` next to the executable, in a `resources
 folder beside it, or in the crate's `resources/` folder during development. Set
 `NH_ENGINE_PATH` to override the location for local testing.
 
-For automated testing only, `NH_SPIKE_ADD_URL` accepts one or more links
-separated by `|` and adds them when the window opens. This temporary hook must
-not ship in a release build.
+For automated testing only, debug builds accept `NH_SPIKE_ADD_URL` with one
+or more links separated by `|` and add them when the window opens. The hook is
+compiled out of release builds.
 
 The first spike was verified with Rust 1.100.0 on Windows 11 using the GNU
 Windows target; this machine has no Visual Studio Build Tools. Production builds

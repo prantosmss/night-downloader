@@ -11,7 +11,7 @@ use crate::app::{AddRequest, Command};
 
 const MAX_MESSAGE: usize = 64 * 1024;
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct HostMessage {
     token: String,
     #[serde(rename = "type")]
@@ -88,10 +88,12 @@ async fn handle_connection(
     commands: UnboundedSender<Command>,
     token: String,
 ) {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
     let (read, mut write) = tokio::io::split(server);
-    let mut reader = BufReader::new(read);
+    // Cap the read itself: a peer that never sends a newline cannot make the
+    // line buffer grow past the limit before the length check below.
+    let mut reader = BufReader::new(read.take(MAX_MESSAGE as u64 + 1));
     let mut line = String::new();
     let reply = match tokio::time::timeout(
         std::time::Duration::from_secs(10),
