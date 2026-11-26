@@ -1022,6 +1022,8 @@ export component DialogShell inherits Rectangle {
             spacing: Theme.space-3;
 
             HorizontalLayout {
+                // Keep the title clear of the close button pinned to the card corner.
+                padding-right: Theme.height-compact + Theme.space-3;
                 spacing: Theme.space-3;
                 alignment: start;
 
@@ -1050,15 +1052,18 @@ export component DialogShell inherits Rectangle {
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                IconButton {
-                    icon: "close";
-                    label: "Close";
-                    quiet: true;
-                    clicked => { root.cancel(); }
-                }
             }
 
             @children
+        }
+
+        IconButton {
+            x: parent.width - self.width - Theme.space-5;
+            y: Theme.space-5;
+            icon: "close";
+            label: "Close";
+            quiet: true;
+            clicked => { root.cancel(); }
         }
     }
 }
