@@ -428,12 +428,11 @@ Popup status pass (alpha.1):
   untested. Internet Download Manager is not installed here, so no direct
   comparison was possible; run both on the same machine before treating the
   numbers as competitive.
-- The standalone popup was exercised with a debug build and an isolated
-  profile beside the installed copy, not from a packaged installer build.
-  Tray menu items were not clicked through the real notification-area menu.
-  The left-click path was verified by posting the same callback message the
-  shell sends to the tray window; the popup appeared with the new status
-  view.
+- The packaged alpha setup was installed over the previous alpha and the
+  popup was exercised from that installed copy. Tray menu items were not
+  clicked through the real notification-area menu; the left-click path was
+  verified by posting the same callback message the shell sends to the tray
+  window, and the popup appeared with the new status view.
 - The Slint license choice is still open (AGENTS.md section 9).
 
 ## Startup and port handling
