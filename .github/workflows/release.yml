@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: nh-windows
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Fetch the pinned download component
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/fetch-engine.ps1
+
+      - name: Check the tag matches the workspace version
+        id: version
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -ne "v$version") {
+            throw "Tag '$tag' does not match the workspace version '$version'. Bump Cargo.toml, commit, and tag the new version."
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Releasing $version from $tag"
+
+      - name: Build, test and package
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File installer/build.ps1
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $tag = $env:GITHUB_REF_NAME
+          $name = if ($version.Contains('-')) { "NH Downloader Alpha $version" } else { "NH Downloader $version" }
+          $assets = @(
+            "dist\NH-Downloader-$version-Setup.exe",
+            "dist\NH-Downloader-$version.zip",
+            "dist\SHA256SUMS.txt"
+          )
+          foreach ($asset in $assets) {
+            if (-not (Test-Path $asset)) { throw "Missing release asset: $asset" }
+          }
+
+          gh release view $tag --json isDraft 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; refreshing its assets."
+          } else {
+            $create = @($tag, "--draft", "--verify-tag", "--title", $name, "--generate-notes")
+            if ($version.Contains('-')) { $create += "--prerelease" }
+            gh release create @create
+            if ($LASTEXITCODE -ne 0) { throw "The release could not be created." }
+          }
+
+          gh release upload $tag @assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "The release assets could not be uploaded." }
+          gh release edit $tag --draft=false
+          if ($LASTEXITCODE -ne 0) { throw "The release could not be published." }
+          Write-Host "Published $name"

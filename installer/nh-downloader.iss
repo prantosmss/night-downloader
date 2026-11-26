@@ -17,6 +17,9 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0-alpha.1"
 #endif
+#ifndef VersionInfoVersion
+  #define VersionInfoVersion "0.1.0.0"
+#endif
 #ifndef StageDir
   #define StageDir "..\dist\NH-Downloader-" + AppVersion
 #endif
@@ -26,8 +29,9 @@ AppId={{2F62EA13-CED2-4B01-8201-A809D5445F7A}
 AppName={#AppName}
 AppVersion={#AppVersion}
 ; Windows file versions are numeric, so the setup carries the release part
-; while AppVersion keeps the alpha label in Apps & Features.
-VersionInfoVersion=0.1.0.0
+; while AppVersion keeps the alpha label in Apps & Features. build.ps1 passes
+; the numeric version from Cargo.toml.
+VersionInfoVersion={#VersionInfoVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\NH Downloader
 DefaultGroupName={#AppName}

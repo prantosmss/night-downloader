@@ -9,6 +9,11 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+# Windows file versions are numeric, so 0.1.0-alpha.1 becomes 0.1.0.0. The
+# setup keeps the alpha label in AppVersion; this number is for Explorer.
+$numbers = @((($version -split '[-+]')[0]).Split('.') | ForEach-Object { [int]$_ })
+while ($numbers.Count -lt 4) { $numbers += 0 }
+$fileVersion = (($numbers[0..3] | ForEach-Object { [Math]::Min(65535, [Math]::Max(0, $_)) }) -join '.')
 $dist = Join-Path $root "dist"
 $stage = Join-Path $dist "NH-Downloader-$version"
 $sevenZip = Get-Command 7z -ErrorAction SilentlyContinue
@@ -107,7 +112,7 @@ if (-not $SkipSetup) {
         throw "Inno Setup 6 is required to build the setup. Install it, or pass -ISCC with the path to ISCC.exe."
     }
 
-    & $ISCC "/DAppVersion=$version" "/DStageDir=$stage" (Join-Path $PSScriptRoot "nh-downloader.iss")
+    & $ISCC "/DAppVersion=$version" "/DVersionInfoVersion=$fileVersion" "/DStageDir=$stage" (Join-Path $PSScriptRoot "nh-downloader.iss")
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setup)) {
         throw "Setup packing failed. The ZIP is still available."
     }

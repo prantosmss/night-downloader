@@ -55,6 +55,7 @@ data/option-friendly.json   reviewed labels and descriptions for everyday option
 extension/                  MV3 browser extension (Chrome/Edge/Brave, Firefox)
 installer/                  per-user Inno Setup script, portable ZIP installer, release packaging
 tools/                      schema generator and asset helpers
+.github/workflows/          CI checks and tag-driven GitHub releases
 assets/                     logo files (dark and light)
 design/                     design notes and link to the UI mock
 dist/                       packaged release output (ignored by git)
