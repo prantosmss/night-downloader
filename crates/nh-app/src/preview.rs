@@ -1,6 +1,7 @@
 //! Debug-only preview data for screenshots and visual checks. It never runs
-//! in a release build. Use `NH_PREVIEW=states`, `NH_PREVIEW=rows:200` or
-//! `NH_PREVIEW=empty`.
+//! in a release build. Use `NH_PREVIEW=states`, `NH_PREVIEW=rows:200`,
+//! `NH_PREVIEW=empty`, or `NH_PREVIEW=quick:states` to open the popup with
+//! sample rows.
 
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -122,6 +123,8 @@ pub fn data(spec: &str) -> (Vec<DownloadRow>, Vec<CategoryRow>, String, i32) {
     let mut rows: Vec<DownloadRow> = Vec::new();
     if spec == "states" {
         rows = SAMPLES.iter().map(row).collect();
+    } else if spec == "paused" {
+        rows = vec![row(&SAMPLES[2])];
     } else if spec == "bars" {
         // Exact stops used by the progress-bar acceptance check. The 100% row
         // stays "Downloading" so the full fill is visible; Done hides the bar.
@@ -218,4 +221,19 @@ pub fn apply(ui: &crate::AppWindow, spec: &str) {
     ui.set_categories(ModelRc::new(VecModel::from(categories)));
     ui.set_summary(summary.into());
     ui.set_total_downloads(total);
+}
+
+/// Put sample rows into the compact popup and open its status mode. The rows
+/// are reversed because the popup shows the newest download first.
+pub fn apply_quick(quick: &crate::QuickWindow, spec: &str) {
+    let (mut rows, _, summary, _) = data(spec);
+    rows.reverse();
+    let (running, queued, paused, failed) = crate::app::quick_counts(&rows);
+    quick.set_mode(1);
+    quick.set_downloads(ModelRc::new(VecModel::from(rows)));
+    quick.set_summary(summary.into());
+    quick.set_running_count(running);
+    quick.set_queued_count(queued);
+    quick.set_paused_count(paused);
+    quick.set_failed_count(failed);
 }

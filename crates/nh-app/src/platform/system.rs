@@ -284,6 +284,31 @@ pub fn place_popup_window() {
 #[cfg(not(windows))]
 pub fn place_popup_window() {}
 
+/// Bring an already visible popup to the front after a tray click. Windows can
+/// keep an always-on-top window behind another one, so showing it again is not
+/// enough.
+#[cfg(windows)]
+pub fn focus_popup_window() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+
+    let hwnd = popup_window();
+    if hwnd.is_null() {
+        return;
+    }
+    // SAFETY: `hwnd` was found by enumeration for this process.
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn focus_popup_window() {}
+
 /// Put the window in the middle of the usable desktop, above the taskbar.
 /// Called once at start-up; after that the window remembers where the user
 /// moved it. Uses the real outer size, so the title bar and borders are

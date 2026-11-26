@@ -616,8 +616,11 @@ export component TextField inherits Rectangle {
 export component StatusPill inherits Rectangle {
     in property <string> status;
     in property <string> failure: "";
-    width: 124px;
-    height: Theme.height-pill;
+    // The compact popup pill takes its natural width so the file name keeps
+    // room beside it; the main window keeps the fixed 124 px column.
+    in property <bool> compact: false;
+    width: root.compact ? status_text.preferred-width + 32px : 124px;
+    height: root.compact ? Theme.height-pill-compact : Theme.height-pill;
     border-radius: Theme.radius-pill;
     background: status == "Paused" || status == "Retrying"
         ? Theme.warning-tint
@@ -636,7 +639,7 @@ export component StatusPill inherits Rectangle {
                 : Theme.border;
 
     Glyph {
-        x: 10px;
+        x: root.compact ? 7px : 10px;
         y: (parent.height - self.height) / 2;
         kind: status == "Paused" || status == "Retrying" ? "pause"
             : status == "Queued" ? "clock"
@@ -649,9 +652,9 @@ export component StatusPill inherits Rectangle {
             : status == "Queued" ? Theme.text-2
             : Theme.text;
     }
-    Text {
-        x: 32px;
-        width: parent.width - 40px;
+    status_text := Text {
+        x: root.compact ? 26px : 32px;
+        width: parent.width - (root.compact ? 32px : 40px);
         height: parent.height;
         text: root.status;
         color: status == "Paused" || status == "Retrying" ? Theme.warning

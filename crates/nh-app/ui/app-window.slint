@@ -231,6 +231,10 @@ export component AppTray inherits SystemTrayIcon {
     callback resume-all();
     callback quit-app();
 
+    // A left click on the notification-area icon opens the compact status
+    // window. The tray menu keeps the full app one item away.
+    clicked => { root.quick-status(); }
+
     Menu {
         MenuItem {
             title: "Open NH Downloader";

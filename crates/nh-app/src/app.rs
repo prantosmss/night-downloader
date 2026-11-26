@@ -1006,6 +1006,27 @@ fn list_summary<'a>(downloads: impl IntoIterator<Item = &'a Download>) -> String
     summary
 }
 
+/// State counts for the rows shown in the popup. The note under a short list
+/// uses these so it only describes what is on screen.
+pub(crate) fn quick_counts(rows: &[crate::DownloadRow]) -> (i32, i32, i32, i32) {
+    let mut running = 0;
+    let mut queued = 0;
+    let mut paused = 0;
+    let mut failed = 0;
+    for row in rows {
+        // State codes are documented in types.slint: 0 queued, 1 downloading,
+        // 2 paused, 3 complete, 4 failed, 5 retrying.
+        match row.state {
+            1 | 5 => running += 1,
+            0 => queued += 1,
+            2 => paused += 1,
+            4 => failed += 1,
+            _ => {}
+        }
+    }
+    (running, queued, paused, failed)
+}
+
 /// Map a download to the plain data both windows draw.
 fn download_row(download: &Download, progress: f32) -> crate::DownloadRow {
     crate::DownloadRow {
@@ -1115,6 +1136,7 @@ impl UiUpdater {
                 .collect()
         };
         let total_downloads = downloads.len() as i32;
+        let (quick_running, quick_queued, quick_paused, quick_failed) = quick_counts(&quick_rows);
 
         let weak = self.ui.clone();
         let quick = self.quick.clone();
@@ -1140,6 +1162,10 @@ impl UiUpdater {
             if let Some(quick) = quick.upgrade() {
                 quick.set_downloads(slint::ModelRc::new(slint::VecModel::from(quick_rows)));
                 quick.set_summary(summary_all.into());
+                quick.set_running_count(quick_running);
+                quick.set_queued_count(quick_queued);
+                quick.set_paused_count(quick_paused);
+                quick.set_failed_count(quick_failed);
             }
         });
         if let Err(error) = result {
@@ -1253,6 +1279,15 @@ mod tests {
         assert_eq!(number(Some(&json!(5678))), 5678);
         assert_eq!(number(Some(&json!(null))), 0);
         assert_eq!(number(None), 0);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_popup_note_counts_the_visible_states() {
+        let (rows, _, _, _) = crate::preview::data("states");
+        // One downloading plus one retrying count as running; the queued,
+        // paused and failed samples each count once.
+        assert_eq!(quick_counts(&rows), (2, 1, 1, 1));
     }
 
     #[test]

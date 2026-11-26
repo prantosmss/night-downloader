@@ -16,7 +16,8 @@ pub use instance::{activate_existing, already_running};
 
 mod system;
 pub use system::{
-    animations_enabled, center_window, place_popup_window, set_window_theme, uses_dark_mode,
+    animations_enabled, center_window, focus_popup_window, place_popup_window, set_window_theme,
+    uses_dark_mode,
 };
 
 /// Folder for logs, the session file and other app data.

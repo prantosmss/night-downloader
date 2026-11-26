@@ -75,6 +75,9 @@ pub(crate) fn show_main_window(ui: &AppWindow) {
 /// Show the popup near the notification area unless it is already open.
 fn show_quick_window(quick: &QuickWindow) {
     if quick.window().is_visible() {
+        // A tray click should bring back a popup that is already on screen
+        // but behind another always-on-top window.
+        platform::focus_popup_window();
         return;
     }
     if let Err(error) = quick.show() {
@@ -82,6 +85,7 @@ fn show_quick_window(quick: &QuickWindow) {
         return;
     }
     platform::place_popup_window();
+    platform::focus_popup_window();
 }
 
 /// Open a blank quick Add form from the tray.
@@ -515,7 +519,12 @@ fn main() -> Result<()> {
     }
     #[cfg(debug_assertions)]
     if let Some(spec) = &preview_spec {
-        preview::apply(&ui, spec);
+        if let Some(quick_spec) = spec.strip_prefix("quick:") {
+            preview::apply_quick(&quick, quick_spec);
+            show_quick_window(&quick);
+        } else {
+            preview::apply(&ui, spec);
+        }
     }
     #[cfg(debug_assertions)]
     if let Ok(kind) = std::env::var("NH_PREVIEW_CONFIRM") {
@@ -1572,6 +1581,108 @@ mod quick_geometry {
             add_position.x + add_size.width,
             popup_width
         );
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_short_status_list_hugs_its_rows_and_leaves_a_note() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::QuickWindow::new().expect("create the popup");
+        let (rows, _, summary, _) = crate::preview::data("rows:2");
+        let (running, queued, paused, failed) = crate::app::quick_counts(&rows);
+        window.set_downloads(slint::ModelRc::new(slint::VecModel::from(rows)));
+        window.set_summary(summary.into());
+        window.set_running_count(running);
+        window.set_queued_count(queued);
+        window.set_paused_count(paused);
+        window.set_failed_count(failed);
+        window.set_mode(1);
+        window.show().expect("show the popup");
+
+        let card = element(&window, "QuickWindow::status_card");
+        let note = element(&window, "QuickWindow::status_note");
+        let footer = element(&window, "QuickWindow::footer_layout");
+        let card_position = card.absolute_position();
+        let card_size = card.size();
+        let note_position = note.absolute_position();
+        let note_size = note.size();
+        let footer_position = footer.absolute_position();
+
+        println!(
+            "short card={}x{} at y={} note={}x{} at y={} footer at y={}",
+            card_size.width,
+            card_size.height,
+            card_position.y,
+            note_size.width,
+            note_size.height,
+            note_position.y,
+            footer_position.y
+        );
+
+        // Two 76 px rows and a 1 px border on each side.
+        assert!(
+            (card_size.height - 154.0).abs() < 1.0,
+            "two rows made a {} px card",
+            card_size.height
+        );
+        assert!(
+            note_position.y >= card_position.y + card_size.height + 11.0,
+            "the note starts at {} under a card ending at {}",
+            note_position.y,
+            card_position.y + card_size.height
+        );
+        assert!(
+            footer_position.y >= note_position.y + note_size.height,
+            "the note ends at {} under a footer starting at {}",
+            note_position.y + note_size.height,
+            footer_position.y
+        );
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_full_status_list_uses_the_space_and_hides_the_note() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::QuickWindow::new().expect("create the popup");
+        let (rows, _, summary, _) = crate::preview::data("states");
+        let (running, queued, paused, failed) = crate::app::quick_counts(&rows);
+        window.set_downloads(slint::ModelRc::new(slint::VecModel::from(rows)));
+        window.set_summary(summary.into());
+        window.set_running_count(running);
+        window.set_queued_count(queued);
+        window.set_paused_count(paused);
+        window.set_failed_count(failed);
+        window.set_mode(1);
+        window.show().expect("show the popup");
+
+        let card = element(&window, "QuickWindow::status_card");
+        let footer = element(&window, "QuickWindow::footer_layout");
+        let card_position = card.absolute_position();
+        let card_size = card.size();
+        let footer_position = footer.absolute_position();
+        let note = ElementHandle::find_by_element_id(&window, "QuickWindow::status_note").next();
+
+        println!(
+            "full card={}x{} at y={} footer at y={} note={}",
+            card_size.width,
+            card_size.height,
+            card_position.y,
+            footer_position.y,
+            note.is_some()
+        );
+
+        assert!(
+            (card_size.height - 440.0).abs() < 1.0,
+            "the long list made a {} px card",
+            card_size.height
+        );
+        assert!(
+            card_position.y + card_size.height + 15.0 < footer_position.y,
+            "the card ends at {} under a footer starting at {}",
+            card_position.y + card_size.height,
+            footer_position.y
+        );
+        assert!(note.is_none(), "a full list should not show the note");
     }
 
     #[test]

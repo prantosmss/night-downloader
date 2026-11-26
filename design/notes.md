@@ -384,7 +384,33 @@ Standalone download popup (after milestone 6):
   main window. The popup reuses the shared progress, chip, banner and toast
   components.
 - Screenshots: `quick-popup-add.png`, `quick-popup-progress.png`,
-  `quick-popup-paused.png`.
+  `quick-popup-paused.png`, `quick-popup-done.png`.
+
+Popup status pass (alpha.1):
+
+- A left click on the notification-area icon now opens the status view. It
+  also brings an already visible popup back to the front, which matters
+  because the popup is always-on-top and can sit behind another topmost
+  window. The right-click menu and its "Download status" entry are unchanged.
+- Status rows now carry the category tile and a compact state pill, with the
+  pill on the size line so long file names keep the full title width. Moving
+  rows use the full size/speed/time line and let the progress bar carry the
+  moving state; every other row keeps its short meta line beside the pill.
+  Rows gain a hover tint and an inset divider.
+- A short list no longer stretches one large empty card. The card hugs its
+  rows and a calm note fills the rest: "All caught up" (success check),
+  "Downloads keep running", "Downloads are queued", "Downloads are paused"
+  (warning) or "Some downloads need help" (danger). Lists of five or more
+  rows use the full height and scroll, with the note hidden.
+- Verified with the debug preview data: a two-row list measured a 154 px
+  card, a 274 px note and the footer at 540 px; a six-row list measured the
+  full 440 px card with no note. Both cases are locked by geometry tests, and
+  the left-click path was verified by posting the tray callback message to
+  the Slint tray window in an isolated profile. 74 app tests pass.
+- Both themes were checked with the saved theme override; the light popup
+  keeps the surface card, hairline dividers and state pills readable.
+- Screenshots: `quick-popup-progress.png` (all states), `quick-popup-done.png`,
+  `quick-popup-paused.png` and `quick-popup-light.png`.
 
 ## Verification gaps
 
@@ -404,8 +430,10 @@ Standalone download popup (after milestone 6):
   numbers as competitive.
 - The standalone popup was exercised with a debug build and an isolated
   profile beside the installed copy, not from a packaged installer build.
-  Tray entries were not clicked through the real notification-area menu; the
-  popup was shown from a browser handoff and its own buttons were exercised.
+  Tray menu items were not clicked through the real notification-area menu.
+  The left-click path was verified by posting the same callback message the
+  shell sends to the tray window; the popup appeared with the new status
+  view.
 - The Slint license choice is still open (AGENTS.md section 9).
 
 ## Startup and port handling
