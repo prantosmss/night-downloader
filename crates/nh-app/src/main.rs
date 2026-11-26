@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod disk;
 mod engine;
 mod ipc;
 mod model;
@@ -369,6 +370,7 @@ fn main() -> Result<()> {
     let preview_spec: Option<String> = None;
 
     let pending_add = app::PendingAdd::default();
+    let pending_space = app::PendingSpace::default();
     let backend = if preview_spec.is_some() {
         None
     } else {
@@ -378,6 +380,7 @@ fn main() -> Result<()> {
             core.borrow().view.settings.clone(),
             core.borrow().view.schema.clone(),
             pending_add.clone(),
+            pending_space.clone(),
         )) {
             Ok(backend) => Some(backend),
             Err(error) => {
@@ -393,7 +396,7 @@ fn main() -> Result<()> {
         .as_ref()
         .map(|backend| backend.handle.clone());
 
-    wire_download_callbacks(&ui, &core, handle.as_ref(), &pending_add);
+    wire_download_callbacks(&ui, &core, handle.as_ref(), &pending_add, &pending_space);
     let restart_requested = Rc::new(std::cell::Cell::new(false));
     wire_settings_callbacks(&ui, &core, handle.as_ref(), &restart_requested);
     wire_browser_callbacks(&ui, &core);
@@ -537,6 +540,7 @@ fn main() -> Result<()> {
     #[cfg(debug_assertions)]
     if let Ok(kind) = std::env::var("NH_PREVIEW_CONFIRM") {
         let finished = kind == "done";
+        let discard = kind == "discard";
         ui.set_confirm_gid("preview-0".into());
         ui.set_confirm_name(
             if finished {
@@ -549,13 +553,39 @@ fn main() -> Result<()> {
         ui.set_confirm_note(
             if finished {
                 "The file stays on your PC unless you choose to delete it."
+            } else if discard {
+                "This deletes the unfinished file and frees 612 MB. The link stays in the list so you can start over."
             } else {
                 "The unfinished file will be deleted."
             }
             .into(),
         );
         ui.set_confirm_can_delete(finished);
+        ui.set_confirm_discard(discard);
         ui.set_confirm_open(true);
+    }
+    #[cfg(debug_assertions)]
+    if std::env::var("NH_PREVIEW_SPACE").is_ok() {
+        ui.set_space_text(
+            "Not enough space on C: (needs 45 GB, 37 GB free, 10 GB kept free). Free up space or choose another folder."
+                .into(),
+        );
+        ui.set_space_open(true);
+    }
+    #[cfg(debug_assertions)]
+    if let Ok(kind) = std::env::var("NH_PREVIEW_BANNER") {
+        if kind == "recovered" {
+            ui.set_space_message(
+                "Space is available again on C: · stopped downloads can resume.".into(),
+            );
+            ui.set_space_tone(0);
+        } else {
+            ui.set_space_message(
+                "Not enough space on C: · downloads using it are stopped until space is free."
+                    .into(),
+            );
+            ui.set_space_tone(1);
+        }
     }
 
     slint::run_event_loop_until_quit()?;
@@ -592,6 +622,7 @@ fn wire_download_callbacks(
     core: &Rc<RefCell<AppCore>>,
     handle: Option<&BackendHandle>,
     pending_add: &app::PendingAdd,
+    pending_space: &app::PendingSpace,
 ) {
     let handle = handle.cloned();
     ui.on_add_clicked({
@@ -664,6 +695,56 @@ fn wire_download_callbacks(
                     *slot = browser_request;
                 }
                 ui.set_add_error(app::STARTUP_NOTICE.into());
+            }
+        }
+    });
+
+    ui.on_space_cancel({
+        let ui = ui.as_weak();
+        let pending_space = pending_space.clone();
+        move || {
+            if let Ok(mut slot) = pending_space.lock() {
+                *slot = None;
+            }
+            if let Some(ui) = ui.upgrade() {
+                ui.set_space_open(false);
+                ui.set_space_text("".into());
+            }
+        }
+    });
+
+    ui.on_space_choose({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        let pending_space = pending_space.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let Some(folder) = platform::pick_folder() else {
+                return;
+            };
+            let Some(handle) = &handle else {
+                show_notice(&ui, app::STARTUP_NOTICE, 1);
+                return;
+            };
+            let request = pending_space.lock().ok().and_then(|mut slot| slot.take());
+            let Some(mut request) = request else {
+                ui.set_space_open(false);
+                return;
+            };
+            // The chosen folder is both where the file finishes and where the
+            // bytes are written. That is the point of this dialog: leave the
+            // full drive entirely, even when a separate unfinished folder is
+            // configured.
+            request.folder = Some(folder.clone());
+            request.write_folder = Some(folder);
+            if handle.add(request.clone()) {
+                ui.set_space_open(false);
+                ui.set_space_text("".into());
+            } else {
+                if let Ok(mut slot) = pending_space.lock() {
+                    *slot = Some(request);
+                }
+                show_notice(&ui, app::STARTUP_NOTICE, 1);
             }
         }
     });
@@ -753,6 +834,61 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             if let Some(handle) = &handle {
                 if !handle.row_retry(gid.to_string()) {
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    ui.on_row_resume({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            if let Some(handle) = &handle {
+                if !handle.row_resume(gid.to_string()) {
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    ui.on_row_change_folder({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            let Some(folder) = platform::pick_folder() else {
+                return;
+            };
+            if let Some(handle) = &handle {
+                if !handle.row_move(gid.to_string(), folder) {
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    ui.on_row_discard({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            if let Some(handle) = &handle {
+                if !handle.discard_info(gid.to_string()) {
+                    show_notice(&ui, app::STARTUP_NOTICE, 1);
+                }
+            }
+        }
+    });
+
+    ui.on_row_discard_now({
+        let ui = ui.as_weak();
+        let handle = handle.clone();
+        move |gid: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            if let Some(handle) = &handle {
+                if !handle.row_discard(gid.to_string()) {
                     show_notice(&ui, app::STARTUP_NOTICE, 1);
                 }
             }

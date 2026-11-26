@@ -3,18 +3,24 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "tokens.slint";
 import {
     SectionLabel, PrimaryButton, SecondaryButton, IconButton, Chip, Glyph,
-    StatusPill, ProgressBar, EmptyState, ListItem, Scrollbar, Toast, TooltipBubble
+    StatusPill, ProgressBar, EmptyState, ListItem, Scrollbar, Toast, TooltipBubble,
+    Banner
 } from "components.slint";
 import { DownloadRow, CategoryRow } from "types.slint";
 
 component RowActions inherits Rectangle {
     in property <string> status;
+    in property <bool> can-resume: false;
+    in property <bool> start-over: false;
     callback toggle();
     callback retry();
     callback open();
     callback show();
+    callback resume();
+    callback change-folder();
+    callback discard();
     callback remove();
-    width: 104px;
+    width: root.status == "Stopped" ? 144px : 104px;
     height: Theme.height-compact;
     background: transparent;
 
@@ -34,10 +40,26 @@ component RowActions inherits Rectangle {
             label: "Resume";
             clicked => { root.toggle(); }
         }
+        if status == "Stopped" : IconButton {
+            icon: "play";
+            label: root.can-resume ? "Resume" : "Resume when there is more space";
+            active: root.can-resume;
+            clicked => { if (root.can-resume) { root.resume(); } }
+        }
         if status == "Failed" : IconButton {
             icon: "retry";
-            label: "Retry";
+            label: root.start-over ? "Start over" : "Retry";
             clicked => { root.retry(); }
+        }
+        if status == "Stopped" : IconButton {
+            icon: "folder";
+            label: "Change folder";
+            clicked => { root.change-folder(); }
+        }
+        if status == "Stopped" : IconButton {
+            icon: "trash";
+            label: "Discard unfinished file";
+            clicked => { root.discard(); }
         }
         if status == "Done" : IconButton {
             icon: "open";
@@ -49,7 +71,14 @@ component RowActions inherits Rectangle {
             label: "Show in folder";
             clicked => { root.show(); }
         }
-        IconButton {
+        if status == "Stopped" : IconButton {
+            icon: "close";
+            label: "Remove download";
+            tooltip: "Remove";
+            quiet: true;
+            clicked => { root.remove(); }
+        }
+        if status != "Stopped" : IconButton {
             icon: "trash";
             label: "Remove download";
             tooltip: "Remove";
@@ -68,13 +97,18 @@ component DownloadItem inherits Rectangle {
     callback retry();
     callback open();
     callback show();
+    callback resume();
+    callback change-folder();
+    callback discard();
     callback remove();
     height: root.compact ? Theme.height-row-compact : Theme.height-row;
     background: touch.has-hover ? Theme.hover : Theme.surface;
     border-width: 1px;
     border-color: root.data.status == "Failed"
         ? Theme.danger-border
-        : (touch.has-hover || focus.has-focus ? Theme.border : transparent);
+        : (root.data.status == "Stopped"
+            ? Theme.warning-border
+            : (touch.has-hover || focus.has-focus ? Theme.border : transparent));
     animate background { duration: Theme.motion ? Theme.motion-fast : 0ms; }
 
     focus := FocusScope {
@@ -147,7 +181,9 @@ component DownloadItem inherits Rectangle {
             }
             Text {
                 text: root.compact ? root.data.meta-short : root.data.meta;
-                color: root.data.status == "Failed" ? Theme.danger : Theme.text-2;
+                color: root.data.status == "Failed"
+                    ? Theme.danger
+                    : (root.data.status == "Stopped" ? Theme.warning : Theme.text-2);
                 font-family: Theme.sans;
                 font-size: Theme.size-small;
                 font-weight: Theme.weight-medium;
@@ -175,10 +211,15 @@ component DownloadItem inherits Rectangle {
 
         RowActions {
             status: root.data.status;
+            can-resume: root.data.can-resume;
+            start-over: root.data.start-over;
             toggle => { root.toggle(); }
             retry => { root.retry(); }
             open => { root.open(); }
             show => { root.show(); }
+            resume => { root.resume(); }
+            change-folder => { root.change-folder(); }
+            discard => { root.discard(); }
             remove => { root.remove(); }
         }
     }
@@ -212,6 +253,9 @@ component DownloadsList inherits Rectangle {
     callback row-retry(string);
     callback row-open(string);
     callback row-show(string);
+    callback row-resume(string);
+    callback row-change-folder(string);
+    callback row-discard(string);
     callback row-remove-requested(string, string, string, bool);
     callback empty-action();
     background: transparent;
@@ -242,6 +286,9 @@ component DownloadsList inherits Rectangle {
                 retry => { root.row-retry(row.gid); }
                 open => { root.row-open(row.gid); }
                 show => { root.row-show(row.gid); }
+                resume => { root.row-resume(row.gid); }
+                change-folder => { root.row-change-folder(row.gid); }
+                discard => { root.row-discard(row.gid); }
                 remove => {
                     root.row-remove-requested(
                         row.gid,
@@ -275,6 +322,9 @@ export component DownloadsScreen inherits Rectangle {
     in property <int> notice-tone: 0;
     in property <int> total-downloads: 0;
     in property <string> selected-gid: "";
+    // A disk warning or recovery note. Empty hides the banner.
+    in-out property <string> space-message: "";
+    in-out property <int> space-tone: 1;
 
     callback add-clicked();
     callback settings-clicked();
@@ -285,6 +335,9 @@ export component DownloadsScreen inherits Rectangle {
     callback row-retry(string);
     callback row-open(string);
     callback row-show(string);
+    callback row-resume(string);
+    callback row-change-folder(string);
+    callback row-discard(string);
     callback row-remove-requested(string, string, string, bool);
     callback pause-all();
     callback resume-all();
@@ -394,6 +447,13 @@ export component DownloadsScreen inherits Rectangle {
             }
         }
 
+        if root.space-message != "" : Banner {
+            tone: root.space-tone;
+            message: root.space-message;
+            dismissible: true;
+            dismissed => { root.space-message = ""; }
+        }
+
         if root.width >= 900px : HorizontalLayout {
             vertical-stretch: 1;
             spacing: Theme.space-4;
@@ -446,6 +506,9 @@ export component DownloadsScreen inherits Rectangle {
                     row-retry(gid) => { root.row-retry(gid); }
                     row-open(gid) => { root.row-open(gid); }
                     row-show(gid) => { root.row-show(gid); }
+                    row-resume(gid) => { root.row-resume(gid); }
+                    row-change-folder(gid) => { root.row-change-folder(gid); }
+                    row-discard(gid) => { root.row-discard(gid); }
                     row-remove-requested(gid, name, note, can-delete) => {
                         root.row-remove-requested(gid, name, note, can-delete);
                     }
@@ -502,6 +565,9 @@ export component DownloadsScreen inherits Rectangle {
                     row-retry(gid) => { root.row-retry(gid); }
                     row-open(gid) => { root.row-open(gid); }
                     row-show(gid) => { root.row-show(gid); }
+                    row-resume(gid) => { root.row-resume(gid); }
+                    row-change-folder(gid) => { root.row-change-folder(gid); }
+                    row-discard(gid) => { root.row-discard(gid); }
                     row-remove-requested(gid, name, note, can-delete) => {
                         root.row-remove-requested(gid, name, note, can-delete);
                     }

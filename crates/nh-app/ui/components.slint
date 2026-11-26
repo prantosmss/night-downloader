@@ -622,7 +622,7 @@ export component StatusPill inherits Rectangle {
     width: root.compact ? status_text.preferred-width + 32px : 124px;
     height: root.compact ? Theme.height-pill-compact : Theme.height-pill;
     border-radius: Theme.radius-pill;
-    background: status == "Paused" || status == "Retrying"
+    background: status == "Paused" || status == "Retrying" || status == "Stopped"
         ? Theme.warning-tint
         : status == "Failed"
             ? Theme.danger-tint
@@ -630,7 +630,7 @@ export component StatusPill inherits Rectangle {
                 ? Theme.success-tint
                 : transparent;
     border-width: 1px;
-    border-color: status == "Paused" || status == "Retrying"
+    border-color: status == "Paused" || status == "Retrying" || status == "Stopped"
         ? Theme.warning-border
         : status == "Failed"
             ? Theme.danger-border
@@ -641,12 +641,12 @@ export component StatusPill inherits Rectangle {
     Glyph {
         x: root.compact ? 7px : 10px;
         y: (parent.height - self.height) / 2;
-        kind: status == "Paused" || status == "Retrying" ? "pause"
+        kind: status == "Paused" || status == "Retrying" || status == "Stopped" ? "pause"
             : status == "Queued" ? "clock"
             : status == "Failed" ? "alert"
             : status == "Done" ? "check"
             : "down";
-        tint: status == "Paused" || status == "Retrying" ? Theme.warning
+        tint: status == "Paused" || status == "Retrying" || status == "Stopped" ? Theme.warning
             : status == "Failed" ? Theme.danger
             : status == "Done" ? Theme.success
             : status == "Queued" ? Theme.text-2
@@ -657,7 +657,7 @@ export component StatusPill inherits Rectangle {
         width: parent.width - (root.compact ? 32px : 40px);
         height: parent.height;
         text: root.status;
-        color: status == "Paused" || status == "Retrying" ? Theme.warning
+        color: status == "Paused" || status == "Retrying" || status == "Stopped" ? Theme.warning
             : status == "Failed" ? Theme.danger
             : status == "Done" ? Theme.success
             : status == "Queued" ? Theme.text-2

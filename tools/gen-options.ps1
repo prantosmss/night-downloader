@@ -23,7 +23,10 @@ $managed = @(
     "rpc-max-request-size", "no-conf", "conf-path", "dir", "out", "log",
     "log-level", "save-session", "save-session-interval", "auto-save-interval",
     "input-file", "deferred-input", "daemon", "stop", "gid", "force-save",
-    "max-download-result", "keep-unfinished-download-result", "save-not-found"
+    "max-download-result", "keep-unfinished-download-result", "save-not-found",
+    # The app always writes files as bytes arrive; a whole-file reservation is
+    # never offered because it can fill a drive before the data is downloaded.
+    "file-allocation"
 )
 
 $lines = & $engine --help=#all

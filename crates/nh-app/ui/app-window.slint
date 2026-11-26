@@ -8,6 +8,7 @@ import { SettingsScreen } from "settings.slint";
 import { AddDialog } from "add-dialog.slint";
 import { BrowserDialog } from "browser-dialog.slint";
 import { ConfirmDialog } from "confirm-dialog.slint";
+import { SpaceDialog } from "space-dialog.slint";
 // The browser popup lives in its own Slint file; re-export it so the Rust
 // side can build it from this one compiled UI.
 export { QuickWindow } from "quick-window.slint";
@@ -36,9 +37,17 @@ export component AppWindow inherits Window {
     in-out property <int> notice-tone: 0;
     in-out property <int> total-downloads: 0;
     in-out property <string> selected-gid: "";
+    // Disk warning or recovery note shown above the list.
+    in-out property <string> space-message: "";
+    in-out property <int> space-tone: 1;
     in-out property <bool> add-open;
     in-out property <string> add-url;
     in-out property <string> add-error;
+
+    // A download could not start because its drive is too full. The app keeps
+    // the link while the user chooses another folder or cancels.
+    in-out property <bool> space-open;
+    in-out property <string> space-text;
 
     in-out property <bool> dark: true;
     in-out property <bool> motion: true;
@@ -69,10 +78,14 @@ export component AppWindow inherits Window {
     in-out property <string> confirm-name;
     in-out property <string> confirm-note;
     in-out property <bool> confirm-can-delete;
+    // True when the confirmation deletes unfinished data but keeps the row.
+    in-out property <bool> confirm-discard;
 
     callback add-clicked();
     callback cancel-add();
     callback submit-add(string, string);
+    callback space-cancel();
+    callback space-choose();
     callback dismiss-notice();
     callback settings-clicked();
     callback back-clicked();
@@ -82,6 +95,10 @@ export component AppWindow inherits Window {
     callback row-retry(string);
     callback row-open(string);
     callback row-show(string);
+    callback row-resume(string);
+    callback row-change-folder(string);
+    callback row-discard(string);
+    callback row-discard-now(string);
     callback row-remove(string, bool);
     callback pause-all();
     callback resume-all();
@@ -130,6 +147,8 @@ export component AppWindow inherits Window {
         notice-tone: root.notice-tone;
         total-downloads: root.total-downloads;
         selected-gid: root.selected-gid;
+        space-message: root.space-message;
+        space-tone: root.space-tone;
 
         add-clicked => { root.add-clicked(); }
         settings-clicked => { root.settings-clicked(); }
@@ -140,11 +159,15 @@ export component AppWindow inherits Window {
         row-retry(gid) => { root.row-retry(gid); }
         row-open(gid) => { root.row-open(gid); }
         row-show(gid) => { root.row-show(gid); }
+        row-resume(gid) => { root.row-resume(gid); }
+        row-change-folder(gid) => { root.row-change-folder(gid); }
+        row-discard(gid) => { root.row-discard(gid); }
         row-remove-requested(gid, name, note, can-delete) => {
             root.confirm-gid = gid;
             root.confirm-name = name;
             root.confirm-note = note;
             root.confirm-can-delete = can-delete;
+            root.confirm-discard = false;
             root.confirm-open = true;
         }
         pause-all => { root.pause-all(); }
@@ -192,11 +215,28 @@ export component AppWindow inherits Window {
         name: root.confirm-name;
         note: root.confirm-note;
         can-delete: root.confirm-can-delete;
-        cancel => { root.confirm-open = false; }
+        discard: root.confirm-discard;
+        cancel => {
+            root.confirm-open = false;
+            root.confirm-discard = false;
+        }
         confirm(delete-file) => {
             root.confirm-open = false;
-            root.row-remove(root.confirm-gid, delete-file);
+            if (root.confirm-discard) {
+                root.confirm-discard = false;
+                root.row-discard-now(root.confirm-gid);
+            } else {
+                root.row-remove(root.confirm-gid, delete-file);
+            }
         }
+    }
+
+    if root.space-open : SpaceDialog {
+        width: root.width;
+        height: root.height;
+        message: root.space-text;
+        cancel => { root.space-cancel(); }
+        choose => { root.space-choose(); }
     }
 
     if root.browser-open : BrowserDialog {

@@ -13,10 +13,14 @@ pub const ALL: &str = "All settings";
 pub const APPEARANCE: &str = "Appearance";
 pub const BROWSER: &str = "Browser";
 pub const FOLDERS: &str = "Folders";
+pub const STORAGE: &str = "Storage";
 /// App-level rows. They use names no schema option can have.
 pub const THEME_OPTION: &str = "app.theme";
 pub const MOTION_OPTION: &str = "app.reduce-motion";
 pub const BROWSER_OPTION: &str = "app.browser-extension";
+pub const KEEP_FREE_SYSTEM: &str = "app.keep-free-system";
+pub const KEEP_FREE_OTHER: &str = "app.keep-free-other";
+pub const PARTIAL_FOLDER: &str = "app.partial-folder";
 pub const FOLDER_PREFIX: &str = "folder.";
 
 const THEME_LABELS: [&str; 3] = ["Like Windows", "Dark", "Light"];
@@ -124,6 +128,11 @@ impl SettingsView {
             .count()
             + usize::from(self.settings.theme != ThemeChoice::System)
             + usize::from(self.settings.reduce_motion)
+            + usize::from(
+                self.settings.keep_free_system != crate::disk::DEFAULT_SYSTEM_FLOOR
+                    || self.settings.keep_free_other != crate::disk::DEFAULT_OTHER_FLOOR,
+            )
+            + usize::from(!self.settings.partial_folder.as_os_str().is_empty())
             + self
                 .settings
                 .categories
@@ -155,6 +164,11 @@ impl SettingsView {
                 rows.push(heading(BROWSER));
                 rows.extend(browser);
             }
+            let storage = self.storage_rows();
+            if !storage.is_empty() {
+                rows.push(heading(STORAGE));
+                rows.extend(storage);
+            }
             let folders = self.folder_rows();
             if !folders.is_empty() {
                 rows.push(heading(FOLDERS));
@@ -164,6 +178,8 @@ impl SettingsView {
             rows.extend(self.appearance_rows());
         } else if self.group == BROWSER {
             rows.extend(self.browser_rows());
+        } else if self.group == STORAGE {
+            rows.extend(self.storage_rows());
         } else if self.group == FOLDERS {
             rows.extend(self.folder_rows());
         } else {
@@ -187,6 +203,7 @@ impl SettingsView {
             .sum::<usize>()
             + self.appearance_rows().len()
             + self.browser_rows().len()
+            + self.storage_rows().len()
             + self.folder_rows().len();
         groups.push(GroupRow {
             name: ALL.into(),
@@ -213,6 +230,13 @@ impl SettingsView {
             groups.push(GroupRow {
                 name: BROWSER.into(),
                 count: browser as i32,
+            });
+        }
+        let storage = self.storage_rows().len();
+        if storage > 0 {
+            groups.push(GroupRow {
+                name: STORAGE.into(),
+                count: storage as i32,
             });
         }
         let folders = self.folder_rows().len();
@@ -307,6 +331,48 @@ impl SettingsView {
                 ..Applied::none()
             });
         }
+        if name == KEEP_FREE_SYSTEM || name == KEEP_FREE_OTHER {
+            let bytes = crate::disk::parse_size(value)?;
+            if bytes == 0 {
+                return None;
+            }
+            let changed = if name == KEEP_FREE_SYSTEM {
+                let changed = self.settings.keep_free_system != bytes;
+                self.settings.keep_free_system = bytes;
+                changed
+            } else {
+                let changed = self.settings.keep_free_other != bytes;
+                self.settings.keep_free_other = bytes;
+                changed
+            };
+            return Some(Applied {
+                changed,
+                ..Applied::none()
+            });
+        }
+        if name == PARTIAL_FOLDER {
+            if value.is_empty() {
+                let changed = !self.settings.partial_folder.as_os_str().is_empty();
+                self.settings.partial_folder = PathBuf::new();
+                return Some(Applied {
+                    changed,
+                    ..Applied::none()
+                });
+            }
+            if rejected_text(value) {
+                return None;
+            }
+            let folder = PathBuf::from(value);
+            if std::fs::create_dir_all(&folder).is_err() {
+                return None;
+            }
+            let changed = self.settings.partial_folder != folder;
+            self.settings.partial_folder = folder;
+            return Some(Applied {
+                changed,
+                ..Applied::none()
+            });
+        }
 
         let def = settings::find(&self.schema, name)?.clone();
         if !valid_value(&def, value) {
@@ -349,6 +415,30 @@ impl SettingsView {
             }
             let changed = self.settings.folder_for(category) != folder;
             self.settings.set_category_folder(category, folder);
+            return Some(Applied {
+                changed,
+                ..Applied::none()
+            });
+        }
+        if name == KEEP_FREE_SYSTEM {
+            let changed = self.settings.keep_free_system != crate::disk::DEFAULT_SYSTEM_FLOOR;
+            self.settings.keep_free_system = crate::disk::DEFAULT_SYSTEM_FLOOR;
+            return Some(Applied {
+                changed,
+                ..Applied::none()
+            });
+        }
+        if name == KEEP_FREE_OTHER {
+            let changed = self.settings.keep_free_other != crate::disk::DEFAULT_OTHER_FLOOR;
+            self.settings.keep_free_other = crate::disk::DEFAULT_OTHER_FLOOR;
+            return Some(Applied {
+                changed,
+                ..Applied::none()
+            });
+        }
+        if name == PARTIAL_FOLDER {
+            let changed = !self.settings.partial_folder.as_os_str().is_empty();
+            self.settings.partial_folder = PathBuf::new();
             return Some(Applied {
                 changed,
                 ..Applied::none()
@@ -485,6 +575,88 @@ impl SettingsView {
             warning: "".into(),
             wide: false,
         }]
+    }
+
+    fn storage_rows(&self) -> Vec<SettingRow> {
+        let mut rows = Vec::new();
+        let system_changed = self.settings.keep_free_system != crate::disk::DEFAULT_SYSTEM_FLOOR;
+        if (!self.changed_only || system_changed)
+            && self.matches_search(
+                "Space kept free on the Windows drive",
+                "The larger of this and 10% of the drive stays free.",
+                "disk storage system free space C:",
+            )
+        {
+            rows.push(SettingRow {
+                name: KEEP_FREE_SYSTEM.into(),
+                label: "Space kept free on the Windows drive".into(),
+                description: "The larger of this and 10% of the drive stays free.".into(),
+                kind: 1,
+                value: crate::disk::size_text(self.settings.keep_free_system).into(),
+                choices: empty_strings(),
+                choice_values: empty_strings(),
+                changed: system_changed,
+                default: crate::disk::size_text(crate::disk::DEFAULT_SYSTEM_FLOOR).into(),
+                advanced: false,
+                restart: false,
+                caution: false,
+                warning: "".into(),
+                wide: false,
+            });
+        }
+        let other_changed = self.settings.keep_free_other != crate::disk::DEFAULT_OTHER_FLOOR;
+        if (!self.changed_only || other_changed)
+            && self.matches_search(
+                "Space kept free on other drives",
+                "The larger of this and 2% of the drive stays free.",
+                "disk storage free space other drives",
+            )
+        {
+            rows.push(SettingRow {
+                name: KEEP_FREE_OTHER.into(),
+                label: "Space kept free on other drives".into(),
+                description: "The larger of this and 2% of the drive stays free.".into(),
+                kind: 1,
+                value: crate::disk::size_text(self.settings.keep_free_other).into(),
+                choices: empty_strings(),
+                choice_values: empty_strings(),
+                changed: other_changed,
+                default: crate::disk::size_text(crate::disk::DEFAULT_OTHER_FLOOR).into(),
+                advanced: false,
+                restart: false,
+                caution: false,
+                warning: "".into(),
+                wide: false,
+            });
+        }
+        let partial_changed = !self.settings.partial_folder.as_os_str().is_empty();
+        if (!self.changed_only || partial_changed)
+            && self.matches_search(
+                "Folder for unfinished files",
+                "Where files are written until they finish. Empty keeps them beside the finished file.",
+                "unfinished partial temporary storage folder",
+            )
+        {
+            rows.push(SettingRow {
+                name: PARTIAL_FOLDER.into(),
+                label: "Folder for unfinished files".into(),
+                description:
+                    "Where files are written until they finish. Empty keeps them beside the finished file."
+                        .into(),
+                kind: 1,
+                value: self.settings.partial_folder.display().to_string().into(),
+                choices: empty_strings(),
+                choice_values: empty_strings(),
+                changed: partial_changed,
+                default: "Same folder as the finished file".into(),
+                advanced: false,
+                restart: false,
+                caution: false,
+                warning: "".into(),
+                wide: true,
+            });
+        }
+        rows
     }
 
     fn folder_rows(&self) -> Vec<SettingRow> {
@@ -710,6 +882,7 @@ mod tests {
             .any(|group| group.name == "Speed & connections"));
         assert!(groups.iter().any(|group| group.name == APPEARANCE));
         assert!(groups.iter().any(|group| group.name == BROWSER));
+        assert!(groups.iter().any(|group| group.name == STORAGE));
         assert!(groups.iter().any(|group| group.name == FOLDERS));
         assert!(groups.iter().all(|group| group.count >= 0));
     }
@@ -742,7 +915,7 @@ mod tests {
         let rows = view.rows();
         assert!(kinds(&rows)
             .iter()
-            .any(|(name, kind)| name == "file-allocation" && *kind == 2));
+            .any(|(name, kind)| name == "disk-cache" && *kind == 1));
     }
 
     #[test]
@@ -856,8 +1029,44 @@ mod tests {
         let schema = settings::load_embedded().expect("schema");
         let bool_option = settings::find(&schema, "check-certificate").expect("bool");
         assert_eq!(display_default(bool_option), "On");
-        let disk = settings::find(&schema, "file-allocation").expect("enum");
-        assert_eq!(display_default(disk), "Smart (recommended)");
+        let number = settings::find(&schema, "max-concurrent-downloads").expect("number");
+        assert_eq!(display_default(number), "5");
+    }
+
+    #[test]
+    fn storage_rows_control_the_floors_and_the_unfinished_folder() {
+        let mut view = view();
+        view.group = STORAGE.into();
+        let rows = view.rows();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].name, KEEP_FREE_SYSTEM);
+        assert_eq!(rows[0].value, "10 GB");
+        assert_eq!(rows[1].name, KEEP_FREE_OTHER);
+        assert_eq!(rows[2].name, PARTIAL_FOLDER);
+
+        let applied = view.set_value(KEEP_FREE_SYSTEM, "20 GB").expect("size");
+        assert!(applied.changed);
+        assert_eq!(view.settings.keep_free_system, 20 * 1024 * 1024 * 1024);
+        assert!(view.set_value(KEEP_FREE_SYSTEM, "none").is_none());
+        assert!(view.set_value(KEEP_FREE_SYSTEM, "0").is_none());
+        view.reset_value(KEEP_FREE_SYSTEM).expect("reset");
+        assert_eq!(
+            view.settings.keep_free_system,
+            crate::disk::DEFAULT_SYSTEM_FLOOR
+        );
+
+        let folder = std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join("unfinished");
+        let value = folder.display().to_string();
+        assert!(
+            view.set_value(PARTIAL_FOLDER, &value)
+                .expect("folder")
+                .changed
+        );
+        assert_eq!(view.settings.partial_folder, folder);
+        assert!(view.set_value(PARTIAL_FOLDER, "").expect("reset").changed);
+        assert!(view.settings.partial_folder.as_os_str().is_empty());
     }
 
     #[test]

@@ -7,16 +7,19 @@ export component ConfirmDialog inherits Rectangle {
     in property <string> name;
     in property <string> note;
     in property <bool> can-delete: false;
+    // True for "Discard unfinished file": delete the partial data but keep
+    // the row so the link can be started over.
+    in property <bool> discard: false;
     callback cancel();
     callback confirm(bool);
 
     in-out property <bool> delete-file: false;
 
     DialogShell {
-        title: "Remove download?";
-        tone: 2;
+        title: root.discard ? "Discard unfinished file?" : "Remove download?";
+        tone: root.discard ? 1 : 2;
         dialog-width: 460px;
-        dialog-height: root.can-delete ? 340px : 300px;
+        dialog-height: root.can-delete && !root.discard ? 340px : 300px;
         cancel => { root.cancel(); }
 
         Text {
@@ -36,10 +39,10 @@ export component ConfirmDialog inherits Rectangle {
             font-size: Theme.size-small;
             font-weight: Theme.weight-medium;
             wrap: word-wrap;
-            height: 38px;
+            height: root.discard ? 58px : 38px;
         }
 
-        if root.can-delete : HorizontalLayout {
+        if root.can-delete && !root.discard : HorizontalLayout {
             spacing: Theme.space-3;
             Text {
                 horizontal-stretch: 1;
@@ -68,8 +71,8 @@ export component ConfirmDialog inherits Rectangle {
                 clicked => { root.cancel(); }
             }
             PrimaryButton {
-                width: 144px;
-                label: "Remove download";
+                width: root.discard ? 120px : 144px;
+                label: root.discard ? "Discard file" : "Remove download";
                 clicked => { root.confirm(root.delete-file); }
             }
         }

@@ -124,18 +124,6 @@
       { "value": "TLSv1.3", "label": "TLS 1.3 (newest)" }
     ]
   },
-  "file-allocation": {
-    "label": "Reserve disk space",
-    "description": "Keep a file's full size ready before its pieces arrive.",
-    "type": "enum",
-    "category": "Disk space",
-    "scope": "each_download",
-    "default": "smart",
-    "choices": [
-      { "value": "smart", "label": "Smart (recommended)" },
-      { "value": "standard", "label": "Standard" }
-    ]
-  },
   "disk-cache": {
     "label": "Memory for faster saving",
     "description": "How much memory to use while writing files. 0 turns it off.",

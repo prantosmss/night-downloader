@@ -74,8 +74,14 @@ impl RpcClient {
         })
     }
 
-    /// Send one request and wait for its response.
-    pub async fn call(&self, method: &str, params: Vec<Value>) -> Result<Value> {
+    /// Send one request with a caller-chosen deadline. Polling and watchdog
+    /// calls use a short one so a blocked process is noticed quickly.
+    pub async fn call_timeout(
+        &self,
+        method: &str,
+        params: Vec<Value>,
+        timeout: Duration,
+    ) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
         self.tx
@@ -87,7 +93,7 @@ impl RpcClient {
             })
             .await
             .map_err(|_| anyhow!("the control channel is closed"))?;
-        tokio::time::timeout(Duration::from_secs(10), answer)
+        tokio::time::timeout(timeout, answer)
             .await
             .map_err(|_| anyhow!("the control channel did not answer in time"))?
             .map_err(|_| anyhow!("the control channel is closed"))?

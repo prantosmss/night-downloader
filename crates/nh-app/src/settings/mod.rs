@@ -105,6 +105,13 @@ pub struct Settings {
     pub show_advanced: bool,
     /// Folder paths per category.
     pub categories: Vec<Category>,
+    /// Bytes kept free on the Windows drive before downloads stop.
+    pub keep_free_system: u64,
+    /// Bytes kept free on every other drive before downloads stop.
+    pub keep_free_other: u64,
+    /// Where unfinished files are written. Empty keeps them beside the
+    /// finished file, which is the only setting that never needs a move.
+    pub partial_folder: PathBuf,
     /// Only values that differ from the schema default.
     pub values: BTreeMap<String, String>,
 }
@@ -116,6 +123,9 @@ impl Default for Settings {
             reduce_motion: false,
             show_advanced: false,
             categories: default_categories(&crate::platform::default_download_dir()),
+            keep_free_system: crate::disk::DEFAULT_SYSTEM_FLOOR,
+            keep_free_other: crate::disk::DEFAULT_OTHER_FLOOR,
+            partial_folder: PathBuf::new(),
             values: BTreeMap::new(),
         }
     }
@@ -215,6 +225,14 @@ impl Settings {
                 true
             }
         });
+
+        // A hand-edited or old file must never turn the safety margin off.
+        if self.keep_free_system == 0 {
+            self.keep_free_system = crate::disk::DEFAULT_SYSTEM_FLOOR;
+        }
+        if self.keep_free_other == 0 {
+            self.keep_free_other = crate::disk::DEFAULT_OTHER_FLOOR;
+        }
     }
 
     pub fn value<'a>(&'a self, def: &'a OptionDef) -> &'a str {
@@ -300,7 +318,7 @@ impl Settings {
     pub fn each_download_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
         schema
             .iter()
-            .filter(|def| def.scope == Scope::EachDownload && def.name != "file-allocation")
+            .filter(|def| def.scope == Scope::EachDownload)
             .map(|def| (def.name.clone(), self.value(def).to_owned()))
             .collect()
     }
@@ -331,10 +349,12 @@ impl Settings {
         })
     }
 
-    pub fn reserve_space(&self, schema: &[OptionDef]) -> bool {
-        find(schema, "file-allocation")
-            .map(|def| self.value(def) == "smart")
-            .unwrap_or(true)
+    /// Space rules for the watchdog and the preflight check.
+    pub fn disk_policy(&self) -> crate::disk::DiskPolicy {
+        crate::disk::DiskPolicy {
+            system_floor: self.keep_free_system,
+            other_floor: self.keep_free_other,
+        }
     }
 }
 
@@ -459,10 +479,10 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_reserved_and_categorized() {
+    fn defaults_are_categorized_without_a_full_reservation_option() {
         let schema = schema();
         let settings = Settings::default();
-        assert!(settings.reserve_space(&schema));
+        assert!(find(&schema, "file-allocation").is_none());
         assert_eq!(settings.category_for_filename("film.mkv"), "Video");
         assert_eq!(settings.category_for_filename("song.flac"), "Music");
         assert_eq!(settings.category_for_filename("app.exe"), "Programs");
@@ -529,6 +549,23 @@ mod tests {
         settings.save(&path).expect("save should work");
         let loaded = Settings::load(&path, &schema);
         assert!(!loaded.values.contains_key("not-a-real-option"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_zero_free_space_margin_is_never_used() {
+        let schema = schema();
+        let path = temp_path("zero-floor");
+        let _ = std::fs::remove_file(&path);
+        let settings = Settings {
+            keep_free_system: 0,
+            keep_free_other: 0,
+            ..Settings::default()
+        };
+        settings.save(&path).expect("save should work");
+        let loaded = Settings::load(&path, &schema);
+        assert_eq!(loaded.keep_free_system, crate::disk::DEFAULT_SYSTEM_FLOOR);
+        assert_eq!(loaded.keep_free_other, crate::disk::DEFAULT_OTHER_FLOOR);
         let _ = std::fs::remove_file(&path);
     }
 }

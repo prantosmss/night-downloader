@@ -8,11 +8,20 @@ use anyhow::{bail, Context, Result};
 mod browsers;
 pub use browsers::{browsers, extension_dir, open_extensions, Browser};
 
-mod reserve;
-pub use reserve::reserve_file;
+mod folder;
+pub use folder::pick_folder;
 
 mod instance;
 pub use instance::{activate_existing, already_running};
+
+mod job;
+pub use job::JobObject;
+
+mod notify;
+pub use notify::tray_notice;
+
+mod process;
+pub use process::{kill_leftover, move_file, write_pid};
 
 mod system;
 pub use system::{

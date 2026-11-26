@@ -3,6 +3,9 @@
 //! This module is deliberately free of UI and async code so formatting and
 //! status mapping can be unit-tested without a window.
 
+/// Error code used for a file left without its resume marker after a crash.
+pub const INTERRUPTED: u64 = u64::MAX;
+
 /// What the user is told about a download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -12,6 +15,9 @@ pub enum State {
     Complete,
     Failed,
     Retrying,
+    /// Stopped by the app because the drive is nearly full. Never retried on
+    /// its own; the user resumes when space is back.
+    Stopped,
 }
 
 impl State {
@@ -37,6 +43,7 @@ impl State {
             Self::Complete => "Done",
             Self::Failed => "Failed",
             Self::Retrying => "Retrying",
+            Self::Stopped => "Stopped",
         }
     }
 }
@@ -50,10 +57,17 @@ pub struct Download {
     pub category: String,
     /// Original link, kept so a failed row can be tried again.
     pub url: String,
-    /// Full path reported by the component, used for space reservation.
+    /// Full path reported by the component.
     pub path: Option<String>,
-    /// True once the app has reserved room for the file.
-    pub reserved: bool,
+    /// Folder the finished file belongs in.
+    pub folder: Option<String>,
+    /// Folder the bytes are written to. Differs from `folder` only when the
+    /// user asked for unfinished files to live somewhere else.
+    pub write_folder: Option<String>,
+    /// Set while the row is stopped because a drive is nearly full.
+    pub stopped_drive: Option<String>,
+    /// True when the drive that stopped this row has recovered enough.
+    pub can_resume: bool,
     pub completed: u64,
     pub total: u64,
     pub speed: u64,
@@ -72,13 +86,38 @@ impl Download {
             category: category.into(),
             url: String::new(),
             path: None,
-            reserved: false,
+            folder: None,
+            write_folder: None,
+            stopped_drive: None,
+            can_resume: false,
             completed: 0,
             total: 0,
             speed: 0,
             state: State::Queued,
             error_code: 0,
             reported_error: false,
+        }
+    }
+
+    /// Where this row writes bytes: the unfinished-files folder when one is
+    /// set, otherwise the finished folder.
+    pub fn active_folder(&self) -> Option<&str> {
+        self.write_folder
+            .as_deref()
+            .or(self.folder.as_deref())
+            .or_else(|| self.path.as_deref().and_then(parent_text))
+    }
+
+    /// True while the row is stopped for disk space.
+    pub fn stopped(&self) -> bool {
+        self.state == State::Stopped
+    }
+
+    /// The reason line shown under a stopped file name.
+    pub fn stop_reason(&self) -> String {
+        match self.stopped_drive.as_deref() {
+            Some(drive) => format!("Not enough space on {drive}"),
+            None => "Not enough space on this drive".to_owned(),
         }
     }
 
@@ -99,6 +138,7 @@ impl Download {
             State::Complete => 3,
             State::Failed => 4,
             State::Retrying => 5,
+            State::Stopped => 6,
         }
     }
 
@@ -164,6 +204,7 @@ impl Download {
                 parts.push(self.category.clone());
                 parts.join(" · ")
             }
+            State::Stopped => self.stop_reason(),
             State::Failed => {
                 format!("{} · {}", self.category, failure_reason(self.error_code))
             }
@@ -182,6 +223,7 @@ impl Download {
     /// The same line without speed and time left, for narrow windows.
     pub fn meta_short(&self) -> String {
         match self.state {
+            State::Stopped => self.stop_reason(),
             State::Failed => {
                 format!("{} · {}", self.category, failure_reason(self.error_code))
             }
@@ -203,6 +245,11 @@ impl Download {
     }
 }
 
+/// The folder part of a path, as text.
+fn parent_text(path: &str) -> Option<&str> {
+    std::path::Path::new(path).parent()?.to_str()
+}
+
 /// A short glyph name that tells the file type at a glance.
 pub fn category_icon(category: &str) -> &'static str {
     match category {
@@ -217,6 +264,7 @@ pub fn category_icon(category: &str) -> &'static str {
 /// Friendly text for a failed download based only on its error code.
 pub fn failure_reason(error_code: u64) -> &'static str {
     match error_code {
+        INTERRUPTED => "The download was interrupted. Start over to download it again.",
         3 => "The file isn't on the website any more.",
         5 => "The download was too slow and stopped.",
         6 | 19 => "The connection was lost.",
@@ -348,6 +396,31 @@ mod tests {
         assert_eq!(State::from_engine("paused"), State::Paused);
         assert_eq!(State::from_engine("complete"), State::Complete);
         assert_eq!(State::from_engine("error"), State::Failed);
+    }
+
+    #[test]
+    fn stopped_rows_name_the_drive_and_never_look_paused() {
+        let mut download = Download::new("1".into(), "film.mkv".into(), "Video");
+        download.total = 45 * 1024 * 1024 * 1024;
+        download.stopped_drive = Some("C:".into());
+        download.state = State::Stopped;
+        assert_eq!(download.state.label(), "Stopped");
+        assert_eq!(download.state_code(), 6);
+        assert_eq!(download.meta_text(), "Not enough space on C:");
+        assert_eq!(download.meta_short(), "Not enough space on C:");
+    }
+
+    #[test]
+    fn the_write_folder_wins_over_the_finished_folder() {
+        let mut download = Download::new("1".into(), "film.mkv".into(), "Video");
+        download.folder = Some("D:/Video".into());
+        download.write_folder = Some("E:/Unfinished".into());
+        assert_eq!(download.active_folder(), Some("E:/Unfinished"));
+        download.write_folder = None;
+        assert_eq!(download.active_folder(), Some("D:/Video"));
+        download.folder = None;
+        download.path = Some("D:/Video/film.mkv".into());
+        assert_eq!(download.active_folder(), Some("D:/Video"));
     }
 
     #[test]

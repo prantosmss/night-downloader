@@ -25,7 +25,12 @@
 - Not in this milestone: tray, queue, categories, pause/resume, settings UI,
   extension host registration, installer. They follow in later milestones.
 
-## Fast disk-space reservation on NTFS
+## Disk-space safety (supersedes the reservation spike)
+
+The first spike tried to reserve the whole file up front. That is now rejected:
+a full reservation can fill a drive before any data arrives, and the stock
+Windows fast path is not safe for a normal user. The measurement below is kept
+as a warning.
 
 Test setup: 100 MiB payload served over local HTTP by a throttled test server,
 stock aria2 1.37.0. File length, valid-data length and free space were sampled
@@ -48,32 +53,46 @@ which blocks whole aria2 execution. Run aria2 as an administrator ...
 
 | Method | Time to real reservation | Admin needed | Notes |
 |---|---:|---|---|
-| stock `falloc` | 2.25 s per 100 MiB (zero-fill fallback) | yes for the fast path | Blocks the engine; grows linearly with file size. |
-| stock `prealloc` | 2.25 s per 100 MiB | no | Also zero-fills; same blocking cost. |
-| `SetFileInformationByHandle(FileAllocationInfo)` + set EOF | **8 ms for 512 MiB** | no | Reserves clusters and sets length in one metadata call. Free space dropped by exactly 512 MiB. |
+| stock `falloc` | 2.25 s per 100 MiB (zero-fill fallback) | yes for the fast path | Blocks the engine; grows linearly with file size. Rejected. |
+| stock `prealloc` | 2.25 s per 100 MiB | no | Also zero-fills; same blocking cost. Rejected. |
+| `SetFileInformationByHandle(FileAllocationInfo)` + set EOF | **8 ms for 512 MiB** | no | Reserves clusters and sets length in one metadata call. Rejected for the product: it still commits the full size before the bytes arrive. |
 
-The Rust-side call was verified with a 512 MiB file: allocation size 512 MiB,
-end of file 512 MiB, constant free-space drop 512 MiB, no zero-fill.
+**Decision (implemented):** never reserve or zero-fill the whole file. The
+engine always runs with `--file-allocation=none`, and a unit test fails if the
+argument builder emits `falloc`, `trunc`, `prealloc`, or another whole-file
+mode. Instead:
 
-**Recommendation (implemented in the spike):** keep stock aria2, run it with
-`--file-allocation=none`, and reserve the file from Rust with
-`SetFileInformationByHandle(FileAllocationInfo)` once the download's final path
-and size are known. This gives instant reservation without administrator rights
-and without blocking the engine.
+- Before every add, resolve the drive and the folder where bytes will be
+  written, read free space off the UI thread, and require the bytes still
+  missing plus the drive's floor. Subtract bytes promised to other active
+  downloads on the same drive. Unknown sizes are allowed and covered by the
+  watchdog. The system-drive floor is max(10 GB, 10%); other drives use
+  max(1 GB, 2%). Both minimums are configurable under Settings > Storage.
+- The size probe is a dry run: `dry-run=true` reports the real `totalLength`
+  (45 GB for a 45 GB header) and creates no file. `pause=true` reports 0, so it
+  cannot be used for this. A dry run still queues behind
+  `max-concurrent-downloads`, so the probe raises the limit by one and restores
+  it afterwards.
+- While downloads run, the watchdog polls the involved drives every 400 ms
+  (2 s when idle). It stops affected downloads at the floor or within the write
+  rate times two seconds, confirms the pause within 2 s, and hard-kills and
+  restarts an unresponsive process. Rows become "Stopped" with the drive and
+  reason; they never retry on their own. Resume is offered only above the floor
+  plus 2 GB.
+- The engine process is placed in a Windows Job Object with kill-on-close. The
+  process id is stored in `engine.pid`, and a leftover is only stopped after its
+  image path is checked against the bundled binary. A graceful shutdown is
+  tried first; a hung process is killed and restarted.
+- After a hard kill, the app checks the partial file and its `.aria2` resume
+  marker. A file without its marker is marked "Start over" instead of pretending
+  it can resume. Discarding an unfinished file deletes both and shows the space
+  it frees.
 
-End-to-end verification: a throttled 100 MiB download showed live progress while
-the file already had its full logical length, the engine log had no falloc/zero
-fill warning, and the finished file's SHA-256 matched the source. The release
-build was re-checked with an 8 MiB throttled download: the app logged
-`space reserved size=8388608`, the row showed 7.6 of 8.0 MB while the file
-already had its full length, and the finished SHA-256 matched the source.
-
-Open risks for milestone 2: the reservation currently happens shortly after the
-first status update, not before the first byte; very large files and low-free
-space need a dedicated test; FAT32, exFAT and SMB shares have not been tested
-(the call may fail or behave differently, so a fallback is still required).
-The "Reserve disk space: Smart / Standard" setting must control this app-level
-strategy, not expose the engine's raw allocation mode.
+**Not yet verified on real hardware:** a 2 GB VHD refusing an oversized
+download, filling a real volume until a fitting download stops within about one
+second, the Job Object under Task Manager "End task", and the notification-area
+balloon while the window is hidden. These need a Windows test pass on NTFS
+drives; the unit tests cover the pure policy and argument building.
 
 ## Text rendering
 
@@ -126,7 +145,7 @@ Core and UI (milestone 2):
 
 Settings (milestone 3):
 
-- The generated list has 165 download options plus 8 app rows (173 total). 23
+- The generated list has 164 download options plus 11 app rows (175 total). 22
   options have friendly first-class labels; the other 142 are behind Advanced.
 - Search, group rail, Changed filter, per-row reset, restart banner, Appearance
   and Folders screens work, with unit tests covering filtering, validation,
@@ -424,7 +443,7 @@ Popup status pass (alpha.1):
   a manual Load unpacked run in Chrome, Edge and Brave should still confirm the
   same call. The app's handling was verified with a framed `hello` through
   `nh-host`.
-- FAT32, exFAT and SMB reservation paths, and post-reboot cold start remain
+- FAT32, exFAT and SMB disk-space checks, and post-reboot cold start remain
   untested. Internet Download Manager is not installed here, so no direct
   comparison was possible; run both on the same machine before treating the
   numbers as competitive.
@@ -447,6 +466,7 @@ Popup status pass (alpha.1):
 
 ## Open questions
 
-- Does the app-level reservation behave well on exFAT USB drives and SMB shares?
-  Test on real devices.
+- Does the free-space check behave well on exFAT USB drives and SMB shares?
+  The app never reserves the file, so only the free-space reading and the
+  watchdog need checking. Test on real devices.
 - Slint license choice (AGENTS.md section 9) still needs an owner decision.

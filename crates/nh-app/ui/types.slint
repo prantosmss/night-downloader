@@ -13,10 +13,17 @@ export struct DownloadRow {
     percent: string,
     status: string,
     // 0 = queued, 1 = downloading, 2 = paused, 3 = complete, 4 = failed,
-    // 5 = retrying.
+    // 5 = retrying, 6 = stopped until there is more free space.
     state: int,
     // Plain-language reason, only set for failed and retrying rows.
     failure: string,
+    // Plain-language reason under a stopped row, for example
+    // "Not enough space on C:".
+    stop-reason: string,
+    // True when a stopped row's drive has recovered enough to resume.
+    can-resume: bool,
+    // True when a failed row has no resume data and must start from zero.
+    start-over: bool,
     // True when removing the row can also delete a finished file.
     can-delete: bool,
 }

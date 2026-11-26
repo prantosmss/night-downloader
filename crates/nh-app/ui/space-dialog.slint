@@ -1,0 +1,54 @@
+// Shown before a download starts when its drive cannot hold it. Nothing has
+// been written yet, so the user can pick another folder or cancel safely.
+import { Theme } from "tokens.slint";
+import { PrimaryButton, SecondaryButton, DialogShell } from "components.slint";
+
+export component SpaceDialog inherits Rectangle {
+    in property <string> message;
+    callback cancel();
+    callback choose();
+
+    DialogShell {
+        title: "Not enough space";
+        tone: 1;
+        dialog-width: 560px;
+        dialog-height: 330px;
+        cancel => { root.cancel(); }
+
+        Text {
+            text: root.message;
+            color: Theme.text;
+            font-family: Theme.sans;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+            height: 86px;
+        }
+        Text {
+            text: "Choose another folder on a drive with more room, or cancel and free up space first.";
+            color: Theme.text-2;
+            font-family: Theme.sans;
+            font-size: Theme.size-small;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+            height: 48px;
+        }
+
+        Rectangle { vertical-stretch: 1; background: transparent; }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-2;
+            SecondaryButton {
+                width: 100px;
+                label: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            PrimaryButton {
+                width: 148px;
+                label: "Choose folder";
+                clicked => { root.choose(); }
+            }
+        }
+    }
+}

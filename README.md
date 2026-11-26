@@ -10,7 +10,7 @@
 
 **A quieter way to download on Windows.**
 
-A native download manager built with Rust and Slint. Multi-connection downloads, resume, categories, browser handover, and 173 plain-English settings — with no browser engine, no account, and no telemetry.
+A native download manager built with Rust and Slint. Multi-connection downloads, resume, categories, browser handover, and 172 plain-English settings — with no browser engine, no account, and no telemetry.
 
 [![Version](https://img.shields.io/badge/version-0.1.0--alpha.1-303030?style=flat-square)](https://github.com/prantosmss/NH-Downloader/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-303030?style=flat-square)](#requirements)
@@ -27,7 +27,7 @@ A native download manager built with Rust and Slint. Multi-connection downloads,
 
 - **Native, not a web page in a frame.** The UI is Rust and Slint, with no Electron, WebView, or bundled browser.
 - **Built for real downloads.** Multi-connection transfers, pause and resume, a queue, five categories, and global or per-file speed limits.
-- **Plain language, every option.** 173 settings are searchable; everyday choices get friendly names, and technical names stay under Advanced.
+- **Plain language, every option.** 175 settings are searchable; everyday choices get friendly names, and technical names stay under Advanced.
 - **Browser handover that keeps you signed in.** The add-on passes the link, cookies, referrer, user agent, and headers so gated downloads arrive intact.
 - **Quiet by default.** No account, no telemetry, and no cloud dependency. The download engine listens on localhost only, with a fresh secret each run.
 - **Small where it counts.** 13.8 MB idle in the tray in the last release measurement, with the download engine counted separately.
@@ -37,7 +37,7 @@ A native download manager built with Rust and Slint. Multi-connection downloads,
 | Feature | What it does |
 | --- | --- |
 | **Downloads that continue** | Pause, resume, queue, or restart the app. Unfinished files pick up where they stopped instead of starting over. |
-| **Smart disk reservation** | Reserves a file's full size early on drives that support it, without administrator rights or a blocking zero-fill. If a drive cannot reserve, the download continues normally. |
+| **Disk-space guard** | Checks free space before a download starts, keeps a safety margin, and stops downloads before a drive runs out. The whole file is never reserved or zero-filled, so the PC stays responsive. |
 | **Five folders, one queue** | Documents, Music, Video, Programs, and Other. Files are sorted by type, and every category has its own save folder. |
 | **Tray and compact popup** | Close the window and downloads keep going. Left-click the tray icon for a compact status list, or right-click for the menu. |
 | **Browser add-on** | Chrome, Edge, Brave, and Firefox. Hands over signed-in downloads with cookies, referrer, user agent, and headers; nothing starts until you press Add. |
@@ -160,7 +160,7 @@ assets/               Logo files
 
 - [x] Native Slint shell, engine supervision, and a real download
 - [x] Download list, queue, categories, tray, close-to-tray, pause and resume
-- [x] Generated settings (173 options), search, Changed filter, reset, and restart banner
+- [x] Generated settings (175 options), search, Changed filter, reset, and restart banner
 - [x] Browser handover, native host, and guided add-on setup for Chrome, Edge, Brave, and Firefox
 - [x] Per-user installer and portable ZIP
 - [x] Light theme, reduced motion, and the compact tray popup
@@ -176,7 +176,7 @@ Contributions are welcome. Keep the product rules in [AGENTS.md](AGENTS.md) inta
 1. Open an issue before a large change.
 2. Keep commits small and imperative.
 3. Run the checks above.
-4. Test on real NTFS drives when the change touches downloads, reservation, or the installer.
+4. Test on real NTFS drives when the change touches downloads, disk-space safety, or the installer.
 
 The UI text rules, design tokens, and architecture notes are in [`AGENTS.md`](AGENTS.md) and [`design/notes.md`](design/notes.md).
 

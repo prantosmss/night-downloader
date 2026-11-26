@@ -427,25 +427,6 @@
         "scope":  "instant"
     },
     {
-        "name":  "file-allocation",
-        "label":  "Reserve disk space",
-        "description":  "Keep a file\u0027s full size ready before its pieces arrive.",
-        "type":  "enum",
-        "default":  "smart",
-        "category":  "Disk space",
-        "scope":  "each_download",
-        "choices":  [
-                        {
-                            "value":  "smart",
-                            "label":  "Smart (recommended)"
-                        },
-                        {
-                            "value":  "standard",
-                            "label":  "Standard"
-                        }
-                    ]
-    },
-    {
         "name":  "no-file-allocation-limit",
         "label":  "no-file-allocation-limit",
         "description":  "No file allocation is made for files whose size is smaller than SIZE.",

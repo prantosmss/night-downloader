@@ -24,10 +24,13 @@ struct Sample {
     percent: &'static str,
     meta: &'static str,
     failure: &'static str,
+    stop_reason: &'static str,
+    can_resume: bool,
+    start_over: bool,
     can_delete: bool,
 }
 
-const SAMPLES: [Sample; 6] = [
+const SAMPLES: [Sample; 7] = [
     Sample {
         name: "Affinity x64.msix",
         category: "Programs",
@@ -37,6 +40,9 @@ const SAMPLES: [Sample; 6] = [
         percent: "100%",
         meta: "284 MB · Programs",
         failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
         can_delete: true,
     },
     Sample {
@@ -48,6 +54,9 @@ const SAMPLES: [Sample; 6] = [
         percent: "62%",
         meta: "1.4 GB · 8.2 MB/s · 1m 40s left · Video",
         failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
         can_delete: false,
     },
     Sample {
@@ -59,6 +68,9 @@ const SAMPLES: [Sample; 6] = [
         percent: "38%",
         meta: "612 MB · Other",
         failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
         can_delete: false,
     },
     Sample {
@@ -70,6 +82,9 @@ const SAMPLES: [Sample; 6] = [
         percent: "0%",
         meta: "96 MB · Music",
         failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
         can_delete: false,
     },
     Sample {
@@ -81,6 +96,9 @@ const SAMPLES: [Sample; 6] = [
         percent: "21%",
         meta: "Documents · The website could not be reached.",
         failure: "The website could not be reached.",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
         can_delete: false,
     },
     Sample {
@@ -92,6 +110,23 @@ const SAMPLES: [Sample; 6] = [
         percent: "74%",
         meta: "2.1 GB · Other · Connection lost.",
         failure: "Connection lost.",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
+        can_delete: false,
+    },
+    Sample {
+        name: "Big backup.zip",
+        category: "Other",
+        status: "Stopped",
+        state: 6,
+        progress: 0.48,
+        percent: "48%",
+        meta: "Not enough space on C:",
+        failure: "",
+        stop_reason: "Not enough space on C:",
+        can_resume: true,
+        start_over: false,
         can_delete: false,
     },
 ];
@@ -114,6 +149,9 @@ fn row(sample: &Sample) -> DownloadRow {
         status: sample.status.into(),
         state: sample.state,
         failure: sample.failure.into(),
+        stop_reason: sample.stop_reason.into(),
+        can_resume: sample.can_resume,
+        start_over: sample.start_over,
         can_delete: sample.can_delete,
     }
 }
@@ -156,6 +194,9 @@ pub fn data(spec: &str) -> (Vec<DownloadRow>, Vec<CategoryRow>, String, i32) {
                     ""
                 }
                 .into(),
+                stop_reason: "".into(),
+                can_resume: false,
+                start_over: false,
                 can_delete: false,
             });
         }
@@ -195,6 +236,7 @@ pub fn data(spec: &str) -> (Vec<DownloadRow>, Vec<CategoryRow>, String, i32) {
     let done = rows.iter().filter(|row| row.state == 3).count();
     let active = rows.iter().filter(|row| row.state == 1).count();
     let retrying = rows.iter().filter(|row| row.state == 5).count();
+    let stopped = rows.iter().filter(|row| row.state == 6).count();
     let mut summary = format!(
         "{} {} · {done} completed",
         rows.len(),
@@ -209,6 +251,9 @@ pub fn data(spec: &str) -> (Vec<DownloadRow>, Vec<CategoryRow>, String, i32) {
     }
     if retrying > 0 {
         summary.push_str(&format!(" · {retrying} retrying"));
+    }
+    if stopped > 0 {
+        summary.push_str(&format!(" · {stopped} stopped"));
     }
     let total = rows.len() as i32;
     (rows, categories, summary, total)

@@ -132,6 +132,7 @@ async fn handle_connection(
                         .into_iter()
                         .filter(|(name, _)| !name.eq_ignore_ascii_case("cookie"))
                         .collect(),
+                    ..AddRequest::default()
                 };
                 // The app answers as soon as the dialog is queued. The user
                 // still has to press Add; the helper never starts a download.

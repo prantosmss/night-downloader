@@ -87,7 +87,9 @@ component QuickRow inherits Rectangle {
                     text: root.data.status == "Downloading"
                         ? root.data.meta
                         : root.data.meta-short;
-                    color: root.data.status == "Failed" ? Theme.danger : Theme.text-2;
+                    color: root.data.status == "Failed"
+                        ? Theme.danger
+                        : (root.data.status == "Stopped" ? Theme.warning : Theme.text-2);
                     font-family: Theme.sans;
                     font-size: Theme.size-micro;
                     font-weight: Theme.weight-medium;
@@ -127,9 +129,15 @@ component QuickRow inherits Rectangle {
                 label: "Resume";
                 clicked => { root.toggle(); }
             }
+            if root.data.status == "Stopped" : IconButton {
+                icon: "play";
+                label: root.data.can-resume ? "Resume" : "Resume when there is more space";
+                active: root.data.can-resume;
+                clicked => { if (root.data.can-resume) { root.toggle(); } }
+            }
             if root.data.status == "Failed" : IconButton {
                 icon: "retry";
-                label: "Retry";
+                label: root.data.start-over ? "Start over" : "Retry";
                 clicked => { root.retry(); }
             }
             if root.data.status == "Done" : IconButton {

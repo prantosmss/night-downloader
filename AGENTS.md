@@ -17,7 +17,7 @@ The owner's priorities, in order:
 **The technical stack is invisible to users.** Everything below applies to every string the user can see: labels, tooltips, errors, notifications, installer text, extension popups, log lines shown in the UI.
 
 - Never show the words "aria2", "engine", "RPC", "sidecar", "native messaging", "falloc", "prealloc", "trunc", "split", "segment", "daemon", "conf", or any `--flag-name` in normal UI.
-- Use everyday names. Examples: "Pieces per file" (not split), "Connections per website" (not max-connection-per-server), "Reserve disk space" with options Smart / Standard (not file-allocation modes), "Downloads at once" (not max-concurrent-downloads), "Resume unfinished files" (not continue).
+- Use everyday names. Examples: "Pieces per file" (not split), "Connections per website" (not max-connection-per-server), "Folder for unfinished files" (not dir or partial), "Downloads at once" (not max-concurrent-downloads), "Resume unfinished files" (not continue).
 - Describe what a setting does in one plain sentence. Show the default as "Default: 5".
 - Errors say what happened and what to do ("Connection lost · trying again (3 of 5)"), never raw error codes or exception text. Keep raw details in the log file for support.
 - Power features (raw option editor, config import/export) live under an "Advanced" area and may use technical names there only if clearly marked as advanced. The default path never does.
@@ -48,7 +48,7 @@ crates/nh-app/              the application (UI, core, engine supervisor)
   src/model/                download list model shown by the UI
   src/ui_state.rs           settings screen state (search, groups, reset)
   src/ipc.rs                local pipe used by the browser helper
-  src/platform/             Windows helpers (theme, reservation, instance, browsers)
+  src/platform/             Windows helpers (theme, disk checks, instance, browsers)
 crates/nh-host/             tiny native messaging host for the extension
 data/aria2-options.json     option schema (friendly names, scope, defaults)
 data/option-friendly.json   reviewed labels and descriptions for everyday options
@@ -64,8 +64,10 @@ AGENT_PROMPT.md             the task prompt for the implementing agent
 
 ## 4. Key behaviours
 
-### 4.1 Smart disk-space allocation
-Default to the fast "reserve space instantly" method where the drive supports it (NTFS and similar), and fall back automatically for drives that do not (FAT32, some network drives). Users see only "Reserve disk space: Smart (recommended) / Standard". Risk to verify early: how stock aria2 behaves on Windows with the fast method (privileges, silent fallback to slow). If it is not good enough, either build a custom aria2 or reserve the file from the Rust side first. Record the finding in `design/notes.md`.
+### 4.1 Disk-space safety
+Never reserve or zero-fill the whole file. The engine runs with `--file-allocation=none`, and a test fails if the argument builder ever emits `falloc`, `trunc`, `prealloc`, or another whole-file mode. Before every add, resolve the destination drive and the folder where bytes will be written, read free space off the UI thread, and require the bytes still missing plus the floor. Subtract the space promised to other active downloads on the same drive. Unknown sizes are allowed and covered by the watchdog. Floors are the larger of 10 GB and 10% on the Windows drive, and 1 GB and 2% on other drives; both minimums are configurable under Settings > Storage. If the check fails, nothing is written. Show "Not enough space on C: (needs 45 GB, 37 GB free, 10 GB kept free). Free up space or choose another folder." with Choose folder / Cancel.
+
+While downloads run, poll the drives they use every 250–500 ms, slower when idle. Stop the affected downloads when free space reaches the floor or is within the write rate times two seconds. Pause them through the local control channel with a 2 s confirmation; if the process does not answer, stop it and restart it, restoring downloads on other drives. Mark the rows "Stopped" with the drive and reason and never retry them automatically. Warn once per incident, use a notification-area balloon when the window is hidden, and only offer Resume once the drive is above the floor plus 2 GB. Record findings in `design/notes.md`.
 
 ### 4.2 Downloads
 Multi-connection downloads, pause/resume, queue, categories with save folders, per-file speed limit and a global limit. Download rows show a continuous progress bar with a percentage and a flat status pill (icon + label). Finished rows replace the bar with a success check and a Done pill. Color marks failed (danger), paused/retrying (warning) and done (success). Connection count, when shown, is plain text in the meta line.
@@ -151,7 +153,7 @@ Compare against IDM on the same machine. If a budget is missed, say so plainly a
 
 ## 10. Milestones
 
-1. Spike: Slint window with the dark tokens and a Bengali filename row; start the engine; add one download and watch it progress; test fast space reservation on NTFS; measure memory.
+1. Spike: Slint window with the dark tokens and a Bengali filename row; start the engine; add one download and watch it progress; verify the disk-space preflight on NTFS; measure memory.
 2. Core: download list, Add dialog, queue, categories, tray and close-to-tray, pause/resume.
 3. Settings: schema generator, generated settings screens, Reset, Changed filter, restart banner.
 4. Extension: host binary, per-browser registration in the setup, a guided add-on step, Chrome and Edge first, then Firefox.

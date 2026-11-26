@@ -4,6 +4,7 @@
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use rand::{distributions::Alphanumeric, Rng};
@@ -58,6 +59,8 @@ pub struct EngineConfig {
     pub download_dir: PathBuf,
     pub session_file: PathBuf,
     pub log_file: PathBuf,
+    /// Where the running process id is kept between runs.
+    pub pid_file: PathBuf,
     /// Re-open downloads left unfinished by an earlier run.
     pub resume: bool,
     /// How many downloads may run at once. The user sets this in Settings.
@@ -82,6 +85,7 @@ impl std::fmt::Debug for EngineConfig {
             .field("download_dir", &self.download_dir)
             .field("session_file", &self.session_file)
             .field("log_file", &self.log_file)
+            .field("pid_file", &self.pid_file)
             .field("resume", &self.resume)
             .field("max_concurrent", &self.max_concurrent)
             .field("extra_args", &extra_args)
@@ -133,9 +137,10 @@ pub fn build_args(cfg: &EngineConfig) -> Vec<String> {
         format!("--log={}", cfg.log_file.display()),
         "--log-level=warn".to_owned(),
         "--continue=true".to_owned(),
-        // The app reserves space from Rust with a fast NTFS call. The stock
-        // build's falloc needs an administrator privilege and would silently
-        // zero-fill the whole file, blocking every download. See design/notes.md.
+        // The file grows as bytes arrive. The stock build's falloc mode needs
+        // an administrator privilege and can silently zero-fill the whole file,
+        // which once filled a drive and froze Windows. Nothing in the app may
+        // ask for a mode that reserves or writes the full size up front.
         "--file-allocation=none".to_owned(),
         "--max-connection-per-server=16".to_owned(),
         "--split=16".to_owned(),
@@ -174,6 +179,10 @@ pub fn build_args(cfg: &EngineConfig) -> Vec<String> {
 /// A running component. Dropping it stops the process.
 pub struct Engine {
     child: tokio::process::Child,
+    /// Keeps the child in a kill-on-close group. The field is only read by
+    /// its destructor, but it must stay alive for as long as the child.
+    _job: crate::platform::JobObject,
+    pid_file: PathBuf,
 }
 
 impl Engine {
@@ -189,6 +198,13 @@ impl Engine {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
 
+        // A process from an earlier run must never survive beside this one.
+        // Its stored id is only trusted after the image path check.
+        if let Some(pid) = crate::platform::kill_leftover(&cfg.binary, &cfg.pid_file) {
+            debug!(pid, "cleaned up an earlier download process");
+        }
+
+        let job = crate::platform::JobObject::create().context("creating the process group")?;
         let mut command = tokio::process::Command::new(&cfg.binary);
         command
             .args(build_args(cfg))
@@ -203,8 +219,28 @@ impl Engine {
         }
 
         let child = command.spawn().context("starting the download component")?;
+        #[cfg(windows)]
+        {
+            match child.raw_handle() {
+                Some(handle) if job.assign(handle) => {}
+                Some(_) => warn!("the download process could not join its safety group"),
+                None => warn!("the download process has no handle to join its safety group"),
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = job.assign(());
+
+        if let Some(pid) = child.id() {
+            if let Err(error) = crate::platform::write_pid(&cfg.pid_file, pid) {
+                warn!(%error, "the download process id could not be saved");
+            }
+        }
         debug!(port = cfg.port, "download component started");
-        Ok(Self { child })
+        Ok(Self {
+            child,
+            _job: job,
+            pid_file: cfg.pid_file.clone(),
+        })
     }
 
     /// Non-blocking check used during startup and health checks.
@@ -212,14 +248,33 @@ impl Engine {
         self.child.try_wait()
     }
 
-    /// Stop the component and wait for it to exit.
+    /// Let the component exit on its own for a moment, then stop it.
     pub async fn stop(mut self) {
-        if let Err(error) = self.child.start_kill() {
-            warn!(%error, "could not signal the download component to stop");
+        match tokio::time::timeout(Duration::from_secs(2), self.child.wait()).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => warn!(%error, "could not wait for the download component"),
+            Err(_) => {
+                let _ = self.child.start_kill();
+                let _ = self.child.wait().await;
+            }
         }
-        if let Err(error) = self.child.wait().await {
-            warn!(%error, "could not wait for the download component to stop");
-        }
+        let _ = std::fs::remove_file(&self.pid_file);
+    }
+
+    /// Stop immediately. Used when the component stopped answering.
+    pub async fn kill(mut self) {
+        let _ = self.child.start_kill();
+        let _ = self.child.wait().await;
+        let _ = std::fs::remove_file(&self.pid_file);
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // The job object is the real guard; this also covers platforms where
+        // the job could not be created.
+        let _ = self.child.start_kill();
+        let _ = std::fs::remove_file(&self.pid_file);
     }
 }
 
@@ -235,6 +290,7 @@ mod tests {
             download_dir: PathBuf::from("D:/Downloads/NH Downloader"),
             session_file: PathBuf::from("session.txt"),
             log_file: PathBuf::from("engine.log"),
+            pid_file: PathBuf::from("engine.pid"),
             resume,
             max_concurrent: 5,
             extra_args: Vec::new(),
@@ -283,10 +339,21 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_waits_for_the_app_to_reserve_space() {
+    fn the_engine_never_reserves_or_zero_fills_the_whole_file() {
         let args = build_args(&cfg(false));
         assert!(args.contains(&"--file-allocation=none".to_owned()));
-        assert!(!args.contains(&"--file-allocation=falloc".to_owned()));
+        // No other allocation mode may appear, and no mode that can write the
+        // full file before any data arrives.
+        assert!(args
+            .iter()
+            .filter(|arg| arg.starts_with("--file-allocation="))
+            .all(|arg| arg == "--file-allocation=none"));
+        for mode in ["falloc", "trunc", "prealloc"] {
+            assert!(
+                !args.iter().any(|arg| arg.contains(mode)),
+                "the command line must never ask for {mode}"
+            );
+        }
     }
 
     #[test]
