@@ -197,6 +197,7 @@ impl BackendHandle {
     }
 
     /// Hand a link over as if the browser add-on had sent it.
+    #[cfg(debug_assertions)]
     pub fn browser_add(&self, request: AddRequest) -> bool {
         self.commands.send(Command::BrowserAdd(request)).is_ok()
     }
