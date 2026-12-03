@@ -66,19 +66,26 @@ mode. Instead:
   written, read free space off the UI thread, and require the bytes still
   missing plus the drive's floor. Subtract bytes promised to other active
   downloads on the same drive. Unknown sizes are allowed and covered by the
-  watchdog. The system-drive floor is max(10 GB, 10%); other drives use
-  max(1 GB, 2%). Both minimums are configurable under Settings > Storage.
+  watchdog. The floor is the larger of a fixed size and a percentage of the
+  drive: defaults 10 GB / 10% on the Windows drive and 1 GB / 2% elsewhere.
+  Both pairs and the resume buffer live under Settings > Storage. A percentage
+  of 0 turns that rule off. If free space cannot be read, the add, the resume
+  and the watchdog all refuse with a plain message rather than guessing.
+- The Storage screen shows the live result under each percentage, for example
+  "On C: (476 GB) this keeps 48 GB free · 37 GB free now". A Windows-drive
+  result below 2 GB shows an amber warning but still allows the setting
+  (`storage-dark.png`, `storage-light.png`).
 - The size probe is a dry run: `dry-run=true` reports the real `totalLength`
   (45 GB for a 45 GB header) and creates no file. `pause=true` reports 0, so it
   cannot be used for this. A dry run still queues behind
   `max-concurrent-downloads`, so the probe raises the limit by one and restores
   it afterwards.
 - While downloads run, the watchdog polls the involved drives every 400 ms
-  (2 s when idle). It stops affected downloads at the floor or within the write
-  rate times two seconds, confirms the pause within 2 s, and hard-kills and
-  restarts an unresponsive process. Rows become "Stopped" with the drive and
-  reason; they never retry on their own. Resume is offered only above the floor
-  plus 2 GB.
+  (2 s when idle). It stops affected downloads at the floor, confirms the
+  pause within 2 s, and hard-kills and restarts an unresponsive process. Rows
+  become "Stopped" with the drive and reason; they never retry on their own.
+  Resume is offered once free space is above the floor plus the configurable
+  resume buffer (default 2 GB).
 - The engine process is placed in a Windows Job Object with kill-on-close. The
   process id is stored in `engine.pid`, and a leftover is only stopped after its
   image path is checked against the bundled binary. A graceful shutdown is
@@ -430,6 +437,57 @@ Popup status pass (alpha.1):
   keeps the surface card, hairline dividers and state pills readable.
 - Screenshots: `quick-popup-progress.png` (all states), `quick-popup-done.png`,
   `quick-popup-paused.png` and `quick-popup-light.png`.
+
+## Per-download windows (phase 4)
+
+- Manual adds, tray quick-adds and browser handoffs now open an Add window per
+  link. Pressing Download opens a Progress window keyed by the download id;
+  completion replaces it with a Done window when the matching settings are on.
+  The tray's "Download status" list is unchanged.
+- Each window is its own Slint component instance on the UI thread, kept in
+  `windows.rs`: `HashMap<u64, AddState>`, `HashMap<gid, ProgressState>` and
+  `HashMap<gid, DoneState>`. At most 8 Progress and 8 Done windows stay open;
+  opening one more closes the oldest and the download keeps running. Covered
+  by `opening_a_ninth_progress_window_closes_the_oldest`.
+- Centering: `platform::center_popup_window` finds the native window created
+  for the component (same client size and nearest reported position), then
+  centers it in the monitor work area through `centered_origin`. Measured on a
+  1920x1032 work area: Add 576x739 at 672,146; Progress 536x659 at 692,186;
+  Done 436x479 at 742,276.
+- The Progress window's per-connection bars fill from the left edge (`x: 0`),
+  matching the main `ProgressBar`; `parts_for` fills one bar at a time and
+  clamps to 16 bars.
+- Add window: checks the link before enabling Download and shows size, resume
+  support, free space and an inline red space message. An unknown size shows
+  "Unknown" and "No" for resume (`edge-unknown-size.png`). A file that already
+  exists offers Rename / Replace / Show existing (`edge-existing.png`);
+  `existing_file_choices_override_the_saved_defaults` locks the option mapping.
+  Download later adds the file paused and the Progress window opens at 0% with
+  the size the Add window learned (`edge-download-later.png`).
+- Progress window: Hide and the title-bar close only hide it; the download keeps
+  growing and the Done window still appears (live: 3 MB to 8 MB after Hide,
+  3 MB to 7 MB after close). Cancel removes the row and its partial file, and
+  no Done window appears. Pause/Resume, per-download speed limit and "When
+  finished" act on the running download. A download stopped for space shows an
+  amber banner with the same plain reason as the row.
+- Done window: Open, Open folder, Close and "Don't show this again". The
+  checkbox saves `show_done_window = false` immediately; verified by reading
+  `settings.json` after the click.
+- Settings > Windows: `show_add_window`, `show_progress_window`,
+  `show_done_window`. With Add off a browser handoff is added directly; with
+  Progress off the download completes with only the Done window.
+- Restart: the first list after startup only marks rows as seen
+  (`seed_seen`), so restored unfinished or finished downloads do not pop
+  windows. Covered by `the_first_list_only_marks_restored_rows_as_seen`.
+- Screenshots: `add-window-dark/light.png`, `progress-window-dark/light.png`,
+  `done-window-dark/light.png`, `flow-1-add.png`, `flow-2-progress.png`,
+  `flow-2-parts-zoom.png`, `flow-3-done.png`, `edge-unknown-size.png`,
+  `edge-existing.png`, `edge-download-later.png`, `edge-progress-off-done.png`,
+  `edge-done-before/toggled.png`, `edge-hidden-done.png`.
+- Manual-check notes: the cap was checked with a unit test rather than nine
+  simultaneous live downloads; app quit with windows open was not exercised
+  because quitting needs the tray menu; multi-monitor centering uses the
+  work-area math (unit-tested) but was only observed on the primary monitor.
 
 ## Verification gaps
 

@@ -51,6 +51,8 @@ export struct SettingRow {
     // Risky options show a warning triangle and this plain-language line.
     caution: bool,
     warning: string,
+    // A live result or other short note under the description.
+    hint: string,
     // Long values such as folders need more room in their field.
     wide: bool,
 }
@@ -58,4 +60,13 @@ export struct SettingRow {
 export struct GroupRow {
     name: string,
     count: int,
+}
+
+// One drive as the Storage screen sees it. Sizes are bytes; `read` is false
+// when the drive could not be checked.
+export struct StorageSnapshot {
+    drive: string,
+    total: float,
+    free: float,
+    read: bool,
 }

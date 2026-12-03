@@ -1,0 +1,268 @@
+// One progress window per download. Closing or hiding it never stops the
+// download; the main window and the tray keep working.
+import { Theme } from "tokens.slint";
+import {
+    SectionLabel, PrimaryButton, SecondaryButton, LinkButton, Chip, TextField,
+    Banner, ProgressBar, StatusPill, Divider
+} from "components.slint";
+
+import "fonts/Inter-Variable.ttf";
+import "fonts/JetBrainsMono-Variable.ttf";
+
+component PartBar inherits Rectangle {
+    in property <float> fill: 0;
+    height: Theme.height-bar;
+    border-radius: Theme.radius-pill;
+    background: Theme.border;
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        width: parent.width * min(1.0, max(0.0, root.fill));
+        height: parent.height;
+        border-radius: Theme.radius-pill;
+        background: Theme.text;
+        animate width { duration: Theme.motion ? Theme.motion-base : 0ms; easing: ease-out; }
+    }
+}
+
+component FactRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: Theme.space-3;
+
+    Text {
+        horizontal-stretch: 1;
+        height: Theme.height-compact;
+        text: root.label;
+        color: Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: Theme.weight-medium;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-family: Theme.mono;
+        font-size: Theme.size-small;
+        font-weight: Theme.weight-medium;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+}
+
+export component ProgressWindow inherits Window {
+    title: "NH Downloader · Download";
+    preferred-width: 520px;
+    preferred-height: 620px;
+    min-width: 480px;
+    min-height: 560px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+    icon: @image-url("../../../assets/nh-downloader-mark-dark-512.png");
+
+    in property <bool> dark: true;
+    in property <bool> motion: true;
+
+    in property <string> name;
+    in property <string> link;
+    in property <string> status;
+    // 0 = queued, 1 = downloading, 2 = paused, 3 = complete, 4 = failed,
+    // 5 = retrying, 6 = stopped until there is more free space.
+    in property <int> state;
+    in property <string> size-text;
+    in property <string> downloaded-text;
+    in property <string> speed-text;
+    in property <string> time-text;
+    in property <float> progress;
+    in property <string> percent;
+    in property <[float]> parts;
+    in property <string> error;
+    // Why a download is waiting for free space, in plain words.
+    in property <string> stop-reason;
+    in property <string> limit;
+    // 0 = do nothing, 1 = open the file, 2 = open its folder.
+    in-out property <int> when-finished: 0;
+
+    callback toggle();
+    callback cancel();
+    callback hide-window();
+    callback limit-committed(string);
+    callback when-finished-picked(int);
+
+    init => {
+        Theme.dark = root.dark;
+        Theme.motion = root.motion;
+    }
+    changed dark => { Theme.dark = root.dark; }
+    changed motion => { Theme.motion = root.motion; }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+
+        VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-4;
+
+            // Name and state.
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                Text {
+                    horizontal-stretch: 1;
+                    height: 52px;
+                    text: root.name;
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-heading;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+                StatusPill {
+                    y: (parent.height - self.height) / 2;
+                    status: root.status;
+                    failure: root.error;
+                }
+            }
+
+            Text {
+                height: 18px;
+                text: root.link;
+                color: Theme.text-3;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+
+            // One continuous bar, then one small bar per active connection.
+            VerticalLayout {
+                spacing: Theme.space-2;
+                ProgressBar {
+                    progress: root.progress;
+                    percent: root.percent;
+                    status: root.status;
+                }
+                if root.parts.length > 0 : HorizontalLayout {
+                    height: Theme.height-bar;
+                    spacing: Theme.space-1;
+                    for part in root.parts : PartBar {
+                        horizontal-stretch: 1;
+                        fill: part;
+                    }
+                }
+            }
+
+            // Numbers.
+            Rectangle {
+                height: 208px;
+                border-radius: Theme.radius-card;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: Theme.space-3;
+                    spacing: Theme.space-1;
+                    FactRow { label: "Size"; value: root.size-text; }
+                    FactRow { label: "Downloaded"; value: root.downloaded-text; }
+                    FactRow { label: "Speed"; value: root.speed-text; }
+                    FactRow { label: "Time left"; value: root.time-text; }
+                    Divider { }
+                    FactRow {
+                        label: "Connections";
+                        value: root.parts.length == 0 ? "—" : "" + root.parts.length;
+                    }
+                }
+            }
+
+            if root.error != "" : Banner {
+                tone: 2;
+                message: root.error;
+            }
+            if root.state == 6 && root.stop-reason != "" : Banner {
+                tone: 1;
+                message: root.stop-reason;
+            }
+
+            // Optional per-download speed limit.
+            VerticalLayout {
+                spacing: Theme.space-1;
+                SectionLabel { text: "Speed limit (MB/s)"; height: 18px; }
+                HorizontalLayout {
+                    alignment: start;
+                    TextField {
+                        width: 180px;
+                        value: root.limit;
+                        placeholder: "No limit";
+                        committed(text) => { root.limit-committed(text); }
+                    }
+                }
+            }
+
+            // What to do when the file is done.
+            VerticalLayout {
+                spacing: Theme.space-1;
+                SectionLabel { text: "When finished"; height: 18px; }
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+                    alignment: start;
+                    Chip {
+                        label: "Do nothing";
+                        selected: root.when-finished == 0;
+                        centered: true;
+                        clicked => {
+                            root.when-finished = 0;
+                            root.when-finished-picked(0);
+                        }
+                    }
+                    Chip {
+                        label: "Open file";
+                        selected: root.when-finished == 1;
+                        centered: true;
+                        clicked => {
+                            root.when-finished = 1;
+                            root.when-finished-picked(1);
+                        }
+                    }
+                    Chip {
+                        label: "Open folder";
+                        selected: root.when-finished == 2;
+                        centered: true;
+                        clicked => {
+                            root.when-finished = 2;
+                            root.when-finished-picked(2);
+                        }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; background: transparent; }
+
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                alignment: end;
+                LinkButton {
+                    width: 72px;
+                    label: "Hide";
+                    clicked => { root.hide-window(); }
+                }
+                SecondaryButton {
+                    width: 112px;
+                    label: "Cancel";
+                    clicked => { root.cancel(); }
+                }
+                PrimaryButton {
+                    width: 140px;
+                    label: root.state == 2 || root.state == 6 ? "Resume" : "Pause";
+                    active: root.state == 1 || root.state == 2 || root.state == 5 || root.state == 6;
+                    clicked => { root.toggle(); }
+                }
+            }
+        }
+    }
+}

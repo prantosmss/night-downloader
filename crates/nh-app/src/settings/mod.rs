@@ -107,11 +107,23 @@ pub struct Settings {
     pub categories: Vec<Category>,
     /// Bytes kept free on the Windows drive before downloads stop.
     pub keep_free_system: u64,
+    /// Share of the Windows drive kept free, 0-50. Zero turns this rule off.
+    pub keep_free_system_percent: u8,
     /// Bytes kept free on every other drive before downloads stop.
     pub keep_free_other: u64,
+    /// Share of every other drive kept free, 0-50. Zero turns this rule off.
+    pub keep_free_other_percent: u8,
+    /// Room that must come back before a stopped download may resume.
+    pub resume_buffer: u64,
     /// Where unfinished files are written. Empty keeps them beside the
     /// finished file, which is the only setting that never needs a move.
     pub partial_folder: PathBuf,
+    /// Ask before a link captured in the browser starts.
+    pub show_add_window: bool,
+    /// Open a small progress window for each new download.
+    pub show_progress_window: bool,
+    /// Open a window with Open and Open folder when a file finishes.
+    pub show_done_window: bool,
     /// Only values that differ from the schema default.
     pub values: BTreeMap<String, String>,
 }
@@ -124,8 +136,14 @@ impl Default for Settings {
             show_advanced: false,
             categories: default_categories(&crate::platform::default_download_dir()),
             keep_free_system: crate::disk::DEFAULT_SYSTEM_FLOOR,
+            keep_free_system_percent: crate::disk::DEFAULT_SYSTEM_PERCENT,
             keep_free_other: crate::disk::DEFAULT_OTHER_FLOOR,
+            keep_free_other_percent: crate::disk::DEFAULT_OTHER_PERCENT,
+            resume_buffer: crate::disk::DEFAULT_RESUME_BUFFER,
             partial_folder: PathBuf::new(),
+            show_add_window: true,
+            show_progress_window: true,
+            show_done_window: true,
             values: BTreeMap::new(),
         }
     }
@@ -226,13 +244,14 @@ impl Settings {
             }
         });
 
-        // A hand-edited or old file must never turn the safety margin off.
-        if self.keep_free_system == 0 {
-            self.keep_free_system = crate::disk::DEFAULT_SYSTEM_FLOOR;
-        }
-        if self.keep_free_other == 0 {
-            self.keep_free_other = crate::disk::DEFAULT_OTHER_FLOOR;
-        }
+        // A hand-edited file cannot push a share past the supported range.
+        // Zero is allowed: it turns that half of the rule off.
+        self.keep_free_system_percent = self
+            .keep_free_system_percent
+            .min(crate::disk::MAX_KEEP_FREE_PERCENT);
+        self.keep_free_other_percent = self
+            .keep_free_other_percent
+            .min(crate::disk::MAX_KEEP_FREE_PERCENT);
     }
 
     pub fn value<'a>(&'a self, def: &'a OptionDef) -> &'a str {
@@ -354,6 +373,9 @@ impl Settings {
         crate::disk::DiskPolicy {
             system_floor: self.keep_free_system,
             other_floor: self.keep_free_other,
+            system_percent: self.keep_free_system_percent,
+            other_percent: self.keep_free_other_percent,
+            resume_buffer: self.resume_buffer,
         }
     }
 }
@@ -553,19 +575,106 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_free_space_margin_is_never_used() {
+    fn zero_keeps_the_other_rule_in_charge() {
         let schema = schema();
         let path = temp_path("zero-floor");
         let _ = std::fs::remove_file(&path);
         let settings = Settings {
             keep_free_system: 0,
+            keep_free_system_percent: 0,
             keep_free_other: 0,
+            keep_free_other_percent: 0,
             ..Settings::default()
         };
         settings.save(&path).expect("save should work");
         let loaded = Settings::load(&path, &schema);
-        assert_eq!(loaded.keep_free_system, crate::disk::DEFAULT_SYSTEM_FLOOR);
-        assert_eq!(loaded.keep_free_other, crate::disk::DEFAULT_OTHER_FLOOR);
+        assert_eq!(loaded.keep_free_system, 0);
+        assert_eq!(loaded.keep_free_system_percent, 0);
+        assert_eq!(loaded.keep_free_other, 0);
+        assert_eq!(loaded.keep_free_other_percent, 0);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn old_settings_files_get_the_new_defaults() {
+        let schema = schema();
+        let path = temp_path("old-settings");
+        let _ = std::fs::remove_file(&path);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+        std::fs::write(&path, r#"{"theme":"dark"}"#).expect("old file");
+        let loaded = Settings::load(&path, &schema);
+        assert_eq!(
+            loaded.keep_free_system_percent,
+            crate::disk::DEFAULT_SYSTEM_PERCENT
+        );
+        assert_eq!(
+            loaded.keep_free_other_percent,
+            crate::disk::DEFAULT_OTHER_PERCENT
+        );
+        assert_eq!(loaded.resume_buffer, crate::disk::DEFAULT_RESUME_BUFFER);
+        assert!(loaded.show_add_window);
+        assert!(loaded.show_progress_window);
+        assert!(loaded.show_done_window);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn window_choices_round_trip() {
+        let schema = schema();
+        let path = temp_path("window-choices");
+        let _ = std::fs::remove_file(&path);
+        let settings = Settings {
+            show_add_window: false,
+            show_progress_window: true,
+            show_done_window: false,
+            ..Settings::default()
+        };
+        settings.save(&path).expect("save should work");
+        let loaded = Settings::load(&path, &schema);
+        assert!(!loaded.show_add_window);
+        assert!(loaded.show_progress_window);
+        assert!(!loaded.show_done_window);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn percentages_are_clamped_to_the_supported_range() {
+        let schema = schema();
+        let path = temp_path("clamped-percent");
+        let _ = std::fs::remove_file(&path);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+        std::fs::write(
+            &path,
+            r#"{"keep_free_system_percent":80,"keep_free_other_percent":51}"#,
+        )
+        .expect("old file");
+        let loaded = Settings::load(&path, &schema);
+        assert_eq!(
+            loaded.keep_free_system_percent,
+            crate::disk::MAX_KEEP_FREE_PERCENT
+        );
+        assert_eq!(
+            loaded.keep_free_other_percent,
+            crate::disk::MAX_KEEP_FREE_PERCENT
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_disk_policy_carries_every_storage_setting() {
+        let settings = Settings {
+            keep_free_system: 11,
+            keep_free_system_percent: 12,
+            keep_free_other: 13,
+            keep_free_other_percent: 14,
+            resume_buffer: 15,
+            ..Settings::default()
+        };
+        let policy = settings.disk_policy();
+        assert_eq!(policy.system_floor, 11);
+        assert_eq!(policy.system_percent, 12);
+        assert_eq!(policy.other_floor, 13);
+        assert_eq!(policy.other_percent, 14);
+        assert_eq!(policy.resume_buffer, 15);
     }
 }

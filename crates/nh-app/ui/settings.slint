@@ -125,6 +125,8 @@ component SettingItem inherits Rectangle {
     height: (data.kind == 3
         ? 42px
         : (data.kind == 2 && data.choices.length > 2 ? 132px : (data.advanced ? 112px : 100px)))
+        + (data.wide ? 20px : 0px)
+        + (data.hint != "" ? 20px : 0px)
         + (data.caution ? 24px : 0px);
     background: transparent;
 
@@ -182,7 +184,16 @@ component SettingItem inherits Rectangle {
                     font-size: Theme.size-small;
                     font-weight: Theme.weight-medium;
                     wrap: word-wrap;
-                    height: 38px;
+                    height: root.data.wide ? 58px : 38px;
+                    overflow: elide;
+                }
+                if root.data.hint != "" : Text {
+                    text: root.data.hint;
+                    color: Theme.text-3;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: Theme.weight-medium;
+                    height: 18px;
                     overflow: elide;
                 }
                 if root.data.caution : HorizontalLayout {

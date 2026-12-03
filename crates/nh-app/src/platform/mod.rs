@@ -25,8 +25,8 @@ pub use process::{kill_leftover, move_file, write_pid};
 
 mod system;
 pub use system::{
-    animations_enabled, center_window, focus_popup_window, place_popup_window, set_window_theme,
-    uses_dark_mode,
+    animations_enabled, center_popup_window, center_window, focus_popup_window, place_popup_window,
+    set_window_theme, uses_dark_mode,
 };
 
 /// Folder for logs, the session file and other app data.

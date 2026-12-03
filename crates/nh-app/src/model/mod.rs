@@ -66,11 +66,17 @@ pub struct Download {
     pub write_folder: Option<String>,
     /// Set while the row is stopped because a drive is nearly full.
     pub stopped_drive: Option<String>,
+    /// Why the row stopped, when it was not a full drive. Kept plain for the
+    /// row's meta line.
+    pub stop_reason: Option<String>,
     /// True when the drive that stopped this row has recovered enough.
     pub can_resume: bool,
     pub completed: u64,
     pub total: u64,
     pub speed: u64,
+    /// Active connections reported by the download component, used by the
+    /// progress window's parts bar.
+    pub connections: usize,
     pub state: State,
     /// Last error code reported by the component, kept for a friendly notice.
     pub error_code: u64,
@@ -89,10 +95,12 @@ impl Download {
             folder: None,
             write_folder: None,
             stopped_drive: None,
+            stop_reason: None,
             can_resume: false,
             completed: 0,
             total: 0,
             speed: 0,
+            connections: 0,
             state: State::Queued,
             error_code: 0,
             reported_error: false,
@@ -115,6 +123,9 @@ impl Download {
 
     /// The reason line shown under a stopped file name.
     pub fn stop_reason(&self) -> String {
+        if let Some(reason) = self.stop_reason.as_deref() {
+            return reason.to_owned();
+        }
         match self.stopped_drive.as_deref() {
             Some(drive) => format!("Not enough space on {drive}"),
             None => "Not enough space on this drive".to_owned(),
@@ -427,6 +438,8 @@ mod tests {
     fn progress_is_clamped_and_safe_without_a_total() {
         let mut download = Download::new("1".into(), "file.bin".into(), "Other");
         assert_eq!(download.progress(), 0.0);
+        assert_eq!(download.size_text(), "Size unknown");
+        assert_eq!(download.percent_text(), "0%");
         download.total = 100;
         download.completed = 25;
         assert!((download.progress() - 0.25).abs() < f32::EPSILON);

@@ -11,6 +11,7 @@ mod platform;
 mod rpc;
 mod settings;
 mod ui_state;
+mod windows;
 
 #[cfg(debug_assertions)]
 mod preview;
@@ -18,7 +19,7 @@ mod preview;
 slint::include_modules!();
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Context, Result};
@@ -31,6 +32,7 @@ use tracing_subscriber::EnvFilter;
 #[cfg(debug_assertions)]
 use app::AddRequest;
 use app::{Backend, BackendHandle};
+use disk::SpaceSource;
 use settings::Settings;
 use ui_state::SettingsView;
 
@@ -205,6 +207,7 @@ impl AppCore {
                 platform::set_window_theme(self.view.dark());
             }
         }
+        crate::windows::configure(&self.view.settings, self.view.dark(), self.view.motion());
     }
 
     fn commit(&mut self, ui: &AppWindow, handle: Option<&BackendHandle>, name: &str, value: &str) {
@@ -231,6 +234,7 @@ impl AppCore {
             }
         }
         self.sync(ui, false);
+        crate::windows::configure(&self.view.settings, self.view.dark(), self.view.motion());
     }
 
     fn reset(&mut self, ui: &AppWindow, handle: Option<&BackendHandle>, name: &str) {
@@ -254,12 +258,54 @@ impl AppCore {
             }
         }
         self.sync(ui, false);
+        crate::windows::configure(&self.view.settings, self.view.dark(), self.view.motion());
     }
 
     fn select_group(&mut self, ui: &AppWindow, index: i32) {
         let groups = self.view.groups();
         self.view.select_group(&groups, index);
         self.sync(ui, true);
+    }
+}
+
+/// Read the two drives the Storage screen talks about without blocking the UI
+/// thread, then hand the numbers back to the window.
+fn refresh_storage(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
+    let system_root = disk::system_drive_root();
+    let other_folder = core.borrow().view.settings.folder_for("Other");
+    let other_root = disk::drive_root(&other_folder).unwrap_or_else(|| system_root.clone());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let system = read_storage(&system_root);
+        let other = read_storage(&other_root);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.invoke_storage_space_ready(storage_snapshot(system), storage_snapshot(other));
+            }
+        });
+    });
+}
+
+/// `(drive, total, free, read)`; a failed read keeps the drive name so the
+/// settings hint can say which drive could not be checked.
+fn read_storage(root: &Path) -> (String, f64, f64, bool) {
+    match disk::SystemSpace.volume_space(root) {
+        Ok(space) => (
+            disk::drive_label(root),
+            space.total as f64,
+            space.free as f64,
+            true,
+        ),
+        Err(_) => (disk::drive_label(root), 0.0, 0.0, false),
+    }
+}
+
+fn storage_snapshot((drive, total, free, read): (String, f64, f64, bool)) -> StorageSnapshot {
+    StorageSnapshot {
+        drive: drive.into(),
+        total: total as f32,
+        free: free as f32,
+        read,
     }
 }
 
@@ -396,6 +442,28 @@ fn main() -> Result<()> {
         .as_ref()
         .map(|backend| backend.handle.clone());
 
+    {
+        let core = core.clone();
+        let ui_weak = ui.as_weak();
+        let settings = core.borrow().view.settings.clone();
+        crate::windows::init(
+            handle.clone(),
+            &settings,
+            ui.get_dark(),
+            ui.get_motion(),
+            Rc::new(move |show| {
+                let mut core = core.borrow_mut();
+                core.view.settings.show_done_window = show;
+                if let Err(error) = core.save() {
+                    warn!(%error, "the finished-window setting could not be saved");
+                }
+                if let Some(ui) = ui_weak.upgrade() {
+                    core.sync(&ui, false);
+                }
+            }),
+        );
+    }
+
     wire_download_callbacks(&ui, &core, handle.as_ref(), &pending_add, &pending_space);
     let restart_requested = Rc::new(std::cell::Cell::new(false));
     wire_settings_callbacks(&ui, &core, handle.as_ref(), &restart_requested);
@@ -453,9 +521,21 @@ fn main() -> Result<()> {
                 }
             }
         }
+        if let Ok(link) = std::env::var("NH_SPIKE_BROWSER_ADD") {
+            if let Some(handle) = &handle {
+                if handle.browser_add(AddRequest {
+                    url: link,
+                    referrer: Some("https://example.com/page".to_owned()),
+                    ..AddRequest::default()
+                }) {
+                    debug!("test browser handoff queued");
+                }
+            }
+        }
         if std::env::var("NH_SPIKE_SCREEN").as_deref() == Ok("settings") {
             core.borrow_mut().sync(&ui, true);
             ui.set_screen(1);
+            refresh_storage(&ui, &core);
         }
         if let Ok(query) = std::env::var("NH_SPIKE_SEARCH") {
             if !query.is_empty() {
@@ -479,6 +559,20 @@ fn main() -> Result<()> {
             ui.set_motion(core.view.motion());
             platform::set_window_theme(core.view.dark());
             core.sync(&ui, true);
+        }
+        // Screenshot-only theme override. It changes what is drawn without
+        // counting as a saved preference.
+        if let Ok(theme) = std::env::var("NH_SPIKE_THEME") {
+            let dark = theme != "light";
+            ui.set_dark(dark);
+            platform::set_window_theme(dark);
+            core.borrow_mut().view.settings.theme = settings::ThemeChoice::System;
+            core.borrow_mut().sync(&ui, true);
+            crate::windows::configure(
+                &core.borrow().view.settings,
+                core.borrow().view.dark(),
+                core.borrow().view.motion(),
+            );
         }
         if std::env::var("NH_SPIKE_CHANGED").as_deref() == Ok("1") {
             core.borrow_mut().view.changed_only = true;
@@ -533,6 +627,12 @@ fn main() -> Result<()> {
         if let Some(quick_spec) = spec.strip_prefix("quick:") {
             preview::apply_quick(&quick, quick_spec);
             show_quick_window(&quick);
+        } else if spec == "add" {
+            crate::windows::preview_add(ui.get_dark(), ui.get_motion());
+        } else if spec == "progress" {
+            crate::windows::preview_progress(ui.get_dark(), ui.get_motion());
+        } else if spec == "done" {
+            crate::windows::preview_done(ui.get_dark(), ui.get_motion());
         } else {
             preview::apply(&ui, spec);
         }
@@ -672,10 +772,10 @@ fn wire_download_callbacks(
                 ui.set_add_error("Use a link that starts with http://, https:// or ftp://.".into());
                 return;
             }
-            let Some(handle) = &handle else {
+            if handle.is_none() {
                 ui.set_add_error(app::STARTUP_NOTICE.into());
                 return;
-            };
+            }
             // A browser handoff keeps its cookies, referrer and user agent.
             // A link typed by hand starts from an empty request.
             let browser_request = pending_add.lock().ok().and_then(|mut slot| slot.take());
@@ -686,16 +786,13 @@ fn wire_download_callbacks(
             } else {
                 Some(category.to_string())
             };
-            if handle.add(request) {
-                ui.set_add_url("".into());
-                ui.set_add_open(false);
-                ui.set_add_error("".into());
-            } else {
-                if let Ok(mut slot) = pending_add.lock() {
-                    *slot = browser_request;
-                }
-                ui.set_add_error(app::STARTUP_NOTICE.into());
-            }
+            // The Add window checks the link and shows the details before
+            // anything starts. A handoff keeps its signed-in details.
+            ui.set_add_url("".into());
+            ui.set_add_open(false);
+            ui.set_add_error("".into());
+            let categories = ui.get_categories().iter().collect();
+            crate::windows::open_add(request, categories);
         }
     });
 
@@ -765,6 +862,7 @@ fn wire_download_callbacks(
             let Some(ui) = ui.upgrade() else { return };
             core.borrow_mut().sync(&ui, true);
             ui.set_screen(1);
+            refresh_storage(&ui, &core);
         }
     });
 
@@ -971,6 +1069,17 @@ fn wire_settings_callbacks(
     restart_requested: &Rc<std::cell::Cell<bool>>,
 ) {
     let handle = handle.cloned();
+    ui.on_storage_space_ready({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move |system: StorageSnapshot, other: StorageSnapshot| {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut core = core.borrow_mut();
+            core.view.set_storage(system, other);
+            core.sync(&ui, false);
+        }
+    });
+
     ui.on_group_clicked({
         let ui = ui.as_weak();
         let core = core.clone();
@@ -1034,8 +1143,12 @@ fn wire_settings_callbacks(
         let handle = handle.clone();
         move |name: slint::SharedString, value: slint::SharedString| {
             let Some(ui) = ui.upgrade() else { return };
+            let other_folder = name.as_str().strip_prefix(ui_state::FOLDER_PREFIX) == Some("Other");
             core.borrow_mut()
                 .commit(&ui, handle.as_ref(), name.as_str(), value.as_str());
+            if other_folder {
+                refresh_storage(&ui, &core);
+            }
         }
     });
 
@@ -1045,7 +1158,11 @@ fn wire_settings_callbacks(
         let handle = handle.clone();
         move |name: slint::SharedString| {
             let Some(ui) = ui.upgrade() else { return };
+            let other_folder = name.as_str().strip_prefix(ui_state::FOLDER_PREFIX) == Some("Other");
             core.borrow_mut().reset(&ui, handle.as_ref(), name.as_str());
+            if other_folder {
+                refresh_storage(&ui, &core);
+            }
         }
     });
 
@@ -1270,6 +1387,7 @@ fn wire_quick_callbacks(
 
     quick.on_submit({
         let quick = quick.as_weak();
+        let ui = ui.as_weak();
         let handle = handle.clone();
         let pending_add = pending_add.clone();
         move |link: slint::SharedString, category: slint::SharedString| {
@@ -1285,10 +1403,10 @@ fn wire_quick_callbacks(
                 );
                 return;
             }
-            let Some(handle) = &handle else {
+            if handle.is_none() {
                 quick.set_add_error(app::STARTUP_NOTICE.into());
                 return;
-            };
+            }
             // Keep the signed-in details from the browser handoff. A link
             // typed by hand starts from an empty request.
             let browser_request = pending_add.lock().ok().and_then(|mut slot| slot.take());
@@ -1299,17 +1417,16 @@ fn wire_quick_callbacks(
             } else {
                 Some(category.to_string())
             };
-            if handle.add(request) {
-                quick.set_add_url("".into());
-                quick.set_add_error("".into());
-                quick.set_selected_category("".into());
-                quick.set_mode(1);
-            } else {
-                if let Ok(mut slot) = pending_add.lock() {
-                    *slot = browser_request;
-                }
-                quick.set_add_error(app::STARTUP_NOTICE.into());
-            }
+            let categories = ui
+                .upgrade()
+                .map(|ui| ui.get_categories().iter().collect())
+                .unwrap_or_default();
+            let _ = quick.hide();
+            quick.set_add_url("".into());
+            quick.set_add_error("".into());
+            quick.set_selected_category("".into());
+            quick.set_mode(1);
+            crate::windows::open_add(request, categories);
         }
     });
 

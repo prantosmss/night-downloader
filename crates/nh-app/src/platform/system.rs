@@ -313,6 +313,16 @@ pub fn focus_popup_window() {}
 /// Called once at start-up; after that the window remembers where the user
 /// moved it. Uses the real outer size, so the title bar and borders are
 /// included and no part of the window lands under the taskbar.
+/// Place a window of `width` by `height` in the middle of a work area given
+/// as `(left, top, right, bottom)`. A window larger than the area stays at the
+/// area's top-left, so its title bar and close button remain reachable.
+pub(crate) fn centered_origin(area: (i32, i32, i32, i32), width: i32, height: i32) -> (i32, i32) {
+    let (left, top, right, bottom) = area;
+    let x = left + ((right - left) - width).max(0) / 2;
+    let y = top + ((bottom - top) - height).max(0) / 2;
+    (x, y)
+}
+
 #[cfg(windows)]
 pub fn center_window(_window: &slint::Window) {
     use windows_sys::Win32::Foundation::RECT;
@@ -357,8 +367,11 @@ pub fn center_window(_window: &slint::Window) {
         return;
     }
 
-    let x = area.left + ((area.right - area.left) - width).max(0) / 2;
-    let y = area.top + ((area.bottom - area.top) - height).max(0) / 2;
+    let (x, y) = centered_origin(
+        (area.left, area.top, area.right, area.bottom),
+        width,
+        height,
+    );
     // SAFETY: the handle was found by enumeration for this process and the
     // size flags keep its current dimensions.
     unsafe {
@@ -376,6 +389,160 @@ pub fn center_window(_window: &slint::Window) {
 
 #[cfg(not(windows))]
 pub fn center_window(_window: &slint::Window) {}
+
+/// Center one of the small per-download windows. `center_window` finds the
+/// main window by size, which would move the wrong window here, so this
+/// matches the window that Slint just created: same client size, and the
+/// closest outer position to the one Slint reports. Called a moment after
+/// `show()` because the native window does not exist until the event loop has
+/// run once.
+#[cfg(windows)]
+pub fn center_popup_window(window: &slint::Window) {
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, TRUE};
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClientRect, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+        SetWindowPos, SystemParametersInfoW, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOSIZE,
+        SWP_NOZORDER,
+    };
+
+    let client = window.size();
+    if client.width == 0 || client.height == 0 {
+        return;
+    }
+    let expected = window.position();
+
+    struct Search {
+        pid: u32,
+        client_width: i32,
+        client_height: i32,
+        expected_x: i32,
+        expected_y: i32,
+        best: HWND,
+        best_distance: i64,
+    }
+
+    unsafe extern "system" fn find(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` points at the `Search` that lives for the whole
+        // EnumWindows call.
+        let search = unsafe { &mut *(lparam as *mut Search) };
+        let mut pid = 0u32;
+        // SAFETY: the handle comes from the enumeration and the pid pointer
+        // is valid.
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        // SAFETY: `hwnd` is a window handle supplied by the system.
+        if pid != search.pid || unsafe { IsWindowVisible(hwnd) } == 0 {
+            return TRUE;
+        }
+        let mut client = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: `client` is a valid writable RECT.
+        if unsafe { GetClientRect(hwnd, &mut client) } == 0 {
+            return TRUE;
+        }
+        let width = client.right - client.left;
+        let height = client.bottom - client.top;
+        if (width - search.client_width).abs() > 2 || (height - search.client_height).abs() > 2 {
+            return TRUE;
+        }
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: `rect` is a valid writable RECT.
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return TRUE;
+        }
+        let dx = (rect.left - search.expected_x) as i64;
+        let dy = (rect.top - search.expected_y) as i64;
+        let distance = dx * dx + dy * dy;
+        if search.best.is_null() || distance < search.best_distance {
+            search.best = hwnd;
+            search.best_distance = distance;
+        }
+        TRUE
+    }
+
+    let mut search = Search {
+        // SAFETY: no arguments and no side effects.
+        pid: unsafe { GetCurrentProcessId() },
+        client_width: client.width as i32,
+        client_height: client.height as i32,
+        expected_x: expected.x,
+        expected_y: expected.y,
+        best: std::ptr::null_mut(),
+        best_distance: 0,
+    };
+    // SAFETY: the callback only touches the `Search` behind `lparam`, which
+    // outlives this call.
+    unsafe {
+        EnumWindows(Some(find), &mut search as *mut Search as LPARAM);
+    }
+    if search.best.is_null() {
+        return;
+    }
+
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: the handle was found for this process and `rect` is writable.
+    if unsafe { GetWindowRect(search.best, &mut rect) } == 0 {
+        return;
+    }
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+
+    let mut area = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: the action expects a pointer to a RECT, which `area` is.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            &mut area as *mut RECT as *mut core::ffi::c_void,
+            0,
+        )
+    };
+    if ok == 0 {
+        return;
+    }
+
+    let (x, y) = centered_origin(
+        (area.left, area.top, area.right, area.bottom),
+        width,
+        height,
+    );
+    // SAFETY: the handle belongs to this process and the size flags keep its
+    // current dimensions.
+    unsafe {
+        SetWindowPos(
+            search.best,
+            std::ptr::null_mut(),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn center_popup_window(_window: &slint::Window) {}
 
 /// Ask Windows to draw the title bar in the same theme as the app. Without
 /// this the frame stays dark when the user picks the light theme.
@@ -402,3 +569,19 @@ pub fn set_window_theme(dark: bool) {
 
 #[cfg(not(windows))]
 pub fn set_window_theme(_dark: bool) {}
+
+#[cfg(test)]
+mod tests {
+    use super::centered_origin;
+
+    #[test]
+    fn a_window_is_centred_in_the_work_area() {
+        assert_eq!(centered_origin((0, 0, 1920, 1040), 576, 739), (672, 150));
+        assert_eq!(centered_origin((100, 50, 1300, 850), 400, 200), (500, 350));
+    }
+
+    #[test]
+    fn a_window_larger_than_the_work_area_stays_at_the_top_left() {
+        assert_eq!(centered_origin((0, 0, 800, 600), 1000, 900), (0, 0));
+    }
+}

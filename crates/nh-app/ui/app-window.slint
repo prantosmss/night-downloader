@@ -2,7 +2,7 @@
 // that keeps the app available after the window is closed.
 import { Theme } from "tokens.slint";
 import { ProgressBar, Toast } from "components.slint";
-import { DownloadRow, CategoryRow, SettingRow, GroupRow } from "types.slint";
+import { DownloadRow, CategoryRow, SettingRow, GroupRow, StorageSnapshot } from "types.slint";
 import { DownloadsScreen } from "downloads.slint";
 import { SettingsScreen } from "settings.slint";
 import { AddDialog } from "add-dialog.slint";
@@ -12,6 +12,11 @@ import { SpaceDialog } from "space-dialog.slint";
 // The browser popup lives in its own Slint file; re-export it so the Rust
 // side can build it from this one compiled UI.
 export { QuickWindow } from "quick-window.slint";
+// Per-download windows. Each open window is its own instance, created and
+// updated on the UI thread.
+export { AddWindow } from "add-window.slint";
+export { ProgressWindow } from "progress-window.slint";
+export { DoneWindow } from "done-window.slint";
 
 import "fonts/Inter-Variable.ttf";
 import "fonts/JetBrainsMono-Variable.ttf";
@@ -113,6 +118,8 @@ export component AppWindow inherits Window {
     callback setting-action(string);
     callback clear-filters();
     callback restart-now();
+    // The two live drive readings used by the Storage screen.
+    callback storage-space-ready(StorageSnapshot, StorageSnapshot);
 
     callback browser-cancel();
     callback browser-choose(int);

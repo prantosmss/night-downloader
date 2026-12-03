@@ -65,9 +65,7 @@ AGENT_PROMPT.md             the task prompt for the implementing agent
 ## 4. Key behaviours
 
 ### 4.1 Disk-space safety
-Never reserve or zero-fill the whole file. The engine runs with `--file-allocation=none`, and a test fails if the argument builder ever emits `falloc`, `trunc`, `prealloc`, or another whole-file mode. Before every add, resolve the destination drive and the folder where bytes will be written, read free space off the UI thread, and require the bytes still missing plus the floor. Subtract the space promised to other active downloads on the same drive. Unknown sizes are allowed and covered by the watchdog. Floors are the larger of 10 GB and 10% on the Windows drive, and 1 GB and 2% on other drives; both minimums are configurable under Settings > Storage. If the check fails, nothing is written. Show "Not enough space on C: (needs 45 GB, 37 GB free, 10 GB kept free). Free up space or choose another folder." with Choose folder / Cancel.
-
-While downloads run, poll the drives they use every 250–500 ms, slower when idle. Stop the affected downloads when free space reaches the floor or is within the write rate times two seconds. Pause them through the local control channel with a 2 s confirmation; if the process does not answer, stop it and restart it, restoring downloads on other drives. Mark the rows "Stopped" with the drive and reason and never retry them automatically. Warn once per incident, use a notification-area balloon when the window is hidden, and only offer Resume once the drive is above the floor plus 2 GB. Record findings in `design/notes.md`.
+The space kept free on a drive is the larger of two user settings: a fixed size and a percentage of the drive. There is one pair for the Windows drive (defaults 10 GB and 10%) and one for other drives (defaults 1 GB and 2%). Both live under Settings > Storage. Percentages range from 0 to 50, and 0 turns that rule off. No floor value may be hardcoded outside the `DEFAULT_` constants. Under the percentage, show the live result for the drive in use: "On C: (476 GB) this keeps 48 GB free · 37 GB free now". If the Windows drive result drops below 2 GB, show an amber warning but still allow it. Fail closed: if free space cannot be read, the download is refused with a plain message, in Add, Resume and the watchdog. The resume buffer is a setting, not a constant.
 
 ### 4.2 Downloads
 Multi-connection downloads, pause/resume, queue, categories with save folders, per-file speed limit and a global limit. Download rows show a continuous progress bar with a percentage and a flat status pill (icon + label). Finished rows replace the bar with a success check and a Done pill. Color marks failed (danger), paused/retrying (warning) and done (success). Connection count, when shown, is plain text in the meta line.
@@ -79,6 +77,18 @@ Multi-connection downloads, pause/resume, queue, categories with save folders, p
 Intercept browser downloads, cancel the browser's own, and hand over URL, referrer, cookies, user agent and headers so signed and logged-in links work. Right-click "Download with NH". Rules by file type, minimum size, and site allow/ignore lists. If the app is not running, start it through the host. If that fails, let the browser download normally. A handover opens the Add dialog with the link filled in; nothing starts until the user presses Add. Cancel the browser's own copy in its filename phase so its save-location prompt never appears for a handed-over download; where the browser has no such phase, cancel as soon as the download is created.
 
 The setup installs the add-on files and registers the native host. The app owns the guided connection flow: Settings > Browser > Set up. The dialog first asks the user to open a new tab in their browser, so the browser is already running on the right profile; otherwise Chrome can show its profile picker. Then it opens that browser's extension page and the add-on folder. The user completes the browser's own "Load unpacked" step. When the add-on loads, it sends a small "hello" through the host and the dialog shows "Connected". Do not fake this with UI automation or enterprise policy: Chrome and Edge block silent local extension installs, and a policy would make the app look managed. The manual step goes away when the add-on is in each store.
+
+### 4.5 Download windows
+One window per download, NOT a shared list and NOT a mini copy of the main window. Three windows keyed by download id (gid):
+- **Add window** (one per captured link): probes the link first, then shows editable file name, size, "Resume supported: Yes/No", category, save folder, free space on that drive, and the inline red space-check message before the user presses anything. Option for when the file already exists (rename / replace / show existing).
+  Buttons: Download, Download later, Cancel.
+- **Progress window** (opens on Download): name, link, status, size, downloaded, speed, time left, per-connection parts bar.
+  Buttons: Pause/Resume, Cancel, Hide. Closing or hiding never stops the download. Optional speed limit and "When finished" action.
+- **Done window** (replaces Progress on completion): Open, Open folder, Close, "Don't show this again".
+
+Settings: "Show Add window for browser downloads", "Show progress window", "Show window when finished".
+
+Implementation: each window is its own Slint component instance in a `HashMap<gid, ProgressWindow>` on the UI thread. Update only open windows, drop on close, cap at 8 open windows. The existing quick list stays as the tray's "Download status" view.
 
 ## 5. Design system
 

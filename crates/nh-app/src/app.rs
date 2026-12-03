@@ -39,6 +39,9 @@ const HEARTBEAT_NOTICE: &str = "Downloads aren't responding. Trying to reconnect
 const MOVE_FAILED: &str =
     "The finished file couldn't be moved to its folder. It is still in the unfinished-files folder.";
 const PAUSE_FIRST: &str = "Pause this download before changing its folder.";
+const SPACE_UNKNOWN: &str =
+    "We couldn't check the free space on this drive. Choose another folder or try again.";
+const DRIVE_UNAVAILABLE: &str = "Drive not available";
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const START_ATTEMPTS: usize = 3;
@@ -54,6 +57,16 @@ const PAUSE_CALL: Duration = Duration::from_secs(5);
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Newest rows kept in the small popup. The main window still shows them all.
 const QUICK_ROWS: usize = 8;
+
+/// What to do when the chosen file name is already on disk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExistingFile {
+    /// Keep the existing file and save this one beside it.
+    #[default]
+    Rename,
+    /// Overwrite the existing file.
+    Replace,
+}
 
 /// A link handed to the app, either by the Add dialog or by the browser helper.
 #[derive(Clone, Default)]
@@ -80,6 +93,13 @@ pub struct AddRequest {
     /// Row that this add replaces, so a moved or retried download does not
     /// leave a duplicate behind.
     pub replace_gid: Option<String>,
+    /// The Add window waiting for this request, when there is one.
+    pub key: Option<u64>,
+    /// Add the download but leave it paused.
+    pub paused: bool,
+    /// What to do when the file name already exists. None keeps the saved
+    /// default, which is what retries and folder changes want.
+    pub existing: Option<ExistingFile>,
 }
 
 // Cookies and signed headers are credentials, so they never appear in a log
@@ -99,8 +119,37 @@ impl std::fmt::Debug for AddRequest {
             .field("size", &self.size)
             .field("completed", &self.completed)
             .field("replace_gid", &self.replace_gid)
+            .field("key", &self.key)
+            .field("paused", &self.paused)
+            .field("existing", &self.existing)
             .finish()
     }
+}
+
+/// Everything the Add window shows after the link has been checked. The
+/// original request is kept so the user's choices can be applied on submit.
+#[derive(Clone)]
+pub struct PreparedAdd {
+    pub key: u64,
+    pub request: AddRequest,
+    pub name: String,
+    pub category: String,
+    pub folder: PathBuf,
+    /// Friendly category names and their folders, so changing the category
+    /// can move the save folder with it.
+    pub category_folders: Vec<(String, PathBuf)>,
+    pub size: u64,
+    /// True when the website reported a size, which is what makes a resume
+    /// possible.
+    pub resume: bool,
+    pub free: u64,
+    /// False when the drive could not be read.
+    pub free_read: bool,
+    /// False when the drive cannot hold the file; the window shows why.
+    pub space_ok: bool,
+    pub space_message: Option<String>,
+    /// True when the chosen name is already on disk.
+    pub exists: bool,
 }
 
 /// What happened when a link was handed to the worker.
@@ -138,6 +187,18 @@ impl BackendHandle {
     /// Queue a link for download. Returns false when the worker is gone.
     pub fn add(&self, request: AddRequest) -> bool {
         self.commands.send(Command::Add { request }).is_ok()
+    }
+
+    /// Check a link for the Add window without starting anything.
+    pub fn prepare(&self, key: u64, request: AddRequest) -> bool {
+        self.commands
+            .send(Command::Prepare { key, request })
+            .is_ok()
+    }
+
+    /// Hand a link over as if the browser add-on had sent it.
+    pub fn browser_add(&self, request: AddRequest) -> bool {
+        self.commands.send(Command::BrowserAdd(request)).is_ok()
     }
 
     pub fn apply_settings(&self, settings: Settings) -> bool {
@@ -182,6 +243,16 @@ impl BackendHandle {
 
     pub fn row_show_in_folder(&self, gid: String) -> bool {
         self.commands.send(Command::RowShowInFolder(gid)).is_ok()
+    }
+
+    /// Change one download's speed limit. Zero means no limit.
+    pub fn row_speed_limit(&self, gid: String, bytes_per_second: u64) -> bool {
+        self.commands
+            .send(Command::RowSpeedLimit {
+                gid,
+                bytes_per_second,
+            })
+            .is_ok()
     }
 
     pub fn pause_all(&self) -> bool {
@@ -448,7 +519,8 @@ async fn restore_downloads(client: &RpcClient, settings: &Settings) -> Vec<Downl
         "downloadSpeed",
         "errorCode",
         "dir",
-        "files"
+        "files",
+        "connections"
     ]);
     let calls = [
         ("aria2.tellActive", vec![keys.clone()]),
@@ -576,8 +648,14 @@ pub(crate) enum Command {
     Add {
         request: AddRequest,
     },
-    /// A link from the browser helper. It opens the Add dialog and waits for
-    /// the user to press Add; it never starts a download on its own.
+    /// Check a link and fill in the Add window. Nothing is written and no
+    /// download starts until the user presses Download.
+    Prepare {
+        key: u64,
+        request: AddRequest,
+    },
+    /// A link from the browser helper. It opens the Add window and waits for
+    /// the user to press Download; it never starts a download on its own.
     BrowserAdd(AddRequest),
     ApplySettings(Box<Settings>),
     RowToggle(String),
@@ -595,6 +673,10 @@ pub(crate) enum Command {
     },
     RowOpen(String),
     RowShowInFolder(String),
+    RowSpeedLimit {
+        gid: String,
+        bytes_per_second: u64,
+    },
     PauseAll,
     ResumeAll,
     Refresh,
@@ -621,6 +703,7 @@ async fn run_worker(
     let mut visible = true;
     let mut filter: Option<String> = None;
     let mut incidents = disk::IncidentLog::default();
+    let mut read_health = disk::DriveReadHealth::default();
     let mut last_ok = Instant::now();
     let mut heartbeat_tried = false;
     let mut restart_blocked = false;
@@ -674,7 +757,16 @@ async fn run_worker(
                         }
                     }
                 }
-                if watch_disks(&mut host, &mut downloads, &settings, &ui, &mut incidents).await {
+                if watch_disks(
+                    &mut host,
+                    &mut downloads,
+                    &settings,
+                    &ui,
+                    &mut incidents,
+                    &mut read_health,
+                )
+                .await
+                {
                     last_ok = Instant::now();
                     restarted = true;
                 }
@@ -700,24 +792,61 @@ async fn run_worker(
                             Ok(AddOutcome::Added(download)) => {
                                 info!("download added");
                                 insert_added(&mut downloads, &request, *download);
-                                ui.add_done();
+                                ui.add_done_for(request.key);
                                 ui.set_downloads(&downloads, filter.as_deref());
                                 ui.notify("Download added", 0);
                             }
-                            Ok(AddOutcome::NeedsSpace { message }) => {
-                                ui.space_needed(&message, request);
-                            }
+                            Ok(AddOutcome::NeedsSpace { message }) => match request.key {
+                                Some(key) => ui.add_space_error(key, &message),
+                                None => ui.space_needed(&message, request),
+                            },
                             Err(error) => {
                                 warn!(%error, "adding a download failed");
-                                ui.add_done();
+                                match request.key {
+                                    Some(key) => ui.add_failed_for(key, ADD_FAILED),
+                                    None => ui.add_done(),
+                                }
                                 ui.notify(ADD_FAILED, 2);
+                            }
+                        }
+                    }
+                    Some(Command::Prepare {
+                        key,
+                        request,
+                    }) => {
+                        match prepare(&mut host, &settings, &schema, key, request, &downloads).await {
+                            Ok(prepared) => ui.add_prepared(prepared),
+                            Err(error) => {
+                                warn!(%error, "checking a link for the Add window failed");
+                                ui.add_failed_for(key, ADD_FAILED);
                             }
                         }
                     }
                     Some(Command::BrowserAdd(request)) => {
                         visible = true;
-                        info!("browser download is waiting for confirmation");
-                        ui.browser_add(request);
+                        if settings.show_add_window {
+                            info!("browser download is waiting for confirmation");
+                            ui.browser_add(request);
+                        } else {
+                            // The user asked not to be interrupted. Start the
+                            // browser download straight away.
+                            info!("adding a browser download without the Add window");
+                            let mut request = request;
+                            match add(&mut host, &settings, &schema, &mut request, &downloads).await {
+                                Ok(AddOutcome::Added(download)) => {
+                                    insert_added(&mut downloads, &request, *download);
+                                    ui.set_downloads(&downloads, filter.as_deref());
+                                    ui.notify("Download added", 0);
+                                }
+                                Ok(AddOutcome::NeedsSpace { message }) => {
+                                    ui.space_needed(&message, request);
+                                }
+                                Err(error) => {
+                                    warn!(%error, "adding a browser download failed");
+                                    ui.notify(ADD_FAILED, 2);
+                                }
+                            }
+                        }
                     }
                     Some(Command::ApplySettings(next)) => {
                         let result = match host.client() {
@@ -881,6 +1010,26 @@ async fn run_worker(
                     Some(Command::RowShowInFolder(gid)) => {
                         open_row(&downloads, &gid, true, &ui).await;
                     }
+                    Some(Command::RowSpeedLimit { gid, bytes_per_second }) => {
+                        if let Ok(client) = host.client() {
+                            let mut options = Map::new();
+                            options.insert(
+                                "max-download-limit".to_owned(),
+                                json!(bytes_per_second.to_string()),
+                            );
+                            if let Err(error) = client
+                                .call_timeout(
+                                    "aria2.changeOption",
+                                    vec![json!(gid), Value::Object(options)],
+                                    SHORT_CALL,
+                                )
+                                .await
+                            {
+                                warn!(%error, "changing a download speed limit failed");
+                                ui.notify(ACTION_FAILED, 2);
+                            }
+                        }
+                    }
                     Some(Command::PauseAll) => {
                         if let Ok(client) = host.client() {
                             if let Err(error) = client.call_timeout("aria2.pauseAll", Vec::new(), SHORT_CALL).await {
@@ -943,18 +1092,15 @@ async fn run_worker(
     host.stop().await;
 }
 
-/// Add a download, after checking that its drive can hold it. Nothing is
-/// written before the check passes.
-async fn add(
-    host: &mut EngineHost,
-    settings: &Settings,
-    schema: &[OptionDef],
-    request: &mut AddRequest,
-    downloads: &[Download],
-) -> Result<AddOutcome> {
-    if !model::is_supported_link(&request.url) {
-        bail!("unsupported link");
-    }
+/// Where a request will finish and where its bytes will be written.
+struct Target {
+    filename: String,
+    category: String,
+    finished_folder: PathBuf,
+    write_folder: PathBuf,
+}
+
+fn resolve_target(settings: &Settings, request: &AddRequest) -> Target {
     let filename = request
         .filename
         .as_deref()
@@ -977,6 +1123,32 @@ async fn add(
             settings.partial_folder.clone()
         }
     });
+    Target {
+        filename,
+        category,
+        finished_folder,
+        write_folder,
+    }
+}
+
+/// Add a download, after checking that its drive can hold it. Nothing is
+/// written before the check passes.
+async fn add(
+    host: &mut EngineHost,
+    settings: &Settings,
+    schema: &[OptionDef],
+    request: &mut AddRequest,
+    downloads: &[Download],
+) -> Result<AddOutcome> {
+    if !model::is_supported_link(&request.url) {
+        bail!("unsupported link");
+    }
+    let Target {
+        filename,
+        category,
+        finished_folder,
+        write_folder,
+    } = resolve_target(settings, request);
     std::fs::create_dir_all(&finished_folder)
         .with_context(|| format!("creating {}", finished_folder.display()))?;
     std::fs::create_dir_all(&write_folder)
@@ -1007,20 +1179,16 @@ async fn add(
         .as_deref()
         .map(|gid| moving_bytes(downloads, gid, &write_folder))
         .unwrap_or(0);
-    if let Some(verdict) = preflight_folder(
+    let verdict = preflight_folder(
         &write_folder,
         total.saturating_add(moving),
         request.completed,
         promised,
         &settings.disk_policy(),
     )
-    .await
-    {
-        if !verdict.ok {
-            return Ok(AddOutcome::NeedsSpace {
-                message: disk::space_message(&verdict),
-            });
-        }
+    .await;
+    if let Some(message) = space_refusal(verdict.as_ref()) {
+        return Ok(AddOutcome::NeedsSpace { message });
     }
 
     if let Some(old_gid) = request.replace_gid.as_deref() {
@@ -1058,6 +1226,13 @@ async fn add(
     let Some(gid) = gid.as_str() else {
         bail!("the component returned no identifier");
     };
+    if request.paused {
+        // A download added with "Download later" should not move until the
+        // user resumes it. The pause lands immediately after the add.
+        let _ = client
+            .call_timeout("aria2.pause", vec![json!(gid)], SHORT_CALL)
+            .await;
+    }
     let mut download = Download::new(gid.to_owned(), filename, category);
     download.url = request.url.clone();
     download.folder = Some(finished_folder.display().to_string());
@@ -1067,6 +1242,86 @@ async fn add(
     download.total = total;
     download.completed = request.completed.min(total);
     Ok(AddOutcome::Added(Box::new(download)))
+}
+
+/// Check a link for the Add window: suggested name, size, resume support,
+/// free space and whether the file is already there. Nothing is written.
+async fn prepare(
+    host: &mut EngineHost,
+    settings: &Settings,
+    schema: &[OptionDef],
+    key: u64,
+    mut request: AddRequest,
+    downloads: &[Download],
+) -> Result<PreparedAdd> {
+    if !model::is_supported_link(&request.url) {
+        bail!("unsupported link");
+    }
+    let Target {
+        filename,
+        category,
+        finished_folder,
+        write_folder,
+    } = resolve_target(settings, &request);
+    let client = host.client()?;
+    let total = match request.size {
+        Some(size) => size,
+        None => {
+            let probed = probe_size(client, settings, schema, &request, &filename, &write_folder)
+                .await
+                .unwrap_or(0);
+            if probed > 0 {
+                request.size = Some(probed);
+            }
+            probed
+        }
+    };
+    let promised = promised_bytes(downloads, &write_folder, "");
+    let verdict = preflight_folder(
+        &write_folder,
+        total,
+        request.completed,
+        promised,
+        &settings.disk_policy(),
+    )
+    .await;
+    let (free, free_read, space_ok, space_message) = match verdict.as_ref() {
+        Some(verdict) => (
+            verdict.free,
+            true,
+            verdict.ok,
+            if verdict.ok {
+                None
+            } else {
+                Some(disk::space_message(verdict))
+            },
+        ),
+        None => (0, false, false, Some(SPACE_UNKNOWN.to_owned())),
+    };
+    let check_path = finished_folder.join(&filename);
+    let exists = tokio::task::spawn_blocking(move || check_path.exists())
+        .await
+        .unwrap_or(false);
+    let category_folders = settings
+        .categories
+        .iter()
+        .map(|entry| (entry.name.clone(), entry.folder.clone()))
+        .collect();
+    Ok(PreparedAdd {
+        key,
+        request,
+        name: filename,
+        category,
+        folder: finished_folder,
+        category_folders,
+        size: total,
+        resume: total > 0,
+        free,
+        free_read,
+        space_ok,
+        space_message,
+        exists,
+    })
 }
 
 /// Ask the website for the file size without writing a byte. A dry run
@@ -1164,6 +1419,35 @@ async fn probe_size(
         Some(size)
     } else {
         None
+    }
+}
+
+/// A missing answer from the drive is a refusal, never a pass. `None` means
+/// the free-space read failed, which must stop the add just like a full drive.
+fn space_refusal(verdict: Option<&disk::SpaceVerdict>) -> Option<String> {
+    match verdict {
+        Some(verdict) if verdict.ok => None,
+        Some(verdict) => Some(disk::space_message(verdict)),
+        None => Some(SPACE_UNKNOWN.to_owned()),
+    }
+}
+
+/// A stopped download may only resume when the full preflight passes and the
+/// configured resume buffer has come back. A failed read is a refusal.
+fn resume_space_check(
+    verdict: Option<&disk::SpaceVerdict>,
+    buffer: u64,
+) -> std::result::Result<(), String> {
+    match verdict {
+        None => Err(SPACE_UNKNOWN.to_owned()),
+        Some(verdict) if !verdict.ok => Err(format!(
+            "There still isn't enough free space on {}.",
+            verdict.drive
+        )),
+        Some(verdict) if !disk::resume_allowed(verdict.free, verdict.floor, buffer) => Err(
+            format!("There still isn't enough free space on {}.", verdict.drive),
+        ),
+        Some(_) => Ok(()),
     }
 }
 
@@ -1368,15 +1652,14 @@ async fn resume_row(
         .active_folder()
         .map(PathBuf::from)
         .context("the download has no folder")?;
-    let verdict = preflight_folder(&folder, 0, 0, 0, &settings.disk_policy()).await;
-    if let Some(verdict) = &verdict {
-        if !disk::resume_allowed(verdict.free, verdict.floor) {
-            ui.notify(
-                &format!("There still isn't enough free space on {}.", verdict.drive),
-                1,
-            );
-            return Ok(());
-        }
+    let policy = settings.disk_policy();
+    let total = downloads[index].total;
+    let completed = downloads[index].completed;
+    let promised = promised_bytes(downloads, &folder, gid);
+    let verdict = preflight_folder(&folder, total, completed, promised, &policy).await;
+    if let Err(message) = resume_space_check(verdict.as_ref(), policy.resume_buffer) {
+        ui.notify(&message, 1);
+        return Ok(());
     }
     let client = host.client()?;
     client
@@ -1385,6 +1668,7 @@ async fn resume_row(
     let drive = downloads[index].stopped_drive.clone().unwrap_or_default();
     downloads[index].state = State::Queued;
     downloads[index].stopped_drive = None;
+    downloads[index].stop_reason = None;
     downloads[index].can_resume = false;
     incidents.clear(&drive);
     Ok(())
@@ -1545,9 +1829,10 @@ async fn watch_disks(
     settings: &Settings,
     ui: &UiUpdater,
     incidents: &mut disk::IncidentLog,
+    read_health: &mut disk::DriveReadHealth,
 ) -> bool {
     let policy = settings.disk_policy();
-    let mut drives: BTreeMap<PathBuf, (String, u64, Vec<String>)> = BTreeMap::new();
+    let mut drives: BTreeMap<PathBuf, (String, Vec<String>)> = BTreeMap::new();
     for download in downloads.iter() {
         let writing = matches!(
             download.state,
@@ -1564,62 +1849,54 @@ async fn watch_disks(
         };
         let entry = drives
             .entry(root.clone())
-            .or_insert_with(|| (disk::drive_label(&root), 0, Vec::new()));
+            .or_insert_with(|| (disk::drive_label(&root), Vec::new()));
         if writing {
-            entry.1 = entry.1.saturating_add(download.speed);
-            entry.2.push(download.gid.clone());
+            entry.1.push(download.gid.clone());
         }
     }
 
     let mut restarted = false;
-    for (root, (label, rate, affected)) in drives {
+    for (root, (label, affected)) in drives {
         let Some(space) = volume_space(root.clone()).await else {
+            // One failed read is often a temporary lock. Three in a row means
+            // the drive is gone, so stop its downloads and say why.
+            if read_health.failed(&label) {
+                if stop_drive(
+                    host,
+                    downloads,
+                    &label,
+                    &affected,
+                    Some(DRIVE_UNAVAILABLE),
+                    ui,
+                    incidents,
+                    false,
+                )
+                .await
+                {
+                    restarted = true;
+                }
+                for download in downloads.iter_mut() {
+                    if download.state == State::Stopped
+                        && download.stopped_drive.as_deref() == Some(label.as_str())
+                    {
+                        download.can_resume = false;
+                    }
+                }
+                ui.set_downloads(downloads, ui.filter().as_deref());
+            }
             continue;
         };
+        read_health.ok(&label);
         let floor = policy.floor_for(&root, space.total);
 
-        if !affected.is_empty() && disk::low_space(space.free, floor, rate) {
-            let answered = match host.client() {
-                Ok(client) => {
-                    let _ = client
-                        .call_timeout("aria2.saveSession", Vec::new(), SHORT_CALL)
-                        .await;
-                    pause_with(
-                        &affected,
-                        |gid| {
-                            let call =
-                                client.call_timeout("aria2.pause", vec![json!(gid)], PAUSE_CALL);
-                            async move { call.await.map(|_| ()) }
-                        },
-                        PAUSE_TIMEOUT,
-                    )
-                    .await
-                }
-                Err(_) => false,
-            };
-            // A closed channel or a dead child is not an answer, even though
-            // the call itself returned an error.
-            let responsive = answered && !host.session_dead();
-            if !responsive {
-                warn!(%label, "downloads stopped answering; restarting");
-                if restart_host(host, downloads, &label, ui).await {
-                    restarted = true;
-                } else {
-                    ui.notify(STARTUP_NOTICE, 2);
-                }
-            }
-            for download in downloads.iter_mut() {
-                if affected.iter().any(|gid| gid == &download.gid) {
-                    download.state = State::Stopped;
-                    download.stopped_drive = Some(label.clone());
-                    download.can_resume = false;
-                    download.speed = 0;
-                }
-            }
-            if incidents.warn(&label) {
-                ui.space_alert(&label);
-            }
-            ui.set_downloads(downloads, ui.filter().as_deref());
+        if !affected.is_empty()
+            && disk::low_space(space.free, floor)
+            && stop_drive(
+                host, downloads, &label, &affected, None, ui, incidents, true,
+            )
+            .await
+        {
+            restarted = true;
         }
 
         let stopped: Vec<usize> = downloads
@@ -1632,7 +1909,7 @@ async fn watch_disks(
             .map(|(index, _)| index)
             .collect();
         if !stopped.is_empty() {
-            let allowed = disk::resume_allowed(space.free, floor);
+            let allowed = disk::resume_allowed(space.free, floor, policy.resume_buffer);
             for index in stopped {
                 downloads[index].can_resume = allowed;
             }
@@ -1642,6 +1919,70 @@ async fn watch_disks(
             ui.set_downloads(downloads, ui.filter().as_deref());
         }
     }
+    restarted
+}
+
+/// Pause a drive's downloads and mark their rows stopped. The reason is plain
+/// text for the row; `None` means the drive is full and the row names it.
+#[allow(clippy::too_many_arguments)]
+async fn stop_drive(
+    host: &mut EngineHost,
+    downloads: &mut [Download],
+    label: &str,
+    gids: &[String],
+    reason: Option<&str>,
+    ui: &UiUpdater,
+    incidents: &mut disk::IncidentLog,
+    low_space: bool,
+) -> bool {
+    let mut restarted = false;
+    if !gids.is_empty() {
+        let answered = match host.client() {
+            Ok(client) => {
+                let _ = client
+                    .call_timeout("aria2.saveSession", Vec::new(), SHORT_CALL)
+                    .await;
+                pause_with(
+                    gids,
+                    |gid| {
+                        let call = client.call_timeout("aria2.pause", vec![json!(gid)], PAUSE_CALL);
+                        async move { call.await.map(|_| ()) }
+                    },
+                    PAUSE_TIMEOUT,
+                )
+                .await
+            }
+            Err(_) => false,
+        };
+        // A closed channel or a dead child is not an answer, even though the
+        // call itself returned an error.
+        let responsive = answered && !host.session_dead();
+        if !responsive {
+            warn!(%label, "downloads stopped answering; restarting");
+            if restart_host(host, downloads, label, ui).await {
+                restarted = true;
+            } else {
+                ui.notify(STARTUP_NOTICE, 2);
+            }
+        }
+    }
+    for download in downloads.iter_mut() {
+        if gids.iter().any(|gid| gid == &download.gid) {
+            download.state = State::Stopped;
+            download.stopped_drive = Some(label.to_owned());
+            download.stop_reason = reason.map(str::to_owned);
+            download.can_resume = false;
+            download.speed = 0;
+        }
+    }
+    if incidents.warn(label) {
+        if low_space {
+            ui.space_alert(label);
+        } else {
+            ui.drive_unavailable(label);
+        }
+    }
+    ui.set_downloads(downloads, ui.filter().as_deref());
     restarted
 }
 
@@ -1816,6 +2157,19 @@ fn download_options(
         if engine::is_allowed_startup_option(&name) {
             options.insert(name, json!(value));
         }
+    }
+    // The Add window's answer about an existing file wins over the saved
+    // default. Rename keeps both files; Replace overwrites the old one.
+    match request.existing {
+        Some(ExistingFile::Rename) => {
+            options.insert("allow-overwrite".to_owned(), json!("false"));
+            options.insert("auto-file-renaming".to_owned(), json!("true"));
+        }
+        Some(ExistingFile::Replace) => {
+            options.insert("allow-overwrite".to_owned(), json!("true"));
+            options.insert("auto-file-renaming".to_owned(), json!("false"));
+        }
+        None => {}
     }
     if let Some(referrer) = request.referrer.as_deref().filter(|text| !text.is_empty()) {
         options.insert("referer".to_owned(), json!(referrer));
@@ -2047,7 +2401,8 @@ async fn refresh(
                 "completedLength",
                 "downloadSpeed",
                 "errorCode",
-                "files"
+                "files",
+                "connections"
             ]),
         ];
         match client
@@ -2143,9 +2498,16 @@ fn apply_status(download: &mut Download, value: &Value) {
         }
         download.state = state;
     }
-    download.total = number(value.get("totalLength"));
+    let total = number(value.get("totalLength"));
+    // A download added with "Download later" is paused before the component
+    // reports a length. Keep the size the Add window already learned instead
+    // of replacing it with zero.
+    if total > 0 || download.total == 0 {
+        download.total = total;
+    }
     download.completed = number(value.get("completedLength"));
     download.speed = number(value.get("downloadSpeed"));
+    download.connections = number(value.get("connections")) as usize;
     download.error_code = number(value.get("errorCode"));
 
     if download.state == State::Complete {
@@ -2423,6 +2785,8 @@ impl UiUpdater {
         };
         let total_downloads = downloads.len() as i32;
         let (quick_running, quick_queued, quick_paused, quick_failed) = quick_counts(&quick_rows);
+        let window_downloads = downloads.to_vec();
+        let window_progress = progress_values.clone();
 
         let weak = self.ui.clone();
         let quick = self.quick.clone();
@@ -2459,6 +2823,7 @@ impl UiUpdater {
                 quick.set_paused_count(quick_paused);
                 quick.set_failed_count(quick_failed);
             }
+            crate::windows::sync(&window_downloads, &window_progress);
         });
         if let Err(error) = result {
             debug!(%error, "could not send a download update to the window");
@@ -2488,10 +2853,16 @@ impl UiUpdater {
     /// The add dialog has done its job. Close it and forget any parked
     /// browser details so they cannot follow a later, unrelated add.
     fn add_done(&self) {
+        self.add_done_for(None);
+    }
+
+    /// Close the Add window that asked for this request, if there is one.
+    fn add_done_for(&self, key: Option<u64>) {
         let weak = self.ui.clone();
         let quick = self.quick.clone();
         let pending_add = self.pending_add.clone();
         let result = slint::invoke_from_event_loop(move || {
+            crate::windows::close_add(key);
             if let Ok(mut slot) = pending_add.lock() {
                 *slot = None;
             }
@@ -2507,6 +2878,40 @@ impl UiUpdater {
         });
         if let Err(error) = result {
             debug!(%error, "could not close the add dialog");
+        }
+    }
+
+    /// The checked details for the Add window are ready.
+    fn add_prepared(&self, prepared: PreparedAdd) {
+        let result = slint::invoke_from_event_loop(move || {
+            crate::windows::add_prepared(prepared);
+        });
+        if let Err(error) = result {
+            debug!(%error, "could not fill in the Add window");
+        }
+    }
+
+    /// The link could not be checked. Keep the Add window open so the user
+    /// can correct the link or cancel.
+    fn add_failed_for(&self, key: u64, message: &str) {
+        let message = message.to_owned();
+        let result = slint::invoke_from_event_loop(move || {
+            crate::windows::add_failed(key, &message);
+        });
+        if let Err(error) = result {
+            debug!(%error, "could not report the Add window failure");
+        }
+    }
+
+    /// The drive is too full. Show the reason inside the Add window instead
+    /// of opening a second dialog.
+    fn add_space_error(&self, key: u64, message: &str) {
+        let message = message.to_owned();
+        let result = slint::invoke_from_event_loop(move || {
+            crate::windows::add_space_error(key, &message);
+        });
+        if let Err(error) = result {
+            debug!(%error, "could not report the space check");
         }
     }
 
@@ -2566,6 +2971,31 @@ impl UiUpdater {
         });
         if let Err(error) = result {
             debug!(%error, "could not show the disk warning");
+        }
+    }
+
+    /// A drive could not be read three times in a row. The affected rows are
+    /// already stopped; this says why and warns once.
+    fn drive_unavailable(&self, drive: &str) {
+        let message = format!("{DRIVE_UNAVAILABLE} · downloads on {drive} are stopped.");
+        let tray = message.clone();
+        let weak = self.ui.clone();
+        let quick = self.quick.clone();
+        let result = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_space_message(message.clone().into());
+                ui.set_space_tone(2);
+                if !ui.window().is_visible() {
+                    platform::tray_notice(DRIVE_UNAVAILABLE, &tray);
+                }
+            }
+            if let Some(quick) = quick.upgrade() {
+                quick.set_notice_tone(2);
+                quick.set_notice(message.into());
+            }
+        });
+        if let Err(error) = result {
+            debug!(%error, "could not show the drive warning");
         }
     }
 
@@ -2633,44 +3063,22 @@ impl UiUpdater {
         }
     }
 
-    /// A browser download is ready to add. Park the signed-in details and open
-    /// the small popup with the link filled in; nothing starts until Add. The
-    /// main window stays exactly as it is, so a handoff never yanks the user
-    /// into the full app.
+    /// A browser download is ready to add. Hand it to the Add window with the
+    /// signed-in details; nothing starts until the user presses Download.
     fn browser_add(&self, request: AddRequest) {
         let weak = self.ui.clone();
-        let quick = self.quick.clone();
-        let pending_add = self.pending_add.clone();
-        let url = request.url.clone();
         let result = slint::invoke_from_event_loop(move || {
-            if let Ok(mut slot) = pending_add.lock() {
-                *slot = Some(request);
-            }
             let Some(ui) = weak.upgrade() else { return };
             // A handoff owns the add flow from here. Close the main dialog so
-            // two forms cannot fight over the same pending details.
+            // two forms cannot fight over the same link.
             ui.set_add_open(false);
             ui.set_add_url("".into());
             ui.set_add_error("".into());
-            let Some(quick) = quick.upgrade() else { return };
-            quick.set_dark(ui.get_dark());
-            quick.set_motion(ui.get_motion());
-            quick.set_categories(ui.get_categories());
-            quick.set_mode(0);
-            quick.set_add_url(url.into());
-            quick.set_add_error("".into());
-            quick.set_selected_category("".into());
-            quick.set_from_browser(true);
-            quick.set_notice("".into());
-            if !quick.window().is_visible() {
-                if let Err(error) = quick.show() {
-                    debug!(%error, "the download popup could not be shown");
-                }
-                crate::platform::place_popup_window();
-            }
+            let categories = ui.get_categories().iter().collect();
+            crate::windows::open_add(request, categories);
         });
         if let Err(error) = result {
-            debug!(%error, "could not ask the popup to add a browser download");
+            debug!(%error, "could not ask the Add window to show a browser download");
         }
     }
 
@@ -2733,6 +3141,23 @@ mod tests {
         );
         assert_eq!(download.state, State::Complete);
         assert_eq!(download.progress(), 1.0);
+    }
+
+    #[test]
+    fn a_paused_download_keeps_the_size_the_add_window_learned() {
+        let mut download = Download::new("1".into(), "file.bin".into(), "Other");
+        download.total = 20 * 1024 * 1024;
+        apply_status(
+            &mut download,
+            &json!({
+                "status": "paused",
+                "totalLength": "0",
+                "completedLength": "0",
+                "downloadSpeed": "0"
+            }),
+        );
+        assert_eq!(download.state, State::Paused);
+        assert_eq!(download.total, 20 * 1024 * 1024);
     }
 
     #[test]
@@ -2888,6 +3313,71 @@ mod tests {
         assert!(row.can_resume);
         assert!(!row.can_delete);
         assert!(download.meta_text().contains("Not enough space on C:"));
+    }
+
+    #[test]
+    fn an_unreadable_drive_refuses_the_add() {
+        assert_eq!(space_refusal(None), Some(SPACE_UNKNOWN.to_owned()));
+
+        let bad = disk::SpaceVerdict {
+            drive: "C:".into(),
+            remaining: 45 * 1024 * 1024 * 1024,
+            free: 37 * 1024 * 1024 * 1024,
+            floor: 10 * 1024 * 1024 * 1024,
+            promised: 0,
+            available: 37 * 1024 * 1024 * 1024,
+            needed: 55 * 1024 * 1024 * 1024,
+            ok: false,
+        };
+        assert!(space_refusal(Some(&bad))
+            .expect("refused")
+            .contains("Not enough space"));
+
+        let good = disk::SpaceVerdict { ok: true, ..bad };
+        assert_eq!(space_refusal(Some(&good)), None);
+    }
+
+    #[test]
+    fn resume_refuses_a_failed_read_a_full_drive_and_a_thin_buffer() {
+        let floor = 10 * 1024 * 1024 * 1024;
+        let buffer = 2 * 1024 * 1024 * 1024;
+        assert_eq!(
+            resume_space_check(None, buffer),
+            Err(SPACE_UNKNOWN.to_owned())
+        );
+
+        let full = disk::SpaceVerdict {
+            drive: "C:".into(),
+            remaining: 5,
+            free: floor,
+            floor,
+            promised: 0,
+            available: floor,
+            needed: floor + 5,
+            ok: false,
+        };
+        assert!(resume_space_check(Some(&full), buffer).is_err());
+
+        let thin = disk::SpaceVerdict { ok: true, ..full };
+        assert!(resume_space_check(Some(&thin), buffer).is_err());
+
+        let ready = disk::SpaceVerdict {
+            free: floor + buffer + 1,
+            available: floor + buffer + 1,
+            ..thin
+        };
+        assert_eq!(resume_space_check(Some(&ready), buffer), Ok(()));
+    }
+
+    #[test]
+    fn a_drive_that_is_not_available_has_its_own_reason() {
+        let mut download = Download::new("1".into(), "film.mkv".into(), "Video");
+        download.state = State::Stopped;
+        download.stopped_drive = Some("C:".to_owned());
+        download.stop_reason = Some(DRIVE_UNAVAILABLE.to_owned());
+        let row = download_row(&download, 0.4);
+        assert_eq!(row.stop_reason, DRIVE_UNAVAILABLE);
+        assert_eq!(download.meta_text(), DRIVE_UNAVAILABLE);
     }
 
     #[test]
@@ -3049,5 +3539,81 @@ mod tests {
         let summary = list_summary([&stopped, &done]);
         assert!(summary.contains("1 stopped"));
         assert!(summary.contains("1 completed"));
+    }
+
+    #[test]
+    fn a_target_uses_the_category_folder_unless_one_was_chosen() {
+        let settings = Settings::default();
+        let request = AddRequest {
+            url: "https://example.com/clip.mp4".to_owned(),
+            category: Some("Video".to_owned()),
+            filename: Some("clip.mp4".to_owned()),
+            ..AddRequest::default()
+        };
+        let target = resolve_target(&settings, &request);
+        assert_eq!(target.filename, "clip.mp4");
+        assert_eq!(target.category, "Video");
+        assert_eq!(target.finished_folder, settings.folder_for("Video"));
+        assert_eq!(target.write_folder, target.finished_folder);
+
+        let chosen = std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join("chosen");
+        let request = AddRequest {
+            folder: Some(chosen.clone()),
+            write_folder: Some(chosen.clone()),
+            ..request
+        };
+        let target = resolve_target(&settings, &request);
+        assert_eq!(target.finished_folder, chosen);
+        assert_eq!(target.write_folder, chosen);
+    }
+
+    #[test]
+    fn existing_file_choices_override_the_saved_defaults() {
+        let schema = settings::load_embedded().expect("schema");
+        let settings = Settings::default();
+        let folder = std::env::temp_dir();
+
+        let request = AddRequest {
+            existing: Some(ExistingFile::Rename),
+            ..AddRequest::default()
+        };
+        let options = download_options(&settings, &schema, &request, &folder, "file.bin", false);
+        assert_eq!(
+            options.get("allow-overwrite").and_then(Value::as_str),
+            Some("false")
+        );
+        assert_eq!(
+            options.get("auto-file-renaming").and_then(Value::as_str),
+            Some("true")
+        );
+
+        let request = AddRequest {
+            existing: Some(ExistingFile::Replace),
+            ..request
+        };
+        let options = download_options(&settings, &schema, &request, &folder, "file.bin", false);
+        assert_eq!(
+            options.get("allow-overwrite").and_then(Value::as_str),
+            Some("true")
+        );
+        assert_eq!(
+            options.get("auto-file-renaming").and_then(Value::as_str),
+            Some("false")
+        );
+
+        // Retries and folder changes keep the saved default.
+        let request = AddRequest {
+            existing: None,
+            ..request
+        };
+        let options = download_options(&settings, &schema, &request, &folder, "file.bin", false);
+        let saved_overwrite =
+            settings::find(&schema, "allow-overwrite").map(|def| settings.value(def));
+        assert_eq!(
+            options.get("allow-overwrite").and_then(Value::as_str),
+            saved_overwrite
+        );
     }
 }

@@ -7,23 +7,25 @@
 //! Everything here except [`SystemSpace`] is pure logic so it can be tested
 //! with a fake drive.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-/// Space kept free on the Windows drive, in bytes, unless the drive is small
-/// enough that ten percent is larger.
+/// Space kept free on the Windows drive, in bytes, unless the percentage is
+/// larger.
 pub const DEFAULT_SYSTEM_FLOOR: u64 = 10 * 1024 * 1024 * 1024;
 /// Space kept free on every other drive, in bytes.
 pub const DEFAULT_OTHER_FLOOR: u64 = 1024 * 1024 * 1024;
 /// Ten percent of the Windows drive.
-pub const SYSTEM_FLOOR_PERCENT: u64 = 10;
+pub const DEFAULT_SYSTEM_PERCENT: u8 = 10;
 /// Two percent of any other drive.
-pub const OTHER_FLOOR_PERCENT: u64 = 2;
+pub const DEFAULT_OTHER_PERCENT: u8 = 2;
+/// The largest share of a drive the user may keep free.
+pub const MAX_KEEP_FREE_PERCENT: u8 = 50;
 /// Room that must come back before a stopped download may resume.
-pub const HYSTERESIS_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-/// How far ahead the write rate is projected.
-pub const PROJECTION_SECONDS: u64 = 2;
+pub const DEFAULT_RESUME_BUFFER: u64 = 2 * 1024 * 1024 * 1024;
+/// How many failed drive reads in a row stop that drive's downloads.
+pub const READ_FAILURE_LIMIT: u8 = 3;
 
 /// How often drives are checked while work is moving.
 pub const ACTIVE_POLL: std::time::Duration = std::time::Duration::from_millis(400);
@@ -84,11 +86,22 @@ pub fn is_system_drive(root: &Path) -> bool {
     drive_label(root).eq_ignore_ascii_case(system.trim_end_matches(['\\', '/']))
 }
 
+/// The root of the volume Windows runs from, for reading its live space.
+pub fn system_drive_root() -> PathBuf {
+    let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned());
+    let mut root = PathBuf::from(system.trim_end_matches(['\\', '/']));
+    root.push(std::path::MAIN_SEPARATOR.to_string());
+    root
+}
+
 /// User-chosen minimums. The percentage rule is applied on top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskPolicy {
     pub system_floor: u64,
     pub other_floor: u64,
+    pub system_percent: u8,
+    pub other_percent: u8,
+    pub resume_buffer: u64,
 }
 
 impl Default for DiskPolicy {
@@ -96,19 +109,33 @@ impl Default for DiskPolicy {
         Self {
             system_floor: DEFAULT_SYSTEM_FLOOR,
             other_floor: DEFAULT_OTHER_FLOOR,
+            system_percent: DEFAULT_SYSTEM_PERCENT,
+            other_percent: DEFAULT_OTHER_PERCENT,
+            resume_buffer: DEFAULT_RESUME_BUFFER,
         }
     }
 }
 
 impl DiskPolicy {
-    /// The larger of the configured minimum and the share of the volume.
+    /// The larger of the configured size and the share of the Windows drive.
+    pub fn system_floor_for(&self, total: u64) -> u64 {
+        self.system_floor
+            .max(total.saturating_mul(self.system_percent as u64) / 100)
+    }
+
+    /// The larger of the configured size and the share of any other drive.
+    pub fn other_floor_for(&self, total: u64) -> u64 {
+        self.other_floor
+            .max(total.saturating_mul(self.other_percent as u64) / 100)
+    }
+
+    /// The larger of the configured size and the share of the volume. A zero
+    /// size or a zero share simply leaves the other rule in charge.
     pub fn floor_for(&self, root: &Path, total: u64) -> u64 {
         if is_system_drive(root) {
-            self.system_floor
-                .max(total.saturating_mul(SYSTEM_FLOOR_PERCENT) / 100)
+            self.system_floor_for(total)
         } else {
-            self.other_floor
-                .max(total.saturating_mul(OTHER_FLOOR_PERCENT) / 100)
+            self.other_floor_for(total)
         }
     }
 }
@@ -139,8 +166,8 @@ pub struct SpaceVerdict {
     pub ok: bool,
 }
 
-/// Decide whether a download fits. An unknown size is allowed; the watchdog
-/// covers it once bytes start moving.
+/// Decide whether a download fits. An unknown size still needs room above the
+/// kept-free floor; the watchdog covers the bytes once they start moving.
 pub fn preflight(
     source: &dyn SpaceSource,
     policy: &DiskPolicy,
@@ -153,7 +180,7 @@ pub fn preflight(
     let remaining = request.total.saturating_sub(request.completed);
     let needed = remaining.saturating_add(floor);
     let available = space.free.saturating_sub(request.promised);
-    let ok = request.total == 0 || available > needed;
+    let ok = available > needed;
     Ok(SpaceVerdict {
         drive: drive_label(&root),
         remaining,
@@ -176,6 +203,15 @@ pub fn space_message(verdict: &SpaceVerdict) -> String {
     } else {
         String::new()
     };
+    if verdict.remaining == 0 {
+        return format!(
+            "Not enough free space on {} ({} free, {} kept free{}). Free up space or choose another folder.",
+            verdict.drive,
+            crate::model::human_bytes(verdict.free),
+            crate::model::human_bytes(verdict.floor),
+            promised,
+        );
+    }
     format!(
         "Not enough space on {} (needs {}, {} free, {} kept free{}). Free up space or choose another folder.",
         verdict.drive,
@@ -186,15 +222,45 @@ pub fn space_message(verdict: &SpaceVerdict) -> String {
     )
 }
 
-/// True when the drive is at, or about to reach, its floor.
-pub fn low_space(free: u64, floor: u64, write_rate: u64) -> bool {
-    let headroom = free.saturating_sub(floor);
-    free <= floor || headroom <= write_rate.saturating_mul(PROJECTION_SECONDS)
+/// True when the drive is at its floor.
+pub fn low_space(free: u64, floor: u64) -> bool {
+    free <= floor
 }
 
 /// True when enough space came back to let a stopped download resume.
-pub fn resume_allowed(free: u64, floor: u64) -> bool {
-    free > floor.saturating_add(HYSTERESIS_BYTES)
+pub fn resume_allowed(free: u64, floor: u64, buffer: u64) -> bool {
+    free > floor.saturating_add(buffer)
+}
+
+/// Remembers consecutive failed reads per drive. The third failure in a row
+/// asks the caller to stop that drive's downloads; one good read clears it.
+#[derive(Debug, Default)]
+pub struct DriveReadHealth {
+    failures: BTreeMap<String, u8>,
+}
+
+impl DriveReadHealth {
+    /// Record a failed read. True only on the third failure in a row.
+    pub fn failed(&mut self, drive: &str) -> bool {
+        let count = self.failures.entry(drive.to_owned()).or_insert(0);
+        *count = count.saturating_add(1);
+        if *count >= READ_FAILURE_LIMIT {
+            *count = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Record a good read and forget earlier failures.
+    pub fn ok(&mut self, drive: &str) {
+        self.failures.remove(drive);
+    }
+
+    #[cfg(test)]
+    pub fn count(&self, drive: &str) -> u8 {
+        self.failures.get(drive).copied().unwrap_or(0)
+    }
 }
 
 /// Remaining bytes for a download. Unknown sizes count as zero.
@@ -421,11 +487,11 @@ mod tests {
     }
 
     #[test]
-    fn the_floor_differs_for_the_windows_drive_and_other_drives() {
+    fn the_floor_is_the_larger_of_size_and_percent() {
         let policy = DiskPolicy::default();
         let system = Path::new("C:/");
         let other = Path::new("D:/");
-        // Large drives: the percentage wins over the configured minimum.
+        // Large drives: the percentage wins over the configured size.
         assert_eq!(
             policy.floor_for(system, 500 * 1024 * 1024 * 1024),
             50 * 1024 * 1024 * 1024
@@ -434,7 +500,7 @@ mod tests {
             policy.floor_for(other, 500 * 1024 * 1024 * 1024),
             10 * 1024 * 1024 * 1024
         );
-        // Smaller drives: the configured minimum wins.
+        // Smaller drives: the configured size wins.
         assert_eq!(
             policy.floor_for(system, 50 * 1024 * 1024 * 1024),
             DEFAULT_SYSTEM_FLOOR
@@ -447,52 +513,114 @@ mod tests {
             policy.floor_for(other, 100 * 1024 * 1024 * 1024),
             2 * 1024 * 1024 * 1024
         );
-        let tiny = DiskPolicy {
-            system_floor: 1024,
-            other_floor: 512,
+    }
+
+    #[test]
+    fn a_zero_percent_uses_only_the_size() {
+        let policy = DiskPolicy {
+            system_floor: 3 * 1024 * 1024 * 1024,
+            other_floor: 512 * 1024 * 1024,
+            system_percent: 0,
+            other_percent: 0,
+            ..DiskPolicy::default()
         };
         assert_eq!(
-            tiny.floor_for(system, 20 * 1024 * 1024 * 1024),
-            2 * 1024 * 1024 * 1024
+            policy.floor_for(Path::new("C:/"), 500 * 1024 * 1024 * 1024),
+            3 * 1024 * 1024 * 1024
         );
         assert_eq!(
-            tiny.floor_for(other, 20 * 1024 * 1024 * 1024),
-            20 * 1024 * 1024 * 1024 * 2 / 100
+            policy.floor_for(Path::new("D:/"), 500 * 1024 * 1024 * 1024),
+            512 * 1024 * 1024
         );
     }
 
     #[test]
-    fn an_unknown_size_is_allowed() {
-        let source = FakeSpace::new(0, 100 * 1024 * 1024 * 1024);
+    fn a_zero_size_uses_only_the_percent() {
+        let policy = DiskPolicy {
+            system_floor: 0,
+            other_floor: 0,
+            system_percent: 10,
+            other_percent: 2,
+            ..DiskPolicy::default()
+        };
+        assert_eq!(
+            policy.floor_for(Path::new("C:/"), 500 * 1024 * 1024 * 1024),
+            50 * 1024 * 1024 * 1024
+        );
+        assert_eq!(
+            policy.floor_for(Path::new("D:/"), 500 * 1024 * 1024 * 1024),
+            10 * 1024 * 1024 * 1024
+        );
+    }
+
+    #[test]
+    fn the_larger_rule_wins_in_both_directions() {
+        let size_wins = DiskPolicy {
+            system_floor: 10 * 1024 * 1024 * 1024,
+            system_percent: 10,
+            ..DiskPolicy::default()
+        };
+        assert_eq!(
+            size_wins.floor_for(Path::new("C:/"), 50 * 1024 * 1024 * 1024),
+            10 * 1024 * 1024 * 1024
+        );
+        let percent_wins = DiskPolicy {
+            system_floor: 1024 * 1024 * 1024,
+            system_percent: 10,
+            ..DiskPolicy::default()
+        };
+        assert_eq!(
+            percent_wins.floor_for(Path::new("C:/"), 50 * 1024 * 1024 * 1024),
+            5 * 1024 * 1024 * 1024
+        );
+    }
+
+    #[test]
+    fn an_unknown_size_needs_space_above_the_floor() {
+        let floor = DEFAULT_SYSTEM_FLOOR;
+        let source = FakeSpace::new(floor, 100 * 1024 * 1024 * 1024);
+        let verdict = preflight(&source, &DiskPolicy::default(), request(0, 0, 0)).expect("space");
+        assert!(!verdict.ok);
+        assert_eq!(verdict.remaining, 0);
+
+        let source = FakeSpace::new(floor + 1, 100 * 1024 * 1024 * 1024);
         let verdict = preflight(&source, &DiskPolicy::default(), request(0, 0, 0)).expect("space");
         assert!(verdict.ok);
-        assert_eq!(verdict.remaining, 0);
     }
 
     #[test]
     fn the_watchdog_triggers_at_the_floor() {
         let floor = 10 * 1024 * 1024 * 1024;
-        assert!(low_space(floor, floor, 0));
-        assert!(low_space(floor - 1, floor, 0));
-        assert!(!low_space(floor + 1024, floor, 0));
+        assert!(low_space(floor, floor));
+        assert!(low_space(floor - 1, floor));
+        assert!(!low_space(floor + 1024, floor));
     }
 
     #[test]
-    fn the_watchdog_projects_the_write_rate() {
+    fn resuming_uses_the_configured_buffer() {
         let floor = 10 * 1024 * 1024 * 1024;
-        let rate = 1024 * 1024; // 1 MB/s
-                                // Two seconds of writing would reach the floor.
-        assert!(low_space(floor + rate, floor, rate));
-        // Plenty of headroom.
-        assert!(!low_space(floor + rate * 10, floor, rate));
+        let buffer = 2 * 1024 * 1024 * 1024;
+        assert!(!resume_allowed(floor, floor, buffer));
+        assert!(!resume_allowed(floor + buffer, floor, buffer));
+        assert!(resume_allowed(floor + buffer + 1, floor, buffer));
+        assert!(resume_allowed(floor + 1, floor, 0));
     }
 
     #[test]
-    fn resuming_needs_more_than_the_floor() {
-        let floor = 10 * 1024 * 1024 * 1024;
-        assert!(!resume_allowed(floor, floor));
-        assert!(!resume_allowed(floor + HYSTERESIS_BYTES, floor));
-        assert!(resume_allowed(floor + HYSTERESIS_BYTES + 1, floor));
+    fn three_failed_reads_stop_a_drive_and_one_good_read_clears_it() {
+        let mut health = DriveReadHealth::default();
+        assert!(!health.failed("C:"));
+        assert_eq!(health.count("C:"), 1);
+        assert!(!health.failed("C:"));
+        assert_eq!(health.count("C:"), 2);
+        assert!(health.failed("C:"));
+        assert_eq!(health.count("C:"), 0);
+        // A good read in the middle starts the count over.
+        assert!(!health.failed("C:"));
+        assert!(!health.failed("C:"));
+        health.ok("C:");
+        assert_eq!(health.count("C:"), 0);
+        assert!(!health.failed("C:"));
     }
 
     #[test]
