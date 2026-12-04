@@ -5059,6 +5059,26 @@ mod tests {
             options["file-allocation"],
             json!(allocation::MODE_RESERVE_FAST)
         );
+
+        // The saved per-download options must not overwrite the guarded
+        // decision with the raw advanced setting.
+        let schema = crate::settings::load_embedded().expect("schema");
+        let mut settings = Settings {
+            show_unsafe: true,
+            ..Settings::default()
+        };
+        let def = crate::settings::find(&schema, "file-allocation").expect("option");
+        settings.set_value(def, allocation::MODE_RESERVE_FULL);
+        let options = download_options(
+            &settings,
+            &schema,
+            &request,
+            Path::new("C:\\Downloads"),
+            "film.mkv",
+            allocation::MODE_NONE,
+            false,
+        );
+        assert_eq!(options["file-allocation"], json!(allocation::MODE_NONE));
     }
 
     #[test]

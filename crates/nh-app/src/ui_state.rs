@@ -2494,6 +2494,9 @@ mod tests {
         assert!(!per_download
             .iter()
             .any(|(name, _)| name.starts_with("app.")));
+        assert!(!per_download
+            .iter()
+            .any(|(name, _)| name == "file-allocation"));
     }
 
     #[test]
