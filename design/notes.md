@@ -412,7 +412,7 @@ Standalone download popup (after milestone 6):
 - Screenshots: `quick-popup-add.png`, `quick-popup-progress.png`,
   `quick-popup-paused.png`, `quick-popup-done.png`.
 
-Popup status pass (alpha.1):
+Popup status pass (0.2.0-alpha):
 
 - A left click on the notification-area icon now opens the status view. It
   also brings an already visible popup back to the front, which matters

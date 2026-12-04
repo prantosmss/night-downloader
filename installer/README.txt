@@ -1,4 +1,4 @@
-NH Downloader Alpha 0.1.0-alpha.1
+NH Downloader Alpha 0.2.0-alpha
 
 This is an early alpha build: it may change quickly and can break. Your
 downloaded files are never touched.
