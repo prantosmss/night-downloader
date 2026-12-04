@@ -1,7 +1,7 @@
 ; NH Downloader Alpha setup.
 ;
 ; Build with:
-;   ISCC.exe /DAppVersion=0.3.0-alpha /DStageDir="D:\...\dist\NH-Downloader-0.3.0-alpha" nh-downloader.iss
+;   ISCC.exe /DAppVersion=0.4.0-alpha /DStageDir="D:\...\dist\NH-Downloader-0.4.0-alpha" nh-downloader.iss
 ;
 ; The setup installs only for the current user. It copies the app and the
 ; browser add-on and registers the native messaging helper. The app guides the
@@ -15,10 +15,10 @@
 #define FirefoxId "nh-downloader@nh.app"
 
 #ifndef AppVersion
-  #define AppVersion "0.3.0-alpha"
+  #define AppVersion "0.4.0-alpha"
 #endif
 #ifndef VersionInfoVersion
-  #define VersionInfoVersion "0.3.0.0"
+  #define VersionInfoVersion "0.4.0.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\NH-Downloader-" + AppVersion
@@ -56,6 +56,10 @@ SetupLogging=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+WelcomeLabel1=Welcome to NH Downloader
+WelcomeLabel2=A download manager that cares about you.%n%nThis will install NH Downloader Alpha for you only. No administrator password is needed.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: checkedonce
