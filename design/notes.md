@@ -593,9 +593,8 @@ Popup status pass (0.2.0-alpha):
   before the assets existed; it passes once the release is live.
 - One-time owner actions still needed:
   1. Set **Settings > Pages > Build and deployment > Source** to
-     **GitHub Actions**. The repository currently serves from the `docs/`
-     branch, so `.github/workflows/pages.yml` cannot deploy until this
-     changes.
+     **GitHub Actions**. The repository still serves the `docs/` branch, so
+     the built `_site` artifact is not the live page until this changes.
   2. Set the repository description to "A download manager that cares about
      you."
   3. Run **Actions > Release > Run workflow** with `dry_run` on, then inspect
@@ -655,10 +654,10 @@ Popup status pass (0.2.0-alpha):
   GitHub's published assets are authoritative and are recorded in
   `docs/latest.json`.
 - Verified: the tag build, tests, packaging, release publication as latest,
-  and the live stable URLs. Not verified: the workflow dry run, the new
-  main-based Pages deployment (the repository source is still a branch), and
-  the repository description. The local installer build is checked
-  separately.
+  and the live stable URLs. The new Pages workflow ran green on its first
+  `main` push, but the live page still comes from the branch-based deployment
+  until the Pages source changes. Not verified: the workflow dry run and the
+  repository description. The local installer build is checked separately.
 
 ## Verification gaps
 
