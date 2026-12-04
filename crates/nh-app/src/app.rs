@@ -2997,6 +2997,7 @@ fn remove_partial_files(path: &Path, force: bool) {
 /// Watch every drive with moving or stopped downloads. The app-level pause is
 /// saved before the process is asked, so a silent restart cannot resume work
 /// that the drive cannot hold.
+#[allow(clippy::too_many_arguments)]
 async fn watch_disks(
     host: &mut EngineHost,
     downloads: &mut [Download],
@@ -3151,7 +3152,8 @@ async fn stop_drive(
                 pause_with(
                     gids,
                     |gid| {
-                        let call = client.call_timeout("aria2.pause", vec![json!(gid)], ACTION_CALL);
+                        let call =
+                            client.call_timeout("aria2.pause", vec![json!(gid)], ACTION_CALL);
                         async move { call.await.map(|_| ()) }
                     },
                     PAUSE_TIMEOUT,

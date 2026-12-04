@@ -1958,7 +1958,7 @@ mod tests {
         assert!(groups.last().expect("advanced").count > 100);
     }
 
-        #[test]
+    #[test]
     fn general_mode_hides_advanced_rows_and_terms() {
         let view = view();
         let rows = every_row(&view);
