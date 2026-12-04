@@ -1,7 +1,7 @@
 ; NH Downloader setup.
 ;
 ; Build with:
-;   ISCC.exe /DAppVersion=0.4.0-alpha /DStageDir="D:\...\dist\NH-Downloader-0.4.0-alpha" nh-downloader.iss
+;   ISCC.exe /DAppVersion=0.5.0-alpha /DStageDir="D:\...\dist\NH-Downloader-0.5.0-alpha" nh-downloader.iss
 ;
 ; The setup installs only for the current user. It copies the app and the
 ; browser add-on and registers the native messaging helper. The app guides the
@@ -15,10 +15,10 @@
 #define FirefoxId "nh-downloader@nh.app"
 
 #ifndef AppVersion
-  #define AppVersion "0.4.0-alpha"
+  #define AppVersion "0.5.0-alpha"
 #endif
 #ifndef VersionInfoVersion
-  #define VersionInfoVersion "0.4.0.0"
+  #define VersionInfoVersion "0.5.0.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\NH-Downloader-" + AppVersion

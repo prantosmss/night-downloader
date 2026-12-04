@@ -602,7 +602,7 @@ Popup status pass (0.2.0-alpha):
   Apps & Features upgrades the existing copy in place.
 - Release checklist:
   1. Bump the workspace version in `Cargo.toml` (and `Cargo.lock`). Alpha
-     versions step one minor at a time (`0.3.0-alpha`, `0.4.0-alpha`) and
+     versions step one minor at a time (`0.4.0-alpha`, `0.5.0-alpha`) and
      never add `.1`.
   2. Run `cargo fmt --all -- --check`, `cargo clippy --workspace
      --all-targets -- -D warnings`, `cargo test --workspace`,

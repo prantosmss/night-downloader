@@ -5,7 +5,7 @@
 //   node tools/make-latest-json.mjs --dist dist --published-at 2026-12-04T08:52:12Z
 //
 // Usage with explicit values:
-//   node tools/make-latest-json.mjs --version 0.3.0-alpha --tag v0.3.0-alpha \
+//   node tools/make-latest-json.mjs --version 0.5.0-alpha --tag v0.5.0-alpha \
 //     --published-at 2026-12-04T08:52:12Z \
 //     --installer-size 9876035 --installer-sha256 02a9... \
 //     --portable-size 10458359 --portable-sha256 d0b5...
