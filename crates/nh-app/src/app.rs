@@ -3733,14 +3733,18 @@ async fn start_finish_move(download: &mut Download, settings: &Settings, ui: &Ui
     .await
     .unwrap_or(0);
     let verdict = preflight_folder(Path::new(&folder), total, 0, 0, &settings.disk_policy()).await;
-    if let Some(verdict) = verdict {
-        if !verdict.ok {
+    // A missing reading is a refusal too: never start a cross-drive copy when
+    // the destination drive's free space could not be confirmed.
+    if !matches!(verdict, Some(ref verdict) if verdict.ok) {
+        if let Some(verdict) = verdict.as_ref() {
             warn!(drive = %verdict.drive, "not enough space to finish a download");
-            download.write_folder = None;
-            download.note = Some(FINISH_SPACE_FAILED.to_owned());
-            ui.notify(FINISH_SPACE_FAILED, 1);
-            return;
+        } else {
+            warn!(folder = %folder, "free space could not be read before finishing");
         }
+        download.write_folder = None;
+        download.note = Some(FINISH_SPACE_FAILED.to_owned());
+        ui.notify(FINISH_SPACE_FAILED, 1);
+        return;
     }
 
     download.state = State::Finishing;
