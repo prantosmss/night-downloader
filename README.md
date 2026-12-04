@@ -12,7 +12,7 @@
 
 A native download manager built with Rust and Slint. Multi-connection downloads, resume, categories, browser handover, and 176 plain-English settings — with no browser engine, no account, and no telemetry.
 
-[![Version](https://img.shields.io/badge/version-0.2.0--alpha-303030?style=flat-square)](https://github.com/prantosmss/NH-Downloader/releases)
+[![Version](https://img.shields.io/badge/version-0.3.0--alpha-303030?style=flat-square)](https://github.com/prantosmss/NH-Downloader/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-303030?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-Apache--2.0-303030?style=flat-square)](LICENSE)
 [![Status](https://img.shields.io/badge/status-alpha-f5b942?style=flat-square)](https://github.com/prantosmss/NH-Downloader/releases)
@@ -85,7 +85,7 @@ Windows 11 x64. Windows 10 x64 has not been tested yet. macOS and Linux are not 
 ### Download the alpha
 
 1. Open [Releases](https://github.com/prantosmss/NH-Downloader/releases/latest).
-2. Download `NH-Downloader-0.2.0-alpha-Setup.exe` for a per-user install (no administrator prompt), or `NH-Downloader-0.2.0-alpha.zip` for the portable build.
+2. Download `NH-Downloader-0.3.0-alpha-Setup.exe` for a per-user install (no administrator prompt), or `NH-Downloader-0.3.0-alpha.zip` for the portable build.
 3. Run the setup, or extract the ZIP and run `Install.cmd`.
 
 The build is not code-signed yet, so Windows SmartScreen may ask for confirmation. Choose **More info** > **Run anyway** only when the file came from the official release. SHA-256 checksums are published as `SHA256SUMS.txt`.

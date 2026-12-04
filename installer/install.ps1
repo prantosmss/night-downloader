@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $AppName = "NH Downloader Alpha"
-$Version = "0.2.0-alpha"
+$Version = "0.3.0-alpha"
 $ExtensionId = "koemigncogohaicglclenpkldhlcbomk"
 $FirefoxId = "nh-downloader@nh.app"
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\NH Downloader"
