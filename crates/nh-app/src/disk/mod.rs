@@ -11,17 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-/// Space kept free on the Windows drive, in bytes, unless the percentage is
-/// larger.
+/// Space kept free on the Windows drive, in bytes.
 pub const DEFAULT_SYSTEM_FLOOR: u64 = 10 * 1024 * 1024 * 1024;
 /// Space kept free on every other drive, in bytes.
 pub const DEFAULT_OTHER_FLOOR: u64 = 1024 * 1024 * 1024;
-/// Ten percent of the Windows drive.
-pub const DEFAULT_SYSTEM_PERCENT: u8 = 10;
-/// Two percent of any other drive.
-pub const DEFAULT_OTHER_PERCENT: u8 = 2;
-/// The largest share of a drive the user may keep free.
-pub const MAX_KEEP_FREE_PERCENT: u8 = 50;
 /// Room that must come back before a stopped download may resume.
 pub const DEFAULT_RESUME_BUFFER: u64 = 2 * 1024 * 1024 * 1024;
 /// How many failed drive reads in a row stop that drive's downloads.
@@ -94,13 +87,11 @@ pub fn system_drive_root() -> PathBuf {
     root
 }
 
-/// User-chosen minimums. The percentage rule is applied on top.
+/// User-chosen minimums.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskPolicy {
     pub system_floor: u64,
     pub other_floor: u64,
-    pub system_percent: u8,
-    pub other_percent: u8,
     pub resume_buffer: u64,
 }
 
@@ -109,33 +100,18 @@ impl Default for DiskPolicy {
         Self {
             system_floor: DEFAULT_SYSTEM_FLOOR,
             other_floor: DEFAULT_OTHER_FLOOR,
-            system_percent: DEFAULT_SYSTEM_PERCENT,
-            other_percent: DEFAULT_OTHER_PERCENT,
             resume_buffer: DEFAULT_RESUME_BUFFER,
         }
     }
 }
 
 impl DiskPolicy {
-    /// The larger of the configured size and the share of the Windows drive.
-    pub fn system_floor_for(&self, total: u64) -> u64 {
-        self.system_floor
-            .max(total.saturating_mul(self.system_percent as u64) / 100)
-    }
-
-    /// The larger of the configured size and the share of any other drive.
-    pub fn other_floor_for(&self, total: u64) -> u64 {
-        self.other_floor
-            .max(total.saturating_mul(self.other_percent as u64) / 100)
-    }
-
-    /// The larger of the configured size and the share of the volume. A zero
-    /// size or a zero share simply leaves the other rule in charge.
-    pub fn floor_for(&self, root: &Path, total: u64) -> u64 {
+    /// The space kept free on the volume that holds this path.
+    pub fn floor_for(&self, root: &Path) -> u64 {
         if is_system_drive(root) {
-            self.system_floor_for(total)
+            self.system_floor
         } else {
-            self.other_floor_for(total)
+            self.other_floor
         }
     }
 }
@@ -176,7 +152,7 @@ pub fn preflight(
     let root = drive_root(request.path)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the folder has no drive"))?;
     let space = source.volume_space(&root)?;
-    let floor = policy.floor_for(&root, space.total);
+    let floor = policy.floor_for(&root);
     let remaining = request.total.saturating_sub(request.completed);
     let needed = remaining.saturating_add(floor);
     let available = space.free.saturating_sub(request.promised);
@@ -482,92 +458,32 @@ mod tests {
     }
 
     #[test]
-    fn the_floor_is_the_larger_of_size_and_percent() {
+    fn the_floor_is_the_configured_size_for_each_drive() {
         let policy = DiskPolicy::default();
-        let system = Path::new("C:/");
-        let other = Path::new("D:/");
-        // Large drives: the percentage wins over the configured size.
-        assert_eq!(
-            policy.floor_for(system, 500 * 1024 * 1024 * 1024),
-            50 * 1024 * 1024 * 1024
-        );
-        assert_eq!(
-            policy.floor_for(other, 500 * 1024 * 1024 * 1024),
-            10 * 1024 * 1024 * 1024
-        );
-        // Smaller drives: the configured size wins.
-        assert_eq!(
-            policy.floor_for(system, 50 * 1024 * 1024 * 1024),
-            DEFAULT_SYSTEM_FLOOR
-        );
-        assert_eq!(
-            policy.floor_for(other, 10 * 1024 * 1024 * 1024),
-            DEFAULT_OTHER_FLOOR
-        );
-        assert_eq!(
-            policy.floor_for(other, 100 * 1024 * 1024 * 1024),
-            2 * 1024 * 1024 * 1024
-        );
+        assert_eq!(policy.floor_for(Path::new("C:/")), DEFAULT_SYSTEM_FLOOR);
+        assert_eq!(policy.floor_for(Path::new("D:/")), DEFAULT_OTHER_FLOOR);
     }
 
     #[test]
-    fn a_zero_percent_uses_only_the_size() {
-        let policy = DiskPolicy {
-            system_floor: 3 * 1024 * 1024 * 1024,
-            other_floor: 512 * 1024 * 1024,
-            system_percent: 0,
-            other_percent: 0,
-            ..DiskPolicy::default()
-        };
-        assert_eq!(
-            policy.floor_for(Path::new("C:/"), 500 * 1024 * 1024 * 1024),
-            3 * 1024 * 1024 * 1024
-        );
-        assert_eq!(
-            policy.floor_for(Path::new("D:/"), 500 * 1024 * 1024 * 1024),
-            512 * 1024 * 1024
-        );
-    }
-
-    #[test]
-    fn a_zero_size_uses_only_the_percent() {
+    fn a_zero_size_keeps_nothing_free() {
         let policy = DiskPolicy {
             system_floor: 0,
             other_floor: 0,
-            system_percent: 10,
-            other_percent: 2,
             ..DiskPolicy::default()
         };
-        assert_eq!(
-            policy.floor_for(Path::new("C:/"), 500 * 1024 * 1024 * 1024),
-            50 * 1024 * 1024 * 1024
-        );
-        assert_eq!(
-            policy.floor_for(Path::new("D:/"), 500 * 1024 * 1024 * 1024),
-            10 * 1024 * 1024 * 1024
-        );
+        assert_eq!(policy.floor_for(Path::new("C:/")), 0);
+        assert_eq!(policy.floor_for(Path::new("D:/")), 0);
     }
 
     #[test]
-    fn the_larger_rule_wins_in_both_directions() {
-        let size_wins = DiskPolicy {
-            system_floor: 10 * 1024 * 1024 * 1024,
-            system_percent: 10,
+    fn each_configured_size_applies_to_its_own_drive() {
+        let policy = DiskPolicy {
+            system_floor: 3 * 1024 * 1024 * 1024,
+            other_floor: 512 * 1024 * 1024,
             ..DiskPolicy::default()
         };
-        assert_eq!(
-            size_wins.floor_for(Path::new("C:/"), 50 * 1024 * 1024 * 1024),
-            10 * 1024 * 1024 * 1024
-        );
-        let percent_wins = DiskPolicy {
-            system_floor: 1024 * 1024 * 1024,
-            system_percent: 10,
-            ..DiskPolicy::default()
-        };
-        assert_eq!(
-            percent_wins.floor_for(Path::new("C:/"), 50 * 1024 * 1024 * 1024),
-            5 * 1024 * 1024 * 1024
-        );
+        assert_eq!(policy.floor_for(Path::new("C:/")), 3 * 1024 * 1024 * 1024);
+        assert_eq!(policy.floor_for(Path::new("D:/")), 512 * 1024 * 1024);
     }
 
     #[test]

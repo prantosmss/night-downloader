@@ -3062,7 +3062,7 @@ async fn watch_disks(
             continue;
         };
         read_health.ok(&label);
-        let floor = policy.floor_for(&root, space.total);
+        let floor = policy.floor_for(&root);
 
         // Leave two seconds of writing room before the floor so a fast
         // download cannot fill the drive between polls.

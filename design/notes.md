@@ -68,14 +68,14 @@ default policy:
   written, read free space off the UI thread, and require the bytes still
   missing plus the drive's floor. Subtract bytes promised to other active
   downloads on the same drive. Unknown sizes are allowed and covered by the
-  watchdog. The floor is the larger of a fixed size and a percentage of the
-  drive: defaults 10 GB / 10% on the Windows drive and 1 GB / 2% elsewhere.
-  Both pairs and the resume buffer live under Settings > Storage. A percentage
-  of 0 turns that rule off. If free space cannot be read, the add, the resume
-  and the watchdog all refuse with a plain message rather than guessing.
-- The Storage screen shows the live result under each percentage, for example
-  "On C: (476 GB) this keeps 48 GB free · 37 GB free now". A Windows-drive
-  result below 2 GB shows an amber warning but still allows the setting
+  watchdog. The floor is one size per drive: defaults 10 GB on the Windows
+  drive and 1 GB elsewhere. Both sizes and the resume buffer live under
+  Settings > Storage. A size of 0 turns that rule off. If free space cannot be
+  read, the add, the resume and the watchdog all refuse with a plain message
+  rather than guessing.
+- The Storage screen shows the live result under each size, for example
+  "On C: (476 GB) this keeps 10 GB free · 37 GB free now". A Windows-drive
+  size below 2 GB shows an amber warning but still allows the setting
   (`storage-dark.png`, `storage-light.png`).
 - The size probe is a dry run: `dry-run=true` reports the real `totalLength`
   (45 GB for a 45 GB header) and creates no file. `pause=true` reports 0, so it

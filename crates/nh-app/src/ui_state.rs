@@ -28,9 +28,7 @@ pub const SHOW_DONE_OPTION: &str = "app.show-done-window";
 pub const BROWSER_OPTION: &str = "app.browser-extension";
 pub const SHOW_ADVANCED_OPTION: &str = "app.show-advanced-settings";
 pub const KEEP_FREE_SYSTEM: &str = "app.keep-free-system";
-pub const KEEP_FREE_SYSTEM_PERCENT: &str = "app.keep-free-system-percent";
 pub const KEEP_FREE_OTHER: &str = "app.keep-free-other";
-pub const KEEP_FREE_OTHER_PERCENT: &str = "app.keep-free-other-percent";
 pub const RESUME_BUFFER: &str = "app.resume-buffer";
 pub const PARTIAL_FOLDER: &str = "app.partial-folder";
 pub const SHOW_UNSAFE: &str = "app.show-unsafe";
@@ -50,9 +48,8 @@ const HEADING: i32 = 3;
 const ACTION: i32 = 4;
 const NUMBER: i32 = 5;
 const PATH: i32 = 6;
-const PAIR: i32 = 7;
-const TOGGLE_NUMBER: i32 = 8;
-const NUMBER_ADJUST: i32 = 9;
+const TOGGLE_NUMBER: i32 = 7;
+const NUMBER_ADJUST: i32 = 8;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
@@ -208,13 +205,7 @@ impl SettingsView {
         count += usize::from(!self.settings.show_progress_window);
         count += usize::from(!self.settings.show_done_window);
         count += usize::from(self.settings.keep_free_system != crate::disk::DEFAULT_SYSTEM_FLOOR);
-        count += usize::from(
-            self.settings.keep_free_system_percent != crate::disk::DEFAULT_SYSTEM_PERCENT,
-        );
         count += usize::from(self.settings.keep_free_other != crate::disk::DEFAULT_OTHER_FLOOR);
-        count += usize::from(
-            self.settings.keep_free_other_percent != crate::disk::DEFAULT_OTHER_PERCENT,
-        );
         count += usize::from(self.settings.resume_buffer != crate::disk::DEFAULT_RESUME_BUFFER);
         count += usize::from(!self.settings.partial_folder.as_os_str().is_empty());
         count += self
@@ -422,23 +413,6 @@ impl SettingsView {
                 ..Applied::none()
             });
         }
-        if name == KEEP_FREE_SYSTEM_PERCENT || name == KEEP_FREE_OTHER_PERCENT {
-            let percent = parse_percent(value)
-                .ok_or_else(|| "Enter a whole number from 0 to 50.".to_owned())?;
-            let changed = if name == KEEP_FREE_SYSTEM_PERCENT {
-                let changed = self.settings.keep_free_system_percent != percent;
-                self.settings.keep_free_system_percent = percent;
-                changed
-            } else {
-                let changed = self.settings.keep_free_other_percent != percent;
-                self.settings.keep_free_other_percent = percent;
-                changed
-            };
-            return Ok(Applied {
-                changed,
-                ..Applied::none()
-            });
-        }
         if name == RESUME_BUFFER {
             let bytes = parse_storage_amount(value)?;
             let changed = self.settings.resume_buffer != bytes;
@@ -562,24 +536,6 @@ impl SettingsView {
         if name == KEEP_FREE_OTHER {
             let changed = self.settings.keep_free_other != crate::disk::DEFAULT_OTHER_FLOOR;
             self.settings.keep_free_other = crate::disk::DEFAULT_OTHER_FLOOR;
-            return Some(Applied {
-                changed,
-                ..Applied::none()
-            });
-        }
-        if name == KEEP_FREE_SYSTEM_PERCENT {
-            let changed =
-                self.settings.keep_free_system_percent != crate::disk::DEFAULT_SYSTEM_PERCENT;
-            self.settings.keep_free_system_percent = crate::disk::DEFAULT_SYSTEM_PERCENT;
-            return Some(Applied {
-                changed,
-                ..Applied::none()
-            });
-        }
-        if name == KEEP_FREE_OTHER_PERCENT {
-            let changed =
-                self.settings.keep_free_other_percent != crate::disk::DEFAULT_OTHER_PERCENT;
-            self.settings.keep_free_other_percent = crate::disk::DEFAULT_OTHER_PERCENT;
             return Some(Applied {
                 changed,
                 ..Applied::none()
@@ -937,21 +893,17 @@ impl SettingsView {
 
     fn space_row(&self, system: bool) -> Option<SettingRow> {
         let drive = self.system_drive_label();
-        let (name, percent_name, amount, percent, extra) = if system {
+        let (name, amount, extra) = if system {
             (
                 KEEP_FREE_SYSTEM,
-                KEEP_FREE_SYSTEM_PERCENT,
                 self.settings.keep_free_system,
-                self.settings.keep_free_system_percent,
-                "disk storage system free space C: windows size share",
+                "disk storage system free space C: windows size",
             )
         } else {
             (
                 KEEP_FREE_OTHER,
-                KEEP_FREE_OTHER_PERCENT,
                 self.settings.keep_free_other,
-                self.settings.keep_free_other_percent,
-                "disk storage free space other drives size share",
+                "disk storage free space other drives size",
             )
         };
         let label = if system {
@@ -961,48 +913,41 @@ impl SettingsView {
         };
         let changed = if system {
             amount != crate::disk::DEFAULT_SYSTEM_FLOOR
-                || percent != crate::disk::DEFAULT_SYSTEM_PERCENT
         } else {
             amount != crate::disk::DEFAULT_OTHER_FLOOR
-                || percent != crate::disk::DEFAULT_OTHER_PERCENT
         };
         if !self.row_visible(
             changed,
             &label,
-            "Downloading stops when free space drops below either limit.",
+            "Downloading stops when free space drops below this.",
             extra,
         ) {
             return None;
         }
         let warning = system && self.system_floor_warning();
-        let first_error = self.row_error_text(name);
-        let error = if first_error.is_empty() {
-            self.row_error_text(percent_name)
-        } else {
-            first_error
-        };
         Some(SettingRow {
             name: name.into(),
             label: label.into(),
-            description: "Downloading stops when free space drops below either limit.".into(),
-            kind: PAIR,
+            description: "Downloading stops when free space drops below this.".into(),
+            kind: NUMBER,
             value: format_decimal(amount as f64 / GB).into(),
             unit: "GB".into(),
-            second_name: percent_name.into(),
-            second_value: percent.to_string().into(),
-            second_unit: "%".into(),
-            second_min: 0,
-            second_max: crate::disk::MAX_KEEP_FREE_PERCENT as i32,
-            second_step: 1,
             min: 0,
             max: 1000,
             step: 1,
             changed,
-            default: if system {
-                "10 GB or 10%".into()
-            } else {
-                "1 GB or 2%".into()
-            },
+            default: format!(
+                "{} GB",
+                format_decimal(
+                    if system {
+                        crate::disk::DEFAULT_SYSTEM_FLOOR
+                    } else {
+                        crate::disk::DEFAULT_OTHER_FLOOR
+                    } as f64
+                        / GB
+                )
+            )
+            .into(),
             caution: warning,
             warning: if warning {
                 WINDOWS_FLOOR_WARNING_TEXT.into()
@@ -1014,7 +959,7 @@ impl SettingsView {
             } else {
                 self.other_storage_hint().into()
             },
-            error,
+            error: self.row_error_text(name),
             ..row_base()
         })
     }
@@ -1074,11 +1019,7 @@ impl SettingsView {
 
     /// True when the Windows drive would keep less than 2 GB free.
     pub fn system_floor_warning(&self) -> bool {
-        if !self.storage_system.read {
-            return false;
-        }
-        let total = self.storage_system.total.max(0.0) as u64;
-        self.settings.disk_policy().system_floor_for(total) < WINDOWS_FLOOR_WARNING
+        self.settings.disk_policy().system_floor < WINDOWS_FLOOR_WARNING
     }
 
     fn live_storage_hint(&self, snapshot: &StorageSnapshot, system: bool) -> String {
@@ -1089,9 +1030,9 @@ impl SettingsView {
         let free = snapshot.free.max(0.0) as u64;
         let policy = self.settings.disk_policy();
         let floor = if system {
-            policy.system_floor_for(total)
+            policy.system_floor
         } else {
-            policy.other_floor_for(total)
+            policy.other_floor
         };
         format!(
             "On {} ({}) this keeps {} free · {} free now",
@@ -1698,17 +1639,6 @@ fn parse_storage_amount(text: &str) -> Result<u64, String> {
     Ok(bytes)
 }
 
-/// A whole percentage from 0 to 50. A trailing percent sign is optional.
-fn parse_percent(text: &str) -> Option<u8> {
-    let text = text.trim();
-    let digits = text.strip_suffix('%').unwrap_or(text).trim();
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let value: u8 = digits.parse().ok()?;
-    (value <= crate::disk::MAX_KEEP_FREE_PERCENT).then_some(value)
-}
-
 fn parse_engine_size(text: &str) -> Option<u64> {
     let text = text.trim();
     if text.is_empty() {
@@ -1831,12 +1761,6 @@ fn row_base() -> SettingRow {
         toggle_label: "".into(),
         toggle_name: "".into(),
         action_label: "".into(),
-        second_name: "".into(),
-        second_value: "".into(),
-        second_unit: "".into(),
-        second_min: 0,
-        second_max: 0,
-        second_step: 1,
     }
 }
 
@@ -2333,37 +2257,41 @@ mod tests {
     }
 
     #[test]
-    fn free_space_rows_pair_amount_and_share_with_a_live_preview() {
+    fn free_space_rows_use_one_size_with_a_live_preview() {
         let mut view = view();
         view.set_storage(storage("C:", 500, 37), storage("D:", 2000, 1024));
         view.group = SAVING.into();
         let rows = view.rows();
         let row = find_row(&rows, KEEP_FREE_SYSTEM);
-        assert_eq!(row.kind, PAIR);
+        assert_eq!(row.kind, NUMBER);
         assert!(row.label.as_str().contains("(C:)"));
         assert_eq!(row.value.as_str(), "10");
         assert_eq!(row.unit.as_str(), "GB");
-        assert_eq!(row.second_value.as_str(), "10");
-        assert_eq!(row.second_unit.as_str(), "%");
         assert_eq!(
             row.hint.as_str(),
-            "On C: (500 GB) this keeps 50 GB free · 37 GB free now"
+            "On C: (500 GB) this keeps 10 GB free · 37 GB free now"
         );
 
+        // Changing the size is the whole rule: a bigger number on a big drive
+        // keeps exactly that much free.
         let applied = view.set_value(KEEP_FREE_SYSTEM, "20").expect("size");
         assert!(applied.changed);
         assert_eq!(view.settings.keep_free_system, 20 * 1024 * 1024 * 1024);
-        assert!(
-            view.set_value(KEEP_FREE_SYSTEM_PERCENT, "20")
-                .expect("percent")
-                .changed
-        );
-        assert_eq!(view.settings.keep_free_system_percent, 20);
-        assert!(view.try_set_value(KEEP_FREE_SYSTEM_PERCENT, "51").is_err());
         let rows = view.rows();
         let row = find_row(&rows, KEEP_FREE_SYSTEM);
         assert_eq!(row.value.as_str(), "20");
-        assert_eq!(row.second_value.as_str(), "20");
+        assert_eq!(
+            row.hint.as_str(),
+            "On C: (500 GB) this keeps 20 GB free · 37 GB free now"
+        );
+
+        let other = find_row(&rows, KEEP_FREE_OTHER);
+        assert_eq!(other.kind, NUMBER);
+        assert_eq!(other.value.as_str(), "1");
+        assert_eq!(
+            other.hint.as_str(),
+            "On D: (2.0 TB) this keeps 1.0 GB free · 1.0 TB free now"
+        );
     }
 
     #[test]
@@ -2371,14 +2299,12 @@ mod tests {
         let mut view = view();
         view.set_storage(storage("C:", 500, 37), storage("D:", 2000, 1000));
         assert!(view.set_value(KEEP_FREE_SYSTEM, "1").is_some());
-        assert!(view.set_value(KEEP_FREE_SYSTEM_PERCENT, "0").is_some());
         assert!(view.system_floor_warning());
         view.group = SAVING.into();
         let rows = view.rows();
         let row = find_row(&rows, KEEP_FREE_SYSTEM);
         assert!(row.caution);
         assert_eq!(row.warning.as_str(), WINDOWS_FLOOR_WARNING_TEXT);
-        assert_eq!(view.settings.keep_free_system_percent, 0);
     }
 
     #[test]

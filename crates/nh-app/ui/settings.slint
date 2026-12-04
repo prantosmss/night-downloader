@@ -186,50 +186,6 @@ component SettingControl inherits Rectangle {
             spacing: Theme.space-2;
             alignment: end;
 
-            Text {
-                text: "keep";
-                color: Theme.text-2;
-                font-family: Theme.sans;
-                font-size: Theme.size-small;
-                font-weight: Theme.weight-medium;
-                vertical-alignment: center;
-            }
-            NumberField {
-                width: 184px;
-                value: data.value;
-                unit: data.unit;
-                min: data.min;
-                max: data.max;
-                step: data.step;
-                invalid: data.error != "";
-                edited(value) => { root.change(data.name, value); }
-                committed(value) => { root.commit(data.name, value); }
-            }
-            Text {
-                text: "or";
-                color: Theme.text-2;
-                font-family: Theme.sans;
-                font-size: Theme.size-small;
-                font-weight: Theme.weight-medium;
-                vertical-alignment: center;
-            }
-            NumberField {
-                width: 152px;
-                value: data.second-value;
-                unit: data.second-unit;
-                min: data.second-min;
-                max: data.second-max;
-                step: data.second-step;
-                invalid: data.error != "";
-                edited(value) => { root.change(data.second-name, value); }
-                committed(value) => { root.commit(data.second-name, value); }
-            }
-        }
-
-        if data.kind == 8 : HorizontalLayout {
-            spacing: Theme.space-2;
-            alignment: end;
-
             Toggle {
                 checked: data.toggle;
                 label: data.label;
@@ -258,7 +214,7 @@ component SettingControl inherits Rectangle {
             }
         }
 
-        if data.kind == 9 : HorizontalLayout {
+        if data.kind == 8 : HorizontalLayout {
             spacing: Theme.space-2;
             alignment: end;
 
