@@ -877,10 +877,8 @@ fn perform_when_finished(progress: &ProgressState, download: &Download) {
 // Screenshot-only sample windows. Compiled in debug builds only.
 
 #[cfg(debug_assertions)]
-pub fn preview_add(dark: bool, motion: bool) {
-    let Some(window) = AddWindow::new().ok() else {
-        return;
-    };
+pub fn preview_add(dark: bool, motion: bool) -> Option<AddWindow> {
+    let window = AddWindow::new().ok()?;
     window.set_dark(dark);
     window.set_motion(motion);
     window.set_link("https://example.com/video/সিনেমা-নতুন-ফাইল.mkv".into());
@@ -920,15 +918,16 @@ pub fn preview_add(dark: bool, motion: bool) {
     window.set_space_error("".into());
     window.set_error("".into());
     window.set_checking(false);
-    window.set_exists(true);
+    window.set_exists(false);
     window.set_existing(0);
-    let _ = platform::show_popup(
+    platform::show_popup(
         &window,
         platform::PopupTarget::MainWindow,
         platform::ADD_WINDOW_SIZE,
         platform::WindowFrame::Decorated,
-    );
-    std::mem::forget(window);
+    )
+    .ok()?;
+    Some(window)
 }
 
 #[cfg(debug_assertions)]

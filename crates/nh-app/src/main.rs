@@ -512,6 +512,8 @@ fn main() -> Result<()> {
     let preview_spec = std::env::var("NH_PREVIEW").ok();
     #[cfg(not(debug_assertions))]
     let preview_spec: Option<String> = None;
+    #[cfg(all(debug_assertions, feature = "screenshots"))]
+    let mut preview_add_window = None;
 
     let pending_add = app::PendingAdd::default();
     let pending_space = app::PendingSpace::default();
@@ -734,7 +736,14 @@ fn main() -> Result<()> {
             preview::apply_quick(&quick, quick_spec);
             show_quick_window(&quick);
         } else if spec == "add" {
-            crate::windows::preview_add(ui.get_dark(), ui.get_motion());
+            #[cfg(feature = "screenshots")]
+            {
+                preview_add_window = crate::windows::preview_add(ui.get_dark(), ui.get_motion());
+            }
+            #[cfg(not(feature = "screenshots"))]
+            if let Some(window) = crate::windows::preview_add(ui.get_dark(), ui.get_motion()) {
+                std::mem::forget(window);
+            }
         } else if spec == "add-dialog" {
             preview::apply(&ui, "hero");
             ui.set_add_url("https://example.com/files/Quarterly-Report-2026.pdf".into());
@@ -807,6 +816,7 @@ fn main() -> Result<()> {
         let quick_target = preview_spec
             .as_deref()
             .is_some_and(|spec| spec.starts_with("quick:"));
+        let add_target = preview_spec.as_deref() == Some("add");
         let size = std::env::var("NH_PREVIEW_SIZE")
             .ok()
             .and_then(|value| screenshot::parse_size(&value));
@@ -827,6 +837,19 @@ fn main() -> Result<()> {
                     .ok_or_else(|| "the popup closed before the snapshot".to_owned())?;
                 quick
                     .window()
+                    .take_snapshot()
+                    .map_err(|error| format!("{error:?}"))
+            });
+        } else if add_target {
+            let add = preview_add_window
+                .as_ref()
+                .context("the Add window was not created for the snapshot")?;
+            let weak = add.as_weak();
+            screenshot::capture(path, move || {
+                let add = weak
+                    .upgrade()
+                    .ok_or_else(|| "the Add window closed before the snapshot".to_owned())?;
+                add.window()
                     .take_snapshot()
                     .map_err(|error| format!("{error:?}"))
             });

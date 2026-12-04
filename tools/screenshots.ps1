@@ -55,7 +55,7 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 # through the scrim.
 $shots = @(
     @{ Name = '01-downloads'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 3; Themes = @('dark', 'light'); Extra = @{} },
-    @{ Name = '02-add-link'; Preview = 'add-dialog'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{} },
+    @{ Name = '02-add-link'; Preview = 'add'; Width = 560; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{} },
     @{ Name = '03-disk-space'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NH_PREVIEW_SPACE = '1' }; Crop = @{ X = 280; Y = 185; W = 560; H = 330 }; Round = 12 },
     @{ Name = '04-browser'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NH_SPIKE_BROWSER = 'connected' }; Crop = @{ X = 280; Y = 120; W = 560; H = 460 }; Round = 12 },
     @{ Name = '05-tray'; Preview = 'quick:tray'; Width = 460; Height = 600; Scale = 2; Themes = @('dark', 'light'); Extra = @{} },

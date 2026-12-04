@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://prantosmss.github.io/NH-Downloader/sitemap.xml
