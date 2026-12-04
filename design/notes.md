@@ -563,21 +563,27 @@ Popup status pass (0.2.0-alpha):
   stable setup and ZIP links return HTTP 200, and `SHA256SUMS.txt` lists all
   four assets. Earlier alpha releases were pre-releases with versioned asset
   names, so `releases/latest` used to return 404 before this release.
+- `0.5.0-alpha` was published on 2026-12-04 as the latest release with
+  `NH-Downloader-Setup.exe` (9,875,701 bytes) and `NH-Downloader.zip`
+  (10,458,975 bytes). `docs/latest.json` matches those assets, and the live
+  stable links return HTTP 200.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
   normalizes line endings on both sides. A clean checkout of the tag with CRLF
   reproduced the failure, and the same checkout passed every site check after
   the fix.
-- The failed run did not reach the Pages deploy job. The repository still uses
-  **Deploy from a branch**, so the branch deployment on `main` serves the new
-  site from `docs/`. The committed `latest.json` now matches the published
-  `0.4.0-alpha` assets; the workflow regenerates it on future releases.
+- The release run for `v0.5.0-alpha` failed only at Deploy Pages: the
+  `github-pages` environment allows `main`, not `v*` tags. Pages deployment
+  moved out of the tag workflow. `.github/workflows/pages.yml` now builds and
+  deploys `_site/` on every push to `main` (and on manual dispatch), so tag
+  runs no longer touch the Pages environment. The release workflow still
+  checks the built site and the live links.
 - `tools/make-latest-json.mjs` reads `dist/` and writes `docs/latest.json`.
   `tools/build-site.mjs` copies `docs/` to `_site/` and injects the version
   into the structured data and the sitemap date. The release workflow runs
-  both after packaging, checks `docs/latest.json` is complete, then deploys
-  `_site/` through GitHub Pages.
+  both after packaging, and the Pages workflow runs the same checks before
+  deploying.
 - `tools/check-site.mjs --local` checks the source page (headings, landmarks,
   links, image dimensions, alt text, banned claims, stable URLs, and the
   metadata file). `--built` checks the injected artifact. `--remote` checks
@@ -588,7 +594,8 @@ Popup status pass (0.2.0-alpha):
 - One-time owner actions still needed:
   1. Set **Settings > Pages > Build and deployment > Source** to
      **GitHub Actions**. The repository currently serves from the `docs/`
-     branch, so the workflow's Pages artifact is not deployed.
+     branch, so `.github/workflows/pages.yml` cannot deploy until this
+     changes.
   2. Set the repository description to "A download manager that cares about
      you."
   3. Run **Actions > Release > Run workflow** with `dry_run` on, then inspect
@@ -608,10 +615,11 @@ Popup status pass (0.2.0-alpha):
      --all-targets -- -D warnings`, `cargo test --workspace`,
      `node tools/check-site.mjs --local`, and
      `node tools/gen-site-tokens.mjs --check`.
-  3. Commit, tag `v$version`, and push the tag. The workflow builds and tests,
-     packages the installer and ZIP with stable copies and checksums,
-     publishes the release as latest, regenerates `latest.json`, checks the
-     live links, and deploys Pages.
+  3. Commit, push `main`, then tag `v$version` and push the tag. The Pages
+     workflow deploys the site from `main`; the release workflow builds and
+     tests, packages the installer and ZIP with stable copies and checksums,
+     publishes the release as latest, regenerates `latest.json`, and checks
+     the live links.
   4. Verify the release is not marked pre-release, both stable asset names
      exist, `SHA256SUMS.txt` matches, `latest.json` shows the new version,
      and the stable installer URL downloads a file.
@@ -647,10 +655,10 @@ Popup status pass (0.2.0-alpha):
   GitHub's published assets are authoritative and are recorded in
   `docs/latest.json`.
 - Verified: the tag build, tests, packaging, release publication as latest,
-  the live stable URLs, and the branch Pages deployment. Not verified: the
-  workflow dry run, the Pages Actions deployment (the source is still a
-  branch), and the repository description. The local installer build is
-  checked separately.
+  and the live stable URLs. Not verified: the workflow dry run, the new
+  main-based Pages deployment (the repository source is still a branch), and
+  the repository description. The local installer build is checked
+  separately.
 
 ## Verification gaps
 

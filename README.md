@@ -51,7 +51,7 @@ A lightweight Windows download manager with pause and resume, tidy folders, brow
 
 The landing page lives in [`docs/`](docs/) and is published at **[prantosmss.github.io/NH-Downloader](https://prantosmss.github.io/NH-Downloader/)**. It is plain HTML, CSS, and a small amount of JavaScript, with no framework and no runtime build.
 
-The current version, installer size, release date, checksum, and release-notes link come from [`docs/latest.json`](docs/latest.json). The release workflow regenerates that file and deploys the Pages artifact; the committed copy is a bootstrap snapshot, so edit it through the generator rather than by hand:
+The current version, installer size, release date, checksum, and release-notes link come from [`docs/latest.json`](docs/latest.json). The release workflow regenerates that file, and a separate Pages workflow deploys the site on every push to `main`. The committed copy is a bootstrap snapshot, so edit it through the generator rather than by hand:
 
 ```powershell
 node tools/make-latest-json.mjs --dist dist --published-at "2026-12-04T08:52:12Z"

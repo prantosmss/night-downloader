@@ -6,14 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Build and verify without publishing or deploying Pages
+        description: Build and verify without publishing
         type: boolean
         default: true
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -21,11 +19,9 @@ concurrency:
 
 jobs:
   build:
-    name: Build, publish and prepare Pages
+    name: Build and publish the release
     runs-on: windows-latest
     timeout-minutes: 60
-    outputs:
-      dry_run: ${{ steps.meta.outputs.dry_run }}
 
     steps:
       - name: Check out the tagged commit
@@ -151,7 +147,7 @@ jobs:
           node tools/make-latest-json.mjs --version $version --tag $tag --published-at $publishedAt --dist dist
           if ($LASTEXITCODE -ne 0) { throw "latest.json could not be generated." }
 
-      - name: Build and check the Pages site
+      - name: Build and check the site
         shell: pwsh
         run: |
           node tools/build-site.mjs --out _site
@@ -170,16 +166,6 @@ jobs:
             throw "The stable download links are not live. Check that the release is normal (not a pre-release) and contains the stable-named assets."
           }
 
-      - name: Configure Pages
-        if: steps.meta.outputs.dry_run != 'true'
-        uses: actions/configure-pages@v5
-
-      - name: Upload the Pages artifact
-        if: steps.meta.outputs.dry_run != 'true'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
       - name: Upload the dry-run artifact
         if: steps.meta.outputs.dry_run == 'true'
         uses: actions/upload-artifact@v4
@@ -189,24 +175,3 @@ jobs:
             dist
             _site
           retention-days: 7
-
-  deploy:
-    name: Deploy Pages
-    needs: build
-    if: needs.build.outputs.dry_run != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    permissions:
-      pages: write
-      id-token: write
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-
-    steps:
-      - name: Deploy the site
-        id: deployment
-        uses: actions/deploy-pages@v4
