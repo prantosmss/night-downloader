@@ -559,13 +559,20 @@ Popup status pass (0.2.0-alpha):
   Alpha builds are therefore published as normal releases. The release
   workflow passes `--latest` explicitly and also uploads versioned copies plus
   `SHA256SUMS.txt`.
-- The current alpha releases are pre-releases and use versioned asset names,
-  so `releases/latest` still returns 404. The next release fixes that. To make
-  the current site work sooner, the owner can edit `v0.3.0-alpha` on GitHub:
-  clear **Set as a pre-release**, mark it as the latest release, and upload
-  copies of the setup and ZIP under the stable names plus `SHA256SUMS.txt`.
-  Until then the site's download button points at the stable URL and will not
-  work; the release page link remains correct.
+- `0.4.0-alpha` was published on 2026-12-04 as a normal, latest release. The
+  stable setup and ZIP links return HTTP 200, and `SHA256SUMS.txt` lists all
+  four assets. Earlier alpha releases were pre-releases with versioned asset
+  names, so `releases/latest` used to return 404 before this release.
+- The release workflow stopped after publishing at the site-check step. The
+  Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
+  token check compared the file and generated output byte for byte. The fix
+  normalizes line endings on both sides. A clean checkout of the tag with CRLF
+  reproduced the failure, and the same checkout passed every site check after
+  the fix.
+- The failed run did not reach the Pages deploy job. The repository still uses
+  **Deploy from a branch**, so the branch deployment on `main` serves the new
+  site from `docs/`. The committed `latest.json` now matches the published
+  `0.4.0-alpha` assets; the workflow regenerates it on future releases.
 - `tools/make-latest-json.mjs` reads `dist/` and writes `docs/latest.json`.
   `tools/build-site.mjs` copies `docs/` to `_site/` and injects the version
   into the structured data and the sitemap date. The release workflow runs
@@ -576,18 +583,16 @@ Popup status pass (0.2.0-alpha):
   metadata file). `--built` checks the injected artifact. `--remote` checks
   that the stable installer and ZIP return HTTP 200 and that `latest.json`
   is live. CI runs the first two on every push and the remote check in a
-  separate `links` job. That job is expected to stay red until the first
-  normal release.
-- One-time owner actions, not verified here:
+  separate `links` job. The push that created the release failed that job
+  before the assets existed; it passes once the release is live.
+- One-time owner actions still needed:
   1. Set **Settings > Pages > Build and deployment > Source** to
      **GitHub Actions**. The repository currently serves from the `docs/`
-     branch, so the new deploy job will not publish until this changes.
+     branch, so the workflow's Pages artifact is not deployed.
   2. Set the repository description to "A download manager that cares about
      you."
   3. Run **Actions > Release > Run workflow** with `dry_run` on, then inspect
      the `nh-release-dry-run` artifact.
-  4. Publish the next alpha from a `v$version` tag. The workflow rejects a tag
-     that differs from `Cargo.toml`.
 - Release checklist:
   1. Bump the workspace version in `Cargo.toml` (and `Cargo.lock`). Alpha
      versions step one minor at a time (`0.3.0-alpha`, `0.4.0-alpha`) and
@@ -630,12 +635,15 @@ Popup status pass (0.2.0-alpha):
   `dist/NH-Downloader.zip` (10,679,803 bytes), the versioned copies, and
   `SHA256SUMS.txt`. Each stable copy is byte-identical to its versioned copy,
   and the checksums match. `tools/make-latest-json.mjs --dist dist` produced a
-  complete, schema-valid file from those assets. Its hashes differ from the
-  published `0.3.0-alpha` bootstrap because a fresh build is not byte-for-byte
-  reproducible; `docs/latest.json` was left as the published-release snapshot.
-- Not verified here: the dry-run and real GitHub workflows, Pages source
-  switch, repository description, a published normal release, and the live
-  stable URL. The local installer build is checked separately.
+  complete, schema-valid file from those assets. Its hashes differ from
+  GitHub's build because a fresh build is not byte-for-byte reproducible.
+  GitHub's published assets are authoritative and are recorded in
+  `docs/latest.json`.
+- Verified: the tag build, tests, packaging, release publication as latest,
+  the live stable URLs, and the branch Pages deployment. Not verified: the
+  workflow dry run, the Pages Actions deployment (the source is still a
+  branch), and the repository description. The local installer build is
+  checked separately.
 
 ## Verification gaps
 
