@@ -10,7 +10,7 @@
 
 **A quieter way to download on Windows.**
 
-A native download manager built with Rust and Slint. Multi-connection downloads, resume, categories, browser handover, and 176 plain-English settings — with no browser engine, no account, and no telemetry.
+A native Windows download manager with multi-connection downloads, pause and resume, tidy folders, and one-click browser handover. No account, no telemetry, and nothing to configure before your first file.
 
 [![Version](https://img.shields.io/badge/version-0.3.0--alpha-303030?style=flat-square)](https://github.com/prantosmss/NH-Downloader/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-303030?style=flat-square)](#requirements)
@@ -25,50 +25,29 @@ A native download manager built with Rust and Slint. Multi-connection downloads,
 
 ## Why NH Downloader
 
-- **Native, not a web page in a frame.** The UI is Rust and Slint, with no Electron, WebView, or bundled browser.
-- **Built for real downloads.** Multi-connection transfers, pause and resume, a queue, five categories, and global or per-file speed limits.
-- **Plain language, every option.** 176 settings are searchable; everyday choices get friendly names, and technical names stay under Advanced.
-- **Browser handover that keeps you signed in.** The add-on passes the link, cookies, referrer, user agent, and headers so gated downloads arrive intact.
-- **Quiet by default.** No account, no telemetry, and no cloud dependency. The download engine listens on localhost only, with a fresh secret each run.
-- **Small where it counts.** 13.8 MB idle in the tray in the last release measurement, with the download engine counted separately.
-
-## Features
-
-| Feature | What it does |
-| --- | --- |
-| **Downloads that continue** | Pause, resume, queue, or restart the app. Unfinished files pick up where they stopped instead of starting over. |
-| **Disk-space guard** | Checks free space before a download starts, keeps unfinished bytes in a hidden folder beside the final file, and stops work before a drive runs out. Finishing shows its own progress, and the whole file is never blocked out unless you ask for it in Advanced. |
-| **Five folders, one queue** | Documents, Music, Video, Programs, and Other. Files are sorted by type, and every category has its own save folder. |
-| **Tray and compact popup** | Close the window and downloads keep going. Left-click the tray icon for a compact status list, or right-click for the menu. |
-| **Browser add-on** | Chrome, Edge, Brave, and Firefox. Hands over signed-in downloads with cookies, referrer, user agent, and headers; nothing starts until you press Add. |
-| **Calm in either theme** | Follows Windows or switches by hand, with reduced motion and correct Bengali shaping. Colour appears only where it carries state. |
+- **See what is happening at a glance.** Every download shows one clear status, a live progress bar, speed, and time left — in the window or from the tray.
+- **Files land where they belong.** Documents, Music, Video, Programs, and Other each have their own folder, and the queue keeps everything moving in order.
+- **Your drive never fills up by surprise.** Free space is checked before a download starts, unfinished bytes stay out of sight, and work stops safely before a drive runs out.
+- **Signed-in downloads still work.** The browser add-on hands over the link, cookies, and headers, so files behind a login arrive intact — and nothing starts until you press Add.
+- **Close the window, keep downloading.** The app steps back to the tray and keeps going. Left-click the tray icon for a compact status list.
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td width="50%"><a href="docs/screenshots/01-downloads-dark.png"><img src="docs/screenshots/01-downloads-dark.png" alt="Downloads screen with downloading, paused, queued, failed, retrying, and done rows." width="100%"></a></td>
-    <td width="50%"><a href="docs/screenshots/02-settings-dark.png"><img src="docs/screenshots/02-settings-dark.png" alt="Settings screen with search, groups, a Changed filter, and plain-English labels." width="100%"></a></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="docs/screenshots/04-add-dialog-dark.png"><img src="docs/screenshots/04-add-dialog-dark.png" alt="Add a download dialog with a link field, five category choices, and an Automatic folder option." width="100%"></a></td>
-    <td width="50%"><a href="docs/screenshots/03-quick-popup-dark.png"><img src="docs/screenshots/03-quick-popup-dark.png" alt="Compact tray popup listing downloads with status pills and progress bars." width="100%"></a></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="docs/screenshots/05-downloads-light.png"><img src="docs/screenshots/05-downloads-light.png" alt="The downloads screen in the light theme." width="100%"></a></td>
-    <td width="50%"><a href="docs/screenshots/06-browser-setup-dark.png"><img src="docs/screenshots/06-browser-setup-dark.png" alt="Browser setup dialog with the add-on folder path, three steps, and a Connected confirmation." width="100%"></a></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/screenshots/03-disk-space-dark.png"><img src="docs/screenshots/03-disk-space-dark.png" alt="A warning dialog explaining that a download needs more space than the drive has free, with Choose folder and Cancel actions." width="720"></a><br>
+  <sub>Space is checked before anything is written.</sub>
+</p>
 
-<p align="center"><a href="https://prantosmss.github.io/NH-Downloader/#screenshots">See the full tour on the website</a></p>
+<p align="center">
+  <a href="docs/screenshots/05-tray-dark.png"><img src="docs/screenshots/05-tray-dark.png" alt="The compact tray popup listing four downloads with progress bars and a note that downloads keep running." width="360"></a><br>
+  <sub>Progress stays one click away in the tray.</sub>
+</p>
+
+<p align="center"><a href="https://prantosmss.github.io/NH-Downloader/#screenshots">See all seven screens, dark and light, on the website</a></p>
 
 ## Website
 
 The landing page lives in [`docs/`](docs/) and is published at **[prantosmss.github.io/NH-Downloader](https://prantosmss.github.io/NH-Downloader/)**. It is plain HTML, CSS, and a little JavaScript, with no build step.
-
-[![The NH Downloader landing page](docs/screenshots/07-landing-desktop.png)](https://prantosmss.github.io/NH-Downloader/)
-
-Also captured at phone width: [landing page on mobile](docs/screenshots/08-landing-mobile.png).
 
 To preview it locally, serve the folder and open the printed address. Any static file server works; this checkout includes a dependency-free one:
 
@@ -146,7 +125,7 @@ design/               Design notes, measurements, and reference screenshots
 assets/               Logo files
 ```
 
-## Tech stack
+## Built with
 
 | Layer | Choice |
 | --- | --- |
@@ -160,7 +139,7 @@ assets/               Logo files
 
 - [x] Native Slint shell, engine supervision, and a real download
 - [x] Download list, queue, categories, tray, close-to-tray, pause and resume
-- [x] Generated settings (176 options), search, Changed filter, reset, and restart banner
+- [x] Generated settings for every engine option, with search, Changed filter, reset, and restart banner
 - [x] Browser handover, native host, and guided add-on setup for Chrome, Edge, Brave, and Firefox
 - [x] Per-user installer and portable ZIP
 - [x] Light theme, reduced motion, and the compact tray popup
