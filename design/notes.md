@@ -143,7 +143,7 @@ the window or leave the moved file unclear. The policy now:
   safe-mode emission, staging defaults, session repair, app-state persistence,
   heartbeat timing and restart cooldown, crash capping, and a fake blocking RPC
   server. `cargo fmt --check`, clippy with `-D warnings` and
-  `cargo test --workspace` pass: 170 app tests and 7 host tests at this pass.
+  `cargo test --workspace` pass: 182 app tests and 7 host tests at this pass.
 
 **Not verified here:** this checkout has no bundled `aria2c.exe`, so a real
 6+ GB download, a real forged engine hang, a real crash loop, and a real
