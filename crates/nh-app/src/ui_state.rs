@@ -30,7 +30,7 @@ pub const RESUME_BUFFER: &str = "app.resume-buffer";
 pub const PARTIAL_FOLDER: &str = "app.partial-folder";
 pub const FOLDER_PREFIX: &str = "folder.";
 
-const THEME_LABELS: [&str; 3] = ["Like Windows", "Dark", "Light"];
+const THEME_LABELS: [&str; 3] = ["Follow system", "Dark", "Light"];
 const THEME_VALUES: [&str; 3] = ["system", "dark", "light"];
 /// The Windows drive result that earns an amber warning, never a block.
 const WINDOWS_FLOOR_WARNING: u64 = 2 * 1024 * 1024 * 1024;
@@ -623,14 +623,14 @@ impl SettingsView {
         if (!self.changed_only || theme_changed)
             && self.matches_search(
                 "Theme",
-                "Match Windows or always use dark or light.",
-                "appearance colours colors",
+                "Use the Windows setting, or always use dark or light.",
+                "appearance colours colors theme follow system windows",
             )
         {
             rows.push(SettingRow {
                 name: THEME_OPTION.into(),
                 label: "Theme".into(),
-                description: "Match Windows or always use dark or light.".into(),
+                description: "Use the Windows setting, or always use dark or light.".into(),
                 kind: 2,
                 value: match self.settings.theme {
                     ThemeChoice::System => "system",
@@ -641,7 +641,7 @@ impl SettingsView {
                 choices: strings(THEME_LABELS),
                 choice_values: strings(THEME_VALUES),
                 changed: theme_changed,
-                default: "Like Windows".into(),
+                default: "Follow system".into(),
                 advanced: false,
                 restart: false,
                 caution: false,
@@ -1405,6 +1405,26 @@ mod tests {
                 .motion
         );
         assert!(!view.motion());
+    }
+
+    #[test]
+    fn the_theme_choice_names_the_system_option() {
+        use slint::Model;
+
+        let mut view = view();
+        view.group = APPEARANCE.to_owned();
+        let rows = view.rows();
+        let theme = rows
+            .iter()
+            .find(|row| row.name == THEME_OPTION)
+            .expect("theme row");
+        assert_eq!(theme.choices.row_count(), 3);
+        assert_eq!(
+            theme.choices.row_data(0).expect("first choice").as_str(),
+            "Follow system"
+        );
+        assert_eq!(theme.default.as_str(), "Follow system");
+        assert_eq!(theme.value.as_str(), "system");
     }
 
     #[test]
