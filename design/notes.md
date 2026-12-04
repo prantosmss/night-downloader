@@ -544,6 +544,99 @@ Popup status pass (0.2.0-alpha):
   because quitting needs the tray menu; multi-monitor centering uses the
   work-area math (unit-tested) but was only observed on the primary monitor.
 
+## Publishing and the landing page
+
+- The site in `docs/` is plain HTML, CSS and JavaScript. It loads no external
+  scripts, fonts, or images. `docs/latest.json` is the one source for the
+  version, installer size and date, release-notes link, checksum, and both
+  download links. Without JavaScript, or if that file cannot be read, the
+  buttons keep the stable GitHub URLs and the page shows a link to the release
+  page instead of stale details.
+- Stable links are
+  `https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe`
+  and `.../NH-Downloader.zip`. They only work when the newest release is a
+  normal release, not a pre-release, and carries those two stable names.
+  Alpha builds are therefore published as normal releases. The release
+  workflow passes `--latest` explicitly and also uploads versioned copies plus
+  `SHA256SUMS.txt`.
+- The current alpha releases are pre-releases and use versioned asset names,
+  so `releases/latest` still returns 404. The next release fixes that. To make
+  the current site work sooner, the owner can edit `v0.3.0-alpha` on GitHub:
+  clear **Set as a pre-release**, mark it as the latest release, and upload
+  copies of the setup and ZIP under the stable names plus `SHA256SUMS.txt`.
+  Until then the site's download button points at the stable URL and will not
+  work; the release page link remains correct.
+- `tools/make-latest-json.mjs` reads `dist/` and writes `docs/latest.json`.
+  `tools/build-site.mjs` copies `docs/` to `_site/` and injects the version
+  into the structured data and the sitemap date. The release workflow runs
+  both after packaging, checks `docs/latest.json` is complete, then deploys
+  `_site/` through GitHub Pages.
+- `tools/check-site.mjs --local` checks the source page (headings, landmarks,
+  links, image dimensions, alt text, banned claims, stable URLs, and the
+  metadata file). `--built` checks the injected artifact. `--remote` checks
+  that the stable installer and ZIP return HTTP 200 and that `latest.json`
+  is live. CI runs the first two on every push and the remote check in a
+  separate `links` job. That job is expected to stay red until the first
+  normal release.
+- One-time owner actions, not verified here:
+  1. Set **Settings > Pages > Build and deployment > Source** to
+     **GitHub Actions**. The repository currently serves from the `docs/`
+     branch, so the new deploy job will not publish until this changes.
+  2. Set the repository description to "A download manager that cares about
+     you."
+  3. Run **Actions > Release > Run workflow** with `dry_run` on, then inspect
+     the `nh-release-dry-run` artifact.
+  4. Publish the next alpha from a `v$version` tag. The workflow rejects a tag
+     that differs from `Cargo.toml`.
+- Release checklist:
+  1. Bump the workspace version in `Cargo.toml` (and `Cargo.lock`). Alpha
+     versions step one minor at a time (`0.3.0-alpha`, `0.4.0-alpha`) and
+     never add `.1`.
+  2. Run `cargo fmt --all -- --check`, `cargo clippy --workspace
+     --all-targets -- -D warnings`, `cargo test --workspace`,
+     `node tools/check-site.mjs --local`, and
+     `node tools/gen-site-tokens.mjs --check`.
+  3. Commit, tag `v$version`, and push the tag. The workflow builds and tests,
+     packages the installer and ZIP with stable copies and checksums,
+     publishes the release as latest, regenerates `latest.json`, checks the
+     live links, and deploys Pages.
+  4. Verify the release is not marked pre-release, both stable asset names
+     exist, `SHA256SUMS.txt` matches, `latest.json` shows the new version,
+     and the stable installer URL downloads a file.
+- Measured before this pass, Lighthouse 13.7.0 on Chrome for Testing 158 at
+  mobile defaults: performance 88, accessibility 100, best practices 100,
+  SEO 100; FCP 1.3 s, LCP 2.6 s, TBT 220 ms, CLS 0, speed index 5.8 s; initial
+  transfer 437,126 bytes.
+- After the redesign, same tools and profiles (final run): mobile performance
+  99, accessibility 100, best practices 100, SEO 100; FCP 1.2 s, LCP 1.9 s,
+  TBT 50 ms, CLS 0, speed index 1.2 s; 352,703 bytes over 14 requests
+  (344 KiB). Desktop preset: all four categories 100; FCP 0.3 s, LCP 0.3 s,
+  TBT 0 ms, CLS 0, speed index 0.3 s; 383,277 bytes (374 KiB). The mobile
+  transfer is 19.3% smaller than before. Mobile performance moved between 98
+  and 99 across runs; the page weight and other scores stayed stable.
+- Checked at 360, 768, 1280 and 1920 wide in both themes. Also checked: system
+  theme followed with no stored choice; manual choice survives reload;
+  JavaScript off (static installer link, expanded no-JS navigation, no
+  theme or menu buttons); `latest.json` blocked (fallback text, hidden
+  details, stable link); mobile menu closes on Escape and restores focus;
+  and the 404 page returns HTTP 404 with matching chrome and a home link.
+  The DOM has one `h1`, labeled header/nav/main/footer landmarks, alt text on
+  every content image, visible labels on every control, and a skip link that
+  moves focus to `main` (which is `tabindex="-1"`).
+- Local release packaging rehearsal: with the pinned download component fetched,
+  `installer/build.ps1` ran the full checks (182 app tests and 7 host tests
+  passed, rustfmt and clippy clean), built the release profile, and produced
+  `dist/NH-Downloader-Setup.exe` (9,975,717 bytes),
+  `dist/NH-Downloader.zip` (10,679,803 bytes), the versioned copies, and
+  `SHA256SUMS.txt`. Each stable copy is byte-identical to its versioned copy,
+  and the checksums match. `tools/make-latest-json.mjs --dist dist` produced a
+  complete, schema-valid file from those assets. Its hashes differ from the
+  published `0.3.0-alpha` bootstrap because a fresh build is not byte-for-byte
+  reproducible; `docs/latest.json` was left as the published-release snapshot.
+- Not verified here: the dry-run and real GitHub workflows, Pages source
+  switch, repository description, a published normal release, and the live
+  stable URL. The local installer build is checked separately.
+
 ## Verification gaps
 
 - Store publishing, Firefox signing, code signing and auto-update hosting need
@@ -591,12 +684,15 @@ Popup status pass (0.2.0-alpha):
   the real app. It builds with the `screenshots` feature, renders each shot at
   2x (3x for the hero), writes one raw RGBA frame, and encodes lossless PNG and
   WebP with ffmpeg. `-Only 01,03` limits a run; `-SkipBuild` reuses a build.
-- Shots: 01 downloads, 02 Add, 03 disk space, 04 browser setup, 05 tray popup,
-  06 settings, 07 dark/light pair. Dialog shots crop exactly to the card and
-  mask the corners; 07 is composed from 01 at 1x with a 16 px transparent gap.
+- Shots: 01 downloads, 02 Add window, 03 disk space, 04 browser setup, 05 tray
+  popup, 06 settings, 07 dark/light pair. 02 captures the real per-link Add
+  window with the file name, folder, category and checked details. 03 and 04
+  crop exactly to their cards and mask the corners; 07 is composed from 01 at
+  1x with a 16 px transparent gap.
 - Demo data is fixed in `preview.rs`: six rows, two downloading, one paused,
   one queued, two done, with a Bengali name. No real paths or accounts.
-- Sizes at 0.3.0-alpha: 01 352 KB PNG / 176 KB WebP (3360x2100); 02 184 KB /
-  86 KB and 06 226 KB / 108 KB (2240x1400); 03 63 KB / 44 KB (1120x660);
-  04 88 KB / 54 KB (1120x920); 05 117 KB / 67 KB (920x1200); 07 236 KB /
-  107 KB (2256x700). The light variants are within 1 KB of the dark ones.
+- Sizes at 0.3.0-alpha: 01 352 KB PNG / 176 KB WebP (3360x2100); 02 107 KB /
+  59 KB (1040x1240); 06 226 KB / 108 KB (2240x1400); 03 63 KB / 44 KB
+  (1120x660); 04 88 KB / 54 KB (1120x920); 05 117 KB / 67 KB (920x1200);
+  07 236 KB / 107 KB (2256x700). The light variants are within 1 KB of the
+  dark ones.

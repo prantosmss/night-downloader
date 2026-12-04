@@ -1,4 +1,6 @@
-NH Downloader Alpha 0.3.0-alpha
+NH Downloader Alpha
+
+A download manager that cares about you.
 
 This is an early alpha build: it may change quickly and can break. Your
 downloaded files are never touched.

@@ -45,3 +45,54 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+  site:
+    name: Check the landing page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check generated design tokens
+        run: node tools/gen-site-tokens.mjs --check
+
+      - name: Check the source page and release metadata
+        run: node tools/check-site.mjs --local
+
+      - name: Build the Pages artifact
+        run: node tools/build-site.mjs --out _site
+
+      - name: Check the built page
+        run: node tools/check-site.mjs --built _site
+
+  links:
+    name: Check the live download links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: site
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # This intentionally fails until the latest alpha is published as a
+      # normal release (not a pre-release) with the stable-named assets.
+      # See design/notes.md, "Publishing and the landing page".
+      - name: Check the stable installer and metadata links
+        run: node tools/check-site.mjs --remote

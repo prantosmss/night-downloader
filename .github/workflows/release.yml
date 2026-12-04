@@ -3,19 +3,29 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and verify without publishing or deploying Pages
+        type: boolean
+        default: true
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and publish
+  build:
+    name: Build, publish and prepare Pages
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      dry_run: ${{ steps.meta.outputs.dry_run }}
 
     steps:
       - name: Check out the tagged commit
@@ -23,6 +33,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -40,48 +55,158 @@ jobs:
       - name: Fetch the pinned download component
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/fetch-engine.ps1
 
-      - name: Check the tag matches the workspace version
-        id: version
+      - name: Read the version and choose the tag
+        id: meta
+        shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -ne "v$version") {
-            throw "Tag '$tag' does not match the workspace version '$version'. Bump Cargo.toml, commit, and tag the new version."
+          $dryRun = "${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.dry_run }}" -eq "true"
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v$version" }
+
+          if (-not $dryRun) {
+            if ($env:GITHUB_REF_TYPE -ne "tag") {
+              throw "A real release must run from a version tag. Use the dry-run input to test from a branch."
+            }
+            if ($tag -ne "v$version") {
+              throw "Tag '$tag' does not match the workspace version '$version'. Bump Cargo.toml, commit, and tag the new version."
+            }
           }
+
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Releasing $version from $tag"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "dry_run=$($dryRun.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Version: $version"
+          Write-Host "Tag: $tag"
+          Write-Host "Dry run: $dryRun"
 
       - name: Build, test and package
         run: powershell -NoProfile -ExecutionPolicy Bypass -File installer/build.ps1
 
+      - name: Verify the release files
+        shell: pwsh
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $files = @(
+            "dist\NH-Downloader-$version-Setup.exe",
+            "dist\NH-Downloader-$version.zip",
+            "dist\NH-Downloader-Setup.exe",
+            "dist\NH-Downloader.zip",
+            "dist\SHA256SUMS.txt"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) { throw "Missing release asset: $file" }
+          }
+          Get-Content dist\SHA256SUMS.txt
+
       - name: Publish the GitHub release
+        if: steps.meta.outputs.dry_run != 'true'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = "${{ steps.version.outputs.version }}"
-          $tag = $env:GITHUB_REF_NAME
-          $name = if ($version.Contains('-')) { "NH Downloader Alpha $version" } else { "NH Downloader $version" }
+          $version = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $name = "NH Downloader $version"
           $assets = @(
             "dist\NH-Downloader-$version-Setup.exe",
             "dist\NH-Downloader-$version.zip",
+            "dist\NH-Downloader-Setup.exe",
+            "dist\NH-Downloader.zip",
             "dist\SHA256SUMS.txt"
           )
-          foreach ($asset in $assets) {
-            if (-not (Test-Path $asset)) { throw "Missing release asset: $asset" }
-          }
 
           gh release view $tag --json isDraft 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag already exists; refreshing its assets."
           } else {
-            $create = @($tag, "--draft", "--verify-tag", "--title", $name, "--generate-notes")
-            if ($version.Contains('-')) { $create += "--prerelease" }
-            gh release create @create
+            # Alpha builds are normal releases, not pre-releases. That is what
+            # makes releases/latest and the stable download URLs work.
+            gh release create $tag --draft --verify-tag --title $name --generate-notes
             if ($LASTEXITCODE -ne 0) { throw "The release could not be created." }
           }
 
           gh release upload $tag @assets --clobber
           if ($LASTEXITCODE -ne 0) { throw "The release assets could not be uploaded." }
-          gh release edit $tag --draft=false
-          if ($LASTEXITCODE -ne 0) { throw "The release could not be published." }
-          Write-Host "Published $name"
+
+          gh release edit $tag --draft=false --latest --prerelease=false
+          if ($LASTEXITCODE -ne 0) { throw "The release could not be published as the latest release." }
+          Write-Host "Published $name as the latest release."
+
+      - name: Write release metadata
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $dryRun = "${{ steps.meta.outputs.dry_run }}" -eq "true"
+          $publishedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+          if (-not $dryRun) {
+            $release = gh release view $tag --json publishedAt,url | ConvertFrom-Json
+            if (-not $release.publishedAt) { throw "The release has no publish date." }
+            $publishedAt = $release.publishedAt
+          }
+
+          node tools/make-latest-json.mjs --version $version --tag $tag --published-at $publishedAt --dist dist
+          if ($LASTEXITCODE -ne 0) { throw "latest.json could not be generated." }
+
+      - name: Build and check the Pages site
+        shell: pwsh
+        run: |
+          node tools/build-site.mjs --out _site
+          if ($LASTEXITCODE -ne 0) { throw "The site build failed." }
+          node tools/check-site.mjs --local
+          if ($LASTEXITCODE -ne 0) { throw "The site checks failed." }
+          node tools/check-site.mjs --built _site
+          if ($LASTEXITCODE -ne 0) { throw "The built site checks failed." }
+
+      - name: Check the live download links
+        if: steps.meta.outputs.dry_run != 'true'
+        shell: pwsh
+        run: |
+          node tools/check-site.mjs --remote
+          if ($LASTEXITCODE -ne 0) {
+            throw "The stable download links are not live. Check that the release is normal (not a pre-release) and contains the stable-named assets."
+          }
+
+      - name: Configure Pages
+        if: steps.meta.outputs.dry_run != 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload the Pages artifact
+        if: steps.meta.outputs.dry_run != 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Upload the dry-run artifact
+        if: steps.meta.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nh-release-dry-run
+          path: |
+            dist
+            _site
+          retention-days: 7
+
+  deploy:
+    name: Deploy Pages
+    needs: build
+    if: needs.build.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    steps:
+      - name: Deploy the site
+        id: deployment
+        uses: actions/deploy-pages@v4

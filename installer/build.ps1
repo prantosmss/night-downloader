@@ -9,13 +9,16 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-# Windows file versions are numeric, so 0.3.0-alpha becomes 0.3.0.0. The
+# Windows file versions are numeric, so 0.4.0-alpha becomes 0.4.0.0. The
 # setup keeps the alpha label in AppVersion; this number is for Explorer.
 $numbers = @((($version -split '[-+]')[0]).Split('.') | ForEach-Object { [int]$_ })
 while ($numbers.Count -lt 4) { $numbers += 0 }
 $fileVersion = (($numbers[0..3] | ForEach-Object { [Math]::Min(65535, [Math]::Max(0, $_)) }) -join '.')
 $dist = Join-Path $root "dist"
 $stage = Join-Path $dist "NH-Downloader-$version"
+$stableSetup = Join-Path $dist "NH-Downloader-Setup.exe"
+$stableZip = Join-Path $dist "NH-Downloader.zip"
+$hashFile = Join-Path $dist "SHA256SUMS.txt"
 $sevenZip = Get-Command 7z -ErrorAction SilentlyContinue
 
 function Step([string]$Text) {
@@ -49,6 +52,11 @@ Step "Staging files"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
+# Stable names are what the site and README link to. Rebuild them every time so
+# a skipped setup cannot leave an old file behind.
+foreach ($stale in @($stableSetup, $stableZip, $hashFile)) {
+    Remove-Item $stale -Force -ErrorAction SilentlyContinue
+}
 
 $release = Join-Path $root "target\release"
 foreach ($file in @("nh-downloader.exe", "nh-host.exe")) {
@@ -90,6 +98,7 @@ if ($sevenZip) {
 } else {
     Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
 }
+Copy-Item $zip $stableZip -Force
 
 if (-not $SkipSetup) {
     Step "Packing setup"
@@ -116,14 +125,21 @@ if (-not $SkipSetup) {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setup)) {
         throw "Setup packing failed. The ZIP is still available."
     }
+    Copy-Item $setup $stableSetup -Force
 }
 
 Step "Results"
-$results = Get-ChildItem $dist -File | Where-Object { $_.Extension -in ".zip", ".exe" }
+$results = @()
+$results += Get-Item $zip
+$results += Get-Item $stableZip
+$versionedSetup = Join-Path $dist "NH-Downloader-$version-Setup.exe"
+if (Test-Path $versionedSetup) { $results += Get-Item $versionedSetup }
+if (Test-Path $stableSetup) { $results += Get-Item $stableSetup }
+$results = @($results | Sort-Object Name -Unique)
+
 $hashes = foreach ($file in $results) {
     "{0}  {1}" -f (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $file.Name
 }
-$hashFile = Join-Path $dist "SHA256SUMS.txt"
 [System.IO.File]::WriteAllLines($hashFile, $hashes, (New-Object System.Text.UTF8Encoding($false)))
 foreach ($file in $results) {
     "{0,-38} {1,9:N2} MB" -f $file.Name, ($file.Length / 1MB)

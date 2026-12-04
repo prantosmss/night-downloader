@@ -1,5 +1,6 @@
 /target
 /dist
+/_site
 crates/nh-app/resources/
 *.log
 .DS_Store

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-alpha",
+  "tag": "v0.3.0-alpha",
+  "publishedAt": "2026-12-04T08:52:12.000Z",
+  "releaseUrl": "https://github.com/prantosmss/NH-Downloader/releases/tag/v0.3.0-alpha",
+  "notesUrl": "https://github.com/prantosmss/NH-Downloader/releases/tag/v0.3.0-alpha",
+  "installer": {
+    "name": "NH-Downloader-Setup.exe",
+    "url": "https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe",
+    "size": 9876035,
+    "sizeLabel": "9.4 MB",
+    "sha256": "02a9caf9b2e506289a011734e736d7952632433220967e2abf8c0935037b753c"
+  },
+  "portable": {
+    "name": "NH-Downloader.zip",
+    "url": "https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader.zip",
+    "size": 10458359,
+    "sizeLabel": "10.0 MB",
+    "sha256": "d0b5b214fc79cd5f0e1fb33f7678cf6f9931c8ea93a499461f63c2267fc234ea"
+  },
+  "checksumsUrl": "https://github.com/prantosmss/NH-Downloader/releases/latest/download/SHA256SUMS.txt"
+}

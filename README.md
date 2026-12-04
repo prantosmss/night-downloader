@@ -8,16 +8,18 @@
 
 # NH Downloader
 
-**A quieter way to download on Windows.**
+**A download manager that cares about you**
 
-A native Windows download manager with multi-connection downloads, pause and resume, tidy folders, and one-click browser handover. No account, no telemetry, and nothing to configure before your first file.
+A lightweight Windows download manager with pause and resume, tidy folders, browser handover, and plain-English settings. No account, no telemetry, and nothing to configure before your first file.
 
-[![Version](https://img.shields.io/badge/version-0.3.0--alpha-303030?style=flat-square)](https://github.com/prantosmss/NH-Downloader/releases)
+[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fprantosmss.github.io%2FNH-Downloader%2Flatest.json&query=%24.version&label=version&style=flat-square&color=303030)](https://github.com/prantosmss/NH-Downloader/releases)
+[![Installer](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fprantosmss.github.io%2FNH-Downloader%2Flatest.json&query=%24.installer.sizeLabel&label=installer&style=flat-square&color=303030)](https://github.com/prantosmss/NH-Downloader/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-303030?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-Apache--2.0-303030?style=flat-square)](LICENSE)
-[![Status](https://img.shields.io/badge/status-alpha-f5b942?style=flat-square)](https://github.com/prantosmss/NH-Downloader/releases)
 
-[Live site](https://prantosmss.github.io/NH-Downloader/) · [Docs](AGENTS.md) · [Download](https://github.com/prantosmss/NH-Downloader/releases/latest) · [Report a bug](https://github.com/prantosmss/NH-Downloader/issues/new)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%2011%20setup-303030?style=flat-square&labelColor=080808)](https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe)
+
+[Live site](https://prantosmss.github.io/NH-Downloader/) · [Download](https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe) · [Release notes](https://github.com/prantosmss/NH-Downloader/releases) · [Report a bug](https://github.com/prantosmss/NH-Downloader/issues/new)
 
 <a href="docs/screenshots/01-downloads-dark.png"><img src="docs/screenshots/01-downloads-dark.png" alt="NH Downloader's downloads screen, showing six files in different states, including a Bengali file name." width="100%"></a>
 
@@ -28,32 +30,48 @@ A native Windows download manager with multi-connection downloads, pause and res
 - **See what is happening at a glance.** Every download shows one clear status, a live progress bar, speed, and time left — in the window or from the tray.
 - **Files land where they belong.** Documents, Music, Video, Programs, and Other each have their own folder, and the queue keeps everything moving in order.
 - **Your drive never fills up by surprise.** Free space is checked before a download starts, unfinished bytes stay out of sight, and work stops safely before a drive runs out.
-- **Signed-in downloads still work.** The browser add-on hands over the link, cookies, and headers, so files behind a login arrive intact — and nothing starts until you press Add.
+- **Signed-in downloads still work.** The optional browser add-on hands over the sign-in details the page needs, so files behind a login arrive intact — and nothing starts until you press Add.
 - **Close the window, keep downloading.** The app steps back to the tray and keeps going. Left-click the tray icon for a compact status list.
 
 ## Screenshots
 
 <p align="center">
-  <a href="docs/screenshots/03-disk-space-dark.png"><img src="docs/screenshots/03-disk-space-dark.png" alt="A warning dialog explaining that a download needs more space than the drive has free, with Choose folder and Cancel actions." width="720"></a><br>
+  <a href="docs/screenshots/03-disk-space-dark.png"><img src="docs/screenshots/03-disk-space-dark.png" alt="A message explaining that a download needs more space than the drive has free, with Choose folder and Cancel actions." width="720"></a><br>
   <sub>Space is checked before anything is written.</sub>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/05-tray-dark.png"><img src="docs/screenshots/05-tray-dark.png" alt="The compact tray popup listing four downloads with progress bars and a note that downloads keep running." width="360"></a><br>
+  <a href="docs/screenshots/05-tray-dark.png"><img src="docs/screenshots/05-tray-dark.png" alt="The compact tray list showing four downloads with progress bars and a note that downloads keep running." width="360"></a><br>
   <sub>Progress stays one click away in the tray.</sub>
 </p>
 
-<p align="center"><a href="https://prantosmss.github.io/NH-Downloader/#screenshots">See all seven screens, dark and light, on the website</a></p>
+<p align="center"><a href="https://prantosmss.github.io/NH-Downloader/#screenshots">See the screens, dark and light, on the website</a></p>
 
 ## Website
 
-The landing page lives in [`docs/`](docs/) and is published at **[prantosmss.github.io/NH-Downloader](https://prantosmss.github.io/NH-Downloader/)**. It is plain HTML, CSS, and a little JavaScript, with no build step.
+The landing page lives in [`docs/`](docs/) and is published at **[prantosmss.github.io/NH-Downloader](https://prantosmss.github.io/NH-Downloader/)**. It is plain HTML, CSS, and a small amount of JavaScript, with no framework and no runtime build.
 
-To preview it locally, serve the folder and open the printed address. Any static file server works; this checkout includes a dependency-free one:
+The current version, installer size, release date, checksum, and release-notes link come from [`docs/latest.json`](docs/latest.json). The release workflow regenerates that file and deploys the Pages artifact; the committed copy is a bootstrap snapshot, so edit it through the generator rather than by hand:
+
+```powershell
+node tools/make-latest-json.mjs --dist dist --published-at "2026-12-04T08:52:12Z"
+```
+
+The site's colours, shape, spacing, control heights, type, motion, and fonts are generated from the app's design tokens:
+
+```powershell
+node tools/gen-site-tokens.mjs
+node tools/check-site.mjs --local
+node tools/build-site.mjs --out _site
+```
+
+To preview locally, serve the folder and open the printed address. Any static file server works; this checkout includes a dependency-free one:
 
 ```powershell
 node tools/serve-docs.mjs
 ```
+
+The 404 page is available at `/NH-Downloader/404.html`, which mirrors the path GitHub Pages uses for the project site.
 
 ## Installation
 
@@ -63,11 +81,11 @@ Windows 11 x64. Windows 10 x64 has not been tested yet. macOS and Linux are not 
 
 ### Download the alpha
 
-1. Open [Releases](https://github.com/prantosmss/NH-Downloader/releases/latest).
-2. Download `NH-Downloader-0.3.0-alpha-Setup.exe` for a per-user install (no administrator prompt), or `NH-Downloader-0.3.0-alpha.zip` for the portable build.
+1. Open the [latest release](https://github.com/prantosmss/NH-Downloader/releases/latest).
+2. Download `NH-Downloader-Setup.exe` for a per-user install (no administrator prompt), or `NH-Downloader.zip` for the portable build.
 3. Run the setup, or extract the ZIP and run `Install.cmd`.
 
-The build is not code-signed yet, so Windows SmartScreen may ask for confirmation. Choose **More info** > **Run anyway** only when the file came from the official release. SHA-256 checksums are published as `SHA256SUMS.txt`.
+The build is not code-signed yet, so Windows SmartScreen may ask for confirmation. Choose **More info** > **Run anyway** only when the file came from the official release. `SHA256SUMS.txt` covers every asset, and the website shows the current installer checksum.
 
 ### Build from source
 
@@ -98,6 +116,8 @@ The checks that CI runs:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+node tools/gen-site-tokens.mjs --check
+node tools/check-site.mjs --local
 ```
 
 Verified with Rust 1.100.0 on Windows 11. This checkout uses the `x86_64-pc-windows-gnu` target because Visual Studio Build Tools are not installed here; CI and release builds use the MSVC target.
@@ -117,10 +137,10 @@ The add-on is not in the browser stores yet. The one-time **Load unpacked** step
 crates/nh-app/        Native app: UI, download model, engine supervisor, settings
 crates/nh-host/       Native messaging host used by the browser add-on
 data/                 Generated option schema and reviewed friendly labels
-docs/                 Static landing page and screenshots
+docs/                 Static landing page, release metadata, and screenshots
 extension/            Manifest V3 add-on for Chrome, Edge, Brave, and Firefox
 installer/            Per-user Inno Setup package and portable ZIP build
-tools/                Schema generator, pinned engine fetch script, docs preview server
+tools/                Schema generator, engine fetch, screenshot and site scripts
 design/               Design notes, measurements, and reference screenshots
 assets/               Logo files
 ```
@@ -134,6 +154,7 @@ assets/               Logo files
 | Browser add-on | Manifest V3 and native messaging through `nh-host`. |
 | Installer | Inno Setup 6, per-user, no administrator prompt. |
 | Fonts | Inter and JetBrains Mono, embedded under the SIL Open Font License. |
+| Website | Plain HTML, CSS, and JavaScript; release metadata generated into `docs/latest.json`. |
 
 ## Roadmap
 
@@ -143,6 +164,7 @@ assets/               Logo files
 - [x] Browser handover, native host, and guided add-on setup for Chrome, Edge, Brave, and Firefox
 - [x] Per-user installer and portable ZIP
 - [x] Light theme, reduced motion, and the compact tray popup
+- [x] Plain-HTML landing page with generated release metadata and stable download links
 - [ ] Auto-update and code signing
 - [ ] Store listings for the browser add-on
 - [ ] Torrent and magnet support
