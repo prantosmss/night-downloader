@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-# Windows file versions are numeric, so 0.5.0-alpha becomes 0.5.0.0. The
+# Windows file versions are numeric, so 0.6.0-alpha becomes 0.6.0.0. The
 # setup keeps the alpha label in AppVersion; this number is for Explorer.
 $numbers = @((($version -split '[-+]')[0]).Split('.') | ForEach-Object { [int]$_ })
 while ($numbers.Count -lt 4) { $numbers += 0 }

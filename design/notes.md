@@ -612,7 +612,7 @@ Popup status pass (0.2.0-alpha):
   3. Run **Actions > Release > Run workflow** with `dry_run` on, then inspect
      the `nh-release-dry-run` artifact.
 - The product is named "NH Downloader" everywhere. Only the version carries
-  the alpha marker (`0.5.0-alpha`), and the site, installer and app no longer
+  the alpha marker (`0.6.0-alpha`), and the site, installer and app no longer
   add an "Alpha" tag to the name. The installer creates `NH Downloader.lnk`
   and deletes the old `NH Downloader Alpha.lnk` from the Start menu and the
   desktop, so upgrading leaves one shortcut per place. The PowerShell
@@ -620,7 +620,7 @@ Popup status pass (0.2.0-alpha):
   Apps & Features upgrades the existing copy in place.
 - Release checklist:
   1. Bump the workspace version in `Cargo.toml` (and `Cargo.lock`). Alpha
-     versions step one minor at a time (`0.4.0-alpha`, `0.5.0-alpha`) and
+     versions step one minor at a time (`0.5.0-alpha`, `0.6.0-alpha`) and
      never add `.1`.
   2. Run `cargo fmt --all -- --check`, `cargo clippy --workspace
      --all-targets -- -D warnings`, `cargo test --workspace`,
