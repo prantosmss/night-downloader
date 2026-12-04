@@ -65,7 +65,9 @@ component QuickRow inherits Rectangle {
             spacing: Theme.space-1;
 
             Text {
-                height: 20px;
+                // Bengali vowel signs need more than a 20 px line box; the
+                // compact row still has room because the bar below is tighter.
+                height: 24px;
                 horizontal-stretch: 1;
                 text: root.data.name;
                 color: Theme.text;
@@ -73,6 +75,7 @@ component QuickRow inherits Rectangle {
                 font-size: Theme.size-body;
                 font-weight: Theme.weight-semibold;
                 vertical-alignment: center;
+                line-height-factor: 1.5;
                 overflow: elide;
             }
 
@@ -104,6 +107,7 @@ component QuickRow inherits Rectangle {
             }
 
             if root.data.status != "Done" : ProgressBar {
+                height: 18px;
                 progress: root.data.progress;
                 percent: root.data.percent;
                 status: root.data.status;

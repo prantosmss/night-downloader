@@ -162,17 +162,23 @@ component DownloadItem inherits Rectangle {
             spacing: Theme.space-1;
 
             Rectangle {
-                height: 20px;
+                // Tall enough for scripts with taller ascenders and vowel
+                // marks, such as Bengali. A 20 px box clipped their tops.
+                height: 30px;
                 clip: true;
                 background: transparent;
                 Text {
                     width: parent.width;
+                    height: parent.height;
                     text: root.data.name;
                     color: Theme.text;
                     font-family: Theme.sans;
                     font-size: Theme.size-file;
                     font-weight: Theme.weight-semibold;
                     vertical-alignment: center;
+                    // Bengali vowel signs reach above Inter's line box. Give
+                    // the fallback glyphs room instead of clipping their tops.
+                    line-height-factor: 1.5;
                     overflow: elide;
                 }
                 Tooltip {
