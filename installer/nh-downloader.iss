@@ -1,4 +1,4 @@
-; NH Downloader Alpha setup.
+; NH Downloader setup.
 ;
 ; Build with:
 ;   ISCC.exe /DAppVersion=0.4.0-alpha /DStageDir="D:\...\dist\NH-Downloader-0.4.0-alpha" nh-downloader.iss
@@ -8,7 +8,7 @@
 ; one-time "Load unpacked" step from Settings > Browser, because Chrome, Edge
 ; and Brave do not allow a setup program to add a local add-on.
 
-#define AppName "NH Downloader Alpha"
+#define AppName "NH Downloader"
 #define AppPublisher "NH Downloader"
 #define AppExeName "nh-downloader.exe"
 #define ExtensionId "koemigncogohaicglclenpkldhlcbomk"
@@ -29,8 +29,8 @@ AppId={{2F62EA13-CED2-4B01-8201-A809D5445F7A}
 AppName={#AppName}
 AppVersion={#AppVersion}
 ; Windows file versions are numeric, so the setup carries the release part
-; while AppVersion keeps the alpha label in Apps & Features. build.ps1 passes
-; the numeric version from Cargo.toml.
+; while AppVersion keeps the prerelease label in Apps & Features. build.ps1
+; passes the numeric version from Cargo.toml.
 VersionInfoVersion={#VersionInfoVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\NH Downloader
@@ -59,7 +59,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 WelcomeLabel1=Welcome to NH Downloader
-WelcomeLabel2=A download manager that cares about you.%n%nThis will install NH Downloader Alpha for you only. No administrator password is needed.
+WelcomeLabel2=A download manager that cares about you.%n%nThis will install NH Downloader for you only. No administrator password is needed.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: checkedonce
@@ -76,11 +76,12 @@ Source: "{#StageDir}\browser\*"; DestDir: "{app}\browser"; Flags: ignoreversion 
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
-; The alpha replaces an earlier copy in place under the same product folder, so
-; the old shortcut names would otherwise linger beside the new ones.
+; An update replaces an earlier copy in place under the same product folder, so
+; the former "NH Downloader Alpha" shortcuts would otherwise linger beside the
+; new ones.
 [InstallDelete]
-Type: files; Name: "{userprograms}\NH Downloader.lnk"
-Type: files; Name: "{autodesktop}\NH Downloader.lnk"
+Type: files; Name: "{userprograms}\NH Downloader Alpha.lnk"
+Type: files; Name: "{autodesktop}\NH Downloader Alpha.lnk"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.nhdownloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\com.nhdownloader.host.json"; Flags: uninsdeletekey

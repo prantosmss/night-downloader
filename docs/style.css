@@ -224,20 +224,6 @@ p {
   letter-spacing: -0.01em;
 }
 
-.brand-tag {
-  padding: 3px 7px;
-  border: 1px solid var(--nh-warning-border);
-  border-radius: var(--nh-radius-pill);
-  background: var(--nh-warning-tint);
-  color: var(--nh-warning);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
-  font-size: var(--site-micro);
-  font-weight: var(--nh-weight-medium);
-  letter-spacing: 0.08em;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
 .site-nav {
   display: flex;
   align-items: center;
@@ -1285,12 +1271,6 @@ html:not(.js) .nav-toggle {
   .footer-bottom {
     flex-direction: column;
     gap: 8px;
-  }
-}
-
-@media (max-width: 600px) {
-  .brand-tag {
-    display: none;
   }
 }
 

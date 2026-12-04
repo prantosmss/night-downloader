@@ -91,8 +91,8 @@ jobs:
         with:
           node-version: 22
 
-      # This intentionally fails until the latest alpha is published as a
-      # normal release (not a pre-release) with the stable-named assets.
+      # The stable links only resolve when the newest release is a normal
+      # release (not a pre-release) and carries the stable asset names.
       # See design/notes.md, "Publishing and the landing page".
       - name: Check the stable installer and metadata links
         run: node tools/check-site.mjs --remote

@@ -79,7 +79,7 @@ The 404 page is available at `/NH-Downloader/404.html`, which mirrors the path G
 
 Windows 11 x64. Windows 10 x64 has not been tested yet. macOS and Linux are not supported yet.
 
-### Download the alpha
+### Download for Windows
 
 1. Open the [latest release](https://github.com/prantosmss/NH-Downloader/releases/latest).
 2. Download `NH-Downloader-Setup.exe` for a per-user install (no administrator prompt), or `NH-Downloader.zip` for the portable build.
@@ -199,4 +199,4 @@ NH Downloader is not affiliated with aria2, Slint, or the browser vendors.
 - [Slint](https://slint.dev/) for the native UI toolkit.
 - [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) for the type.
 - [Inno Setup](https://jrsoftware.org/isinfo.php) for the installer.
-- Everyone who reports a bug or tries an alpha build.
+- Everyone who reports a bug or tries an early build.
