@@ -30,7 +30,7 @@ component RowActions inherits Rectangle {
         alignment: end;
         spacing: Theme.space-1;
 
-        if status == "Downloading" || status == "Queued" || status == "Retrying" : IconButton {
+        if status == "Downloading" || status == "Queued" || status == "Retrying" || status == "Preparing…" || status == "Working on it…" : IconButton {
             icon: "pause";
             label: "Pause";
             clicked => { root.toggle(); }

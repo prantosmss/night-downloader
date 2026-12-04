@@ -1933,5 +1933,31 @@
         "scope":  "after_restart",
         "mode":  "advanced",
         "technical":  "user-agent"
+    },
+    {
+        "name":  "file-allocation",
+        "label":  "File allocation",
+        "description":  "How space is set aside for a new file. Applies to new downloads. Mostly useful on spinning hard drives; no difference on SSDs.",
+        "type":  "enum",
+        "default":  "none",
+        "category":  "Advanced",
+        "scope":  "each_download",
+        "mode":  "advanced",
+        "technical":  "file-allocation",
+        "choices":  [
+            {
+                "value":  "none",
+                "label":  "None (recommended)"
+            },
+            {
+                "value":  "falloc",
+                "label":  "Reserve space (fast)"
+            },
+            {
+                "value":  "trunc",
+                "label":  "Reserve the whole file now (unsafe)",
+                "unsafe":  true
+            }
+        ]
     }
 ]

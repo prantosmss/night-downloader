@@ -11,6 +11,9 @@ pub use browsers::{browsers, extension_dir, open_extensions, Browser};
 mod clipboard;
 pub use clipboard::copy_text;
 
+mod filesystem;
+pub use filesystem::{copy_verified, drive_facts, hide_folder};
+
 mod folder;
 pub use folder::pick_folder;
 

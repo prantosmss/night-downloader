@@ -2,6 +2,7 @@
 // nothing for users to read in a terminal.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod allocation;
 mod app;
 mod disk;
 mod engine;
@@ -9,6 +10,7 @@ mod ipc;
 mod model;
 mod platform;
 mod rpc;
+mod session;
 mod settings;
 mod ui_state;
 mod windows;
@@ -859,6 +861,7 @@ fn wire_download_callbacks(
 
     ui.on_space_choose({
         let ui = ui.as_weak();
+        let core = core.clone();
         let handle = handle.clone();
         let pending_space = pending_space.clone();
         move || {
@@ -875,12 +878,12 @@ fn wire_download_callbacks(
                 ui.set_space_open(false);
                 return;
             };
-            // The chosen folder is both where the file finishes and where the
-            // bytes are written. That is the point of this dialog: leave the
-            // full drive entirely, even when a separate unfinished folder is
-            // configured.
-            request.folder = Some(folder.clone());
-            request.write_folder = Some(folder);
+            // The chosen folder is where the file finishes. Bytes go to its
+            // own unfinished folder, so this dialog leaves the full drive
+            // entirely instead of using a separate unfinished folder that may
+            // still be on it.
+            request.write_folder = Some(core.borrow().view.settings.staging_folder(&folder));
+            request.folder = Some(folder);
             if handle.add(request.clone()) {
                 ui.set_space_open(false);
                 ui.set_space_text("".into());

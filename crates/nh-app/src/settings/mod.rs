@@ -58,6 +58,9 @@ pub struct Choice {
     /// Underlying option values written by this choice.
     #[serde(default)]
     pub values: BTreeMap<String, String>,
+    /// Hidden until the user turns on unsafe options.
+    #[serde(default, rename = "unsafe")]
+    pub unsafe_choice: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -162,6 +165,8 @@ pub struct Settings {
     pub show_advanced: bool,
     /// Briefly show a Saved confirmation after a change is stored.
     pub show_saved: bool,
+    /// Reveal options that can make a large download reserve its whole size.
+    pub show_unsafe: bool,
     /// Folder paths per category.
     pub categories: Vec<Category>,
     /// Bytes kept free on the Windows drive before downloads stop.
@@ -174,8 +179,9 @@ pub struct Settings {
     pub keep_free_other_percent: u8,
     /// Room that must come back before a stopped download may resume.
     pub resume_buffer: u64,
-    /// Where unfinished files are written. Empty keeps them beside the
-    /// finished file, which is the only setting that never needs a move.
+    /// Where unfinished files are written. Empty uses a hidden `unfinished`
+    /// folder beside the finished file, which keeps finishing an instant
+    /// rename on the same drive.
     pub partial_folder: PathBuf,
     /// Ask before a link captured in the browser starts.
     pub show_add_window: bool,
@@ -194,6 +200,7 @@ impl Default for Settings {
             reduce_motion: false,
             show_advanced: false,
             show_saved: true,
+            show_unsafe: false,
             categories: default_categories(&crate::platform::default_download_dir()),
             keep_free_system: crate::disk::DEFAULT_SYSTEM_FLOOR,
             keep_free_system_percent: crate::disk::DEFAULT_SYSTEM_PERCENT,
@@ -312,6 +319,26 @@ impl Settings {
         self.keep_free_other_percent = self
             .keep_free_other_percent
             .min(crate::disk::MAX_KEEP_FREE_PERCENT);
+
+        // The unsafe switch must gate the whole-file reservation even when an
+        // old or hand-edited settings file disagrees.
+        if !self.show_unsafe {
+            self.set_show_unsafe(false, schema);
+        }
+    }
+
+    /// Turn the unsafe area on or off. Turning it off also replaces an active
+    /// whole-file reservation, so the hidden choice cannot stay in effect.
+    pub fn set_show_unsafe(&mut self, show: bool, schema: &[OptionDef]) {
+        self.show_unsafe = show;
+        if show {
+            return;
+        }
+        if let Some(def) = find(schema, "file-allocation") {
+            if self.value(def) == crate::allocation::MODE_RESERVE_FULL {
+                self.set_value(def, crate::allocation::MODE_NONE);
+            }
+        }
     }
 
     pub fn value<'a>(&'a self, def: &'a OptionDef) -> &'a str {
@@ -395,13 +422,29 @@ impl Settings {
             .collect()
     }
 
-    /// Defaults used for every new download.
+    /// Defaults used for every new download.  File allocation is handled by
+    /// the guarded per-download policy, never as an unguarded saved value.
     pub fn each_download_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
         schema
             .iter()
-            .filter(|def| def.scope == Scope::EachDownload && !def.is_composite())
+            .filter(|def| {
+                def.scope == Scope::EachDownload
+                    && !def.is_composite()
+                    && def.name != "file-allocation"
+            })
             .map(|def| (def.name.clone(), self.value(def).to_owned()))
             .collect()
+    }
+
+    /// Where bytes for a download that finishes in `finished` are written.
+    /// With no separate folder configured this is a hidden folder beside the
+    /// finished file, on the same drive, so finishing is a rename.
+    pub fn staging_folder(&self, finished: &Path) -> PathBuf {
+        if self.partial_folder.as_os_str().is_empty() {
+            finished.join(crate::allocation::UNFINISHED_FOLDER)
+        } else {
+            self.partial_folder.clone()
+        }
     }
 
     /// Start-up options that the user actually changed. Passing only changes
@@ -647,15 +690,60 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_categorized_without_a_full_reservation_option() {
+    fn defaults_are_categorized_without_an_unguarded_allocation_default() {
         let schema = schema();
         let settings = Settings::default();
-        assert!(find(&schema, "file-allocation").is_none());
+        let allocation = find(&schema, "file-allocation").expect("allocation option");
+        assert_eq!(allocation.default, "none");
+        assert!(allocation.is_advanced());
+        assert_eq!(allocation.scope, Scope::EachDownload);
+        assert!(allocation
+            .choices
+            .iter()
+            .all(|choice| choice.value != "prealloc"));
+        assert!(allocation.choices.iter().any(|choice| choice.unsafe_choice));
+        // The guarded policy supplies allocation per download, so a saved
+        // value must never be forwarded blindly with every add.
+        assert!(!settings
+            .each_download_options(&schema)
+            .iter()
+            .any(|(name, _)| name == "file-allocation"));
         assert_eq!(settings.category_for_filename("film.mkv"), "Video");
         assert_eq!(settings.category_for_filename("song.flac"), "Music");
         assert_eq!(settings.category_for_filename("app.exe"), "Programs");
         assert_eq!(settings.category_for_filename("note.pdf"), "Documents");
         assert_eq!(settings.category_for_filename("blob.xyz"), "Other");
+    }
+
+    #[test]
+    fn unsafe_allocation_is_disabled_without_the_unsafe_switch() {
+        let schema = schema();
+        let def = find(&schema, "file-allocation").expect("allocation option");
+        let mut settings = Settings::default();
+        settings.set_value(def, crate::allocation::MODE_RESERVE_FULL);
+        settings.normalize(&schema);
+        assert_eq!(settings.value(def), crate::allocation::MODE_NONE);
+
+        settings.set_show_unsafe(true, &schema);
+        settings.set_value(def, crate::allocation::MODE_RESERVE_FULL);
+        settings.normalize(&schema);
+        assert_eq!(settings.value(def), crate::allocation::MODE_RESERVE_FULL);
+
+        settings.set_show_unsafe(false, &schema);
+        assert_eq!(settings.value(def), crate::allocation::MODE_NONE);
+    }
+
+    #[test]
+    fn unfinished_files_default_to_a_hidden_folder_beside_the_file() {
+        let mut settings = Settings::default();
+        let finished = Path::new("D:\\Downloads\\Video");
+        assert_eq!(
+            settings.staging_folder(finished),
+            finished.join(crate::allocation::UNFINISHED_FOLDER)
+        );
+        let custom = PathBuf::from("E:\\Scratch");
+        settings.partial_folder = custom.clone();
+        assert_eq!(settings.staging_folder(finished), custom);
     }
 
     #[test]

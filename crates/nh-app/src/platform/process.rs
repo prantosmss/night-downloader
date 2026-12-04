@@ -137,7 +137,7 @@ pub fn move_file(from: &Path, to: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
-fn unique_target(path: &Path) -> PathBuf {
+pub(crate) fn unique_target(path: &Path) -> PathBuf {
     if !path.exists() {
         return path.to_path_buf();
     }

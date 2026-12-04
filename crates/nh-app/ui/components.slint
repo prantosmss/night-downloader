@@ -901,7 +901,7 @@ export component StatusPill inherits Rectangle {
     // The compact popup pill takes its natural width so the file name keeps
     // room beside it; the main window keeps the fixed 124 px column.
     in property <bool> compact: false;
-    width: root.compact ? status_text.preferred-width + 32px : 124px;
+    width: root.compact ? status_text.preferred-width + 32px : max(124px, status_text.preferred-width + 32px);
     height: root.compact ? Theme.height-pill-compact : Theme.height-pill;
     border-radius: Theme.radius-pill;
     background: status == "Paused" || status == "Retrying" || status == "Stopped"
@@ -924,14 +924,14 @@ export component StatusPill inherits Rectangle {
         x: root.compact ? 7px : 10px;
         y: (parent.height - self.height) / 2;
         kind: status == "Paused" || status == "Retrying" || status == "Stopped" ? "pause"
-            : status == "Queued" ? "clock"
+            : status == "Queued" || status == "Preparing…" || status == "Working on it…" ? "clock"
             : status == "Failed" ? "alert"
             : status == "Done" ? "check"
             : "down";
         tint: status == "Paused" || status == "Retrying" || status == "Stopped" ? Theme.warning
             : status == "Failed" ? Theme.danger
             : status == "Done" ? Theme.success
-            : status == "Queued" ? Theme.text-2
+            : status == "Queued" || status == "Preparing…" || status == "Working on it…" ? Theme.text-2
             : Theme.text;
     }
     status_text := Text {
@@ -942,7 +942,7 @@ export component StatusPill inherits Rectangle {
         color: status == "Paused" || status == "Retrying" || status == "Stopped" ? Theme.warning
             : status == "Failed" ? Theme.danger
             : status == "Done" ? Theme.success
-            : status == "Queued" ? Theme.text-2
+            : status == "Queued" || status == "Preparing…" || status == "Working on it…" ? Theme.text-2
             : Theme.text;
         font-family: Theme.sans;
         font-size: Theme.size-small;
@@ -994,7 +994,7 @@ export component ProgressBar inherits Rectangle {
         width: Theme.width-percent;
         height: parent.height;
         text: root.percent;
-        color: root.status == "Failed" ? Theme.text-3 : (root.status == "Queued" ? Theme.text-3 : Theme.text);
+        color: root.status == "Failed" ? Theme.text-3 : (root.status == "Queued" || root.status == "Preparing…" || root.status == "Working on it…" ? Theme.text-3 : Theme.text);
         font-family: Theme.mono;
         font-size: Theme.size-small;
         font-weight: Theme.weight-medium;

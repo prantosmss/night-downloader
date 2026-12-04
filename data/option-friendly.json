@@ -234,6 +234,21 @@
       "category": "Saving",
       "scope": "each_download",
       "mode": "general"
+    },
+    "file-allocation": {
+      "label": "File allocation",
+      "description": "How space is set aside for a new file. Applies to new downloads. Mostly useful on spinning hard drives; no difference on SSDs.",
+      "type": "enum",
+      "category": "Advanced",
+      "scope": "each_download",
+      "mode": "advanced",
+      "technical": "file-allocation",
+      "default": "none",
+      "choices": [
+        { "value": "none", "label": "None (recommended)" },
+        { "value": "falloc", "label": "Reserve space (fast)" },
+        { "value": "trunc", "label": "Reserve the whole file now (unsafe)", "unsafe": true }
+      ]
     }
   },
   "composites": [

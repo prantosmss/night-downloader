@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::platform;
-use crate::settings::{self, OptionDef, OptionKind, Scope, Settings, ThemeChoice};
+use crate::settings::{self, Choice, OptionDef, OptionKind, Scope, Settings, ThemeChoice};
 use crate::{GroupRow, SettingRow, StorageSnapshot};
 
 pub const DOWNLOADS: &str = "Downloads";
@@ -33,6 +33,7 @@ pub const KEEP_FREE_OTHER: &str = "app.keep-free-other";
 pub const KEEP_FREE_OTHER_PERCENT: &str = "app.keep-free-other-percent";
 pub const RESUME_BUFFER: &str = "app.resume-buffer";
 pub const PARTIAL_FOLDER: &str = "app.partial-folder";
+pub const SHOW_UNSAFE: &str = "app.show-unsafe";
 pub const FOLDER_PREFIX: &str = "folder.";
 
 const THEME_LABELS: [&str; 3] = ["Follow system", "Dark", "Light"];
@@ -201,6 +202,7 @@ impl SettingsView {
             .count();
         count += usize::from(self.settings.theme != ThemeChoice::System);
         count += usize::from(self.settings.reduce_motion);
+        count += usize::from(self.settings.show_unsafe);
         count += usize::from(!self.settings.show_saved);
         count += usize::from(!self.settings.show_add_window);
         count += usize::from(!self.settings.show_progress_window);
@@ -259,12 +261,20 @@ impl SettingsView {
 
     fn group_count(&self, name: &str) -> usize {
         match name {
-            DOWNLOADS | NETWORK | ADVANCED => self
+            DOWNLOADS | NETWORK => self
                 .schema
                 .iter()
                 .filter(|option| option.category == name)
                 .filter(|option| !option.is_advanced() || self.advanced)
                 .count(),
+            ADVANCED => {
+                self.schema
+                    .iter()
+                    .filter(|option| option.category == name)
+                    .filter(|option| !option.is_advanced() || self.advanced)
+                    .count()
+                    + self.unsafe_rows().len()
+            }
             SAVING => {
                 self.schema
                     .iter()
@@ -438,6 +448,19 @@ impl SettingsView {
                 ..Applied::none()
             });
         }
+        if name == SHOW_UNSAFE {
+            let show = match value {
+                "true" => true,
+                "false" => false,
+                _ => return Err("Choose on or off.".into()),
+            };
+            let changed = self.settings.show_unsafe != show;
+            self.settings.set_show_unsafe(show, &self.schema);
+            return Ok(Applied {
+                changed,
+                ..Applied::none()
+            });
+        }
         if name == PARTIAL_FOLDER {
             if value.is_empty() {
                 let changed = !self.settings.partial_folder.as_os_str().is_empty();
@@ -570,6 +593,14 @@ impl SettingsView {
                 ..Applied::none()
             });
         }
+        if name == SHOW_UNSAFE {
+            let changed = self.settings.show_unsafe;
+            self.settings.set_show_unsafe(false, &self.schema);
+            return Some(Applied {
+                changed,
+                ..Applied::none()
+            });
+        }
         if name == PARTIAL_FOLDER {
             let changed = !self.settings.partial_folder.as_os_str().is_empty();
             self.settings.partial_folder = PathBuf::new();
@@ -618,7 +649,11 @@ impl SettingsView {
             NETWORK => self.def_rows(NETWORK),
             BROWSER => self.window_rows(),
             APPEARANCE => self.appearance_rows(),
-            ADVANCED if self.advanced => self.def_rows(ADVANCED),
+            ADVANCED if self.advanced => {
+                let mut rows = self.def_rows(ADVANCED);
+                rows.extend(self.unsafe_rows());
+                rows
+            }
             _ => Vec::new(),
         }
     }
@@ -769,6 +804,53 @@ impl SettingsView {
             });
         }
         rows
+    }
+
+    /// The second confirmation for options that can reserve a whole file.
+    /// It lives in Advanced and is off by default.
+    fn unsafe_rows(&self) -> Vec<SettingRow> {
+        if !self.advanced {
+            return Vec::new();
+        }
+        if self.changed_only && !self.settings.show_unsafe {
+            return Vec::new();
+        }
+        if !self.matches_search(
+            "Show unsafe options",
+            "Reveal options that can reserve a whole file and freeze your PC while they work.",
+            "unsafe danger reserve full file allocation",
+        ) {
+            return Vec::new();
+        }
+        vec![SettingRow {
+            name: SHOW_UNSAFE.into(),
+            label: "Show unsafe options".into(),
+            description:
+                "Reveal options that can reserve a whole file and freeze your PC while they work."
+                    .into(),
+            kind: 0,
+            value: if self.settings.show_unsafe {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            choices: empty_strings(),
+            choice_values: empty_strings(),
+            changed: self.settings.show_unsafe,
+            default: "Off".into(),
+            advanced: false,
+            restart: false,
+            caution: self.settings.show_unsafe,
+            warning: if self.settings.show_unsafe {
+                "Unsafe options can make large downloads freeze your PC. Turn them off when you are done."
+                    .into()
+            } else {
+                "".into()
+            },
+            wide: false,
+            ..row_base()
+        }]
     }
 
     fn folder_rows(&self) -> Vec<SettingRow> {
@@ -1137,7 +1219,7 @@ impl SettingsView {
             };
         }
 
-        let (kind, value, unit, placeholder) = match option.kind {
+        let (kind, display_value, unit, placeholder) = match option.kind {
             OptionKind::Bool => (SWITCH, raw.clone(), String::new(), String::new()),
             OptionKind::Enum => (CHOICES, raw.clone(), String::new(), String::new()),
             OptionKind::Int => {
@@ -1169,23 +1251,40 @@ impl SettingsView {
                 unreachable!("composites are handled above")
             }
         };
+        let raw_value = self.settings.value(option);
+        let choices: Vec<&Choice> = option
+            .choices
+            .iter()
+            .filter(|choice| {
+                !choice.unsafe_choice || self.settings.show_unsafe || choice.value == raw_value
+            })
+            .collect();
+        let reserving = option.name == "file-allocation" && raw_value != "none";
+        let warning = if reserving {
+            "Can make large downloads freeze your PC. Leave on None unless you know why you need this."
+                .to_owned()
+        } else {
+            option.warning.clone()
+        };
         SettingRow {
             name: option.name.clone().into(),
             label: option.label.clone().into(),
             description: option.description.clone().into(),
             kind,
-            value: value.into(),
+            value: display_value.into(),
             unit: unit.into(),
             placeholder: placeholder.into(),
-            choices: strings(option.choices.iter().map(|choice| choice.label.as_str())),
-            choice_values: strings(option.choices.iter().map(|choice| choice.value.as_str())),
+            choices: strings(choices.iter().map(|choice| choice.label.as_str())),
+            choice_values: strings(choices.iter().map(|choice| choice.value.as_str())),
             changed,
             default: display_default(option).into(),
             advanced: option.is_advanced(),
             restart: option.scope == Scope::AfterRestart,
             technical: technical.into(),
-            caution: self.risk_active(option, &raw),
-            warning: if self.risk_active(option, &raw) {
+            caution: reserving || self.risk_active(option, &raw),
+            warning: if reserving {
+                warning.into()
+            } else if self.risk_active(option, &raw) {
                 option.warning.clone().into()
             } else {
                 "".into()
@@ -1859,7 +1958,7 @@ mod tests {
         assert!(groups.last().expect("advanced").count > 100);
     }
 
-    #[test]
+        #[test]
     fn general_mode_hides_advanced_rows_and_terms() {
         let view = view();
         let rows = every_row(&view);
@@ -1894,6 +1993,16 @@ mod tests {
         }
         assert!(!rows.iter().any(|row| row.name == "async-dns"));
         assert!(!rows.iter().any(|row| row.name == "min-tls-version"));
+    }
+
+    #[test]
+    fn the_advanced_group_has_one_unsafe_switch() {
+        let mut view = view();
+        view.advanced = true;
+        view.group = ADVANCED.into();
+        let rows = view.rows();
+        assert_eq!(rows.iter().filter(|row| row.name == SHOW_UNSAFE).count(), 1);
+        assert!(rows.iter().any(|row| row.name == "file-allocation"));
     }
 
     #[test]
@@ -1975,6 +2084,7 @@ mod tests {
                 .iter()
                 .filter(|option| option.is_advanced())
                 .count()
+                + 1 // the "Show unsafe options" switch
         );
     }
 
@@ -2160,6 +2270,25 @@ mod tests {
                 "{group} only has {count} rows"
             );
         }
+    }
+
+    #[test]
+    fn hiding_unsafe_options_clears_a_whole_file_reservation() {
+        let mut view = view();
+        view.settings.show_unsafe = true;
+        view.set_value("file-allocation", "trunc")
+            .expect("unsafe choice");
+        let def = settings::find(&view.schema, "file-allocation")
+            .expect("option")
+            .clone();
+        assert_eq!(view.settings.value(&def), "trunc");
+        view.set_value(SHOW_UNSAFE, "false").expect("toggle");
+        assert_eq!(view.settings.value(&def), "none");
+
+        view.settings.show_unsafe = true;
+        view.settings.set_value(&def, "trunc");
+        view.reset_value(SHOW_UNSAFE).expect("reset");
+        assert_eq!(view.settings.value(&def), "none");
     }
 
     #[test]

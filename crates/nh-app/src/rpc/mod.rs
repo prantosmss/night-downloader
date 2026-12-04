@@ -23,6 +23,14 @@ pub struct Notification {
     pub params: Value,
 }
 
+/// Why a call did not return a value.  A refusal is an answer and must not be
+/// treated as a stuck process; silence is what the app recovers from.
+#[derive(Debug)]
+pub enum CallFailure {
+    Refused(anyhow::Error),
+    Silent,
+}
+
 /// Build a JSON-RPC request with the session secret as the first parameter.
 pub fn request(id: u64, method: &str, secret: &str, params: Vec<Value>) -> Value {
     let mut all = vec![json!(format!("token:{secret}"))];
@@ -82,9 +90,26 @@ impl RpcClient {
         params: Vec<Value>,
         timeout: Duration,
     ) -> Result<Value> {
+        match self.call_checked(method, params, timeout).await {
+            Ok(value) => Ok(value),
+            Err(CallFailure::Refused(error)) => Err(error),
+            Err(CallFailure::Silent) => Err(anyhow!("the control channel did not answer in time")),
+        }
+    }
+
+    /// Like [`Self::call_timeout`], but tells a refusal apart from silence.
+    /// User actions need that difference: a refusal is an answer and leaves
+    /// the process alone, while silence means it must be stopped and restarted.
+    pub async fn call_checked(
+        &self,
+        method: &str,
+        params: Vec<Value>,
+        timeout: Duration,
+    ) -> std::result::Result<Value, CallFailure> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
-        self.tx
+        if self
+            .tx
             .send(Command {
                 id,
                 method: method.to_owned(),
@@ -92,11 +117,16 @@ impl RpcClient {
                 reply,
             })
             .await
-            .map_err(|_| anyhow!("the control channel is closed"))?;
-        tokio::time::timeout(timeout, answer)
-            .await
-            .map_err(|_| anyhow!("the control channel did not answer in time"))?
-            .map_err(|_| anyhow!("the control channel is closed"))?
+            .is_err()
+        {
+            return Err(CallFailure::Silent);
+        }
+        match tokio::time::timeout(timeout, answer).await {
+            Err(_) => Err(CallFailure::Silent),
+            Ok(Err(_)) => Err(CallFailure::Silent),
+            Ok(Ok(Ok(value))) => Ok(value),
+            Ok(Ok(Err(error))) => Err(CallFailure::Refused(error)),
+        }
     }
 }
 
@@ -209,5 +239,75 @@ mod tests {
         let error = json!({ "id": 1, "error": { "code": 1, "message": "Unauthorized" } });
         let text = result_from_response(&error).unwrap_err().to_string();
         assert!(text.contains("Unauthorized"));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_reported_as_silent() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("fake control socket");
+        let port = listener.local_addr().expect("fake port").port();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("fake connection");
+            let mut socket = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("fake handshake");
+            // Keep the socket open and read every request, but never answer.
+            while let Some(Ok(_)) = socket.next().await {}
+        });
+
+        let (notifications, _received) = mpsc::unbounded_channel();
+        let client = RpcClient::connect(port, "secret".to_owned(), notifications)
+            .await
+            .expect("connect");
+        match client
+            .call_checked("aria2.getVersion", Vec::new(), Duration::from_millis(100))
+            .await
+        {
+            Err(CallFailure::Silent) => {}
+            other => panic!("expected silence, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_refusal_is_not_mistaken_for_silence() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("fake control socket");
+        let port = listener.local_addr().expect("fake port").port();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("fake connection");
+            let mut socket = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("fake handshake");
+            let request = socket.next().await.expect("request").expect("read");
+            let Message::Text(text) = request else {
+                panic!("expected a text request");
+            };
+            let value: Value = serde_json::from_str(&text).expect("request json");
+            let reply = json!({
+                "jsonrpc": "2.0",
+                "id": value.get("id").cloned().unwrap_or(json!(1)),
+                "error": { "code": 1, "message": "Unauthorized" }
+            });
+            socket
+                .send(Message::Text(reply.to_string().into()))
+                .await
+                .expect("reply");
+        });
+
+        let (notifications, _received) = mpsc::unbounded_channel();
+        let client = RpcClient::connect(port, "secret".to_owned(), notifications)
+            .await
+            .expect("connect");
+        match client
+            .call_checked("aria2.pause", Vec::new(), Duration::from_secs(1))
+            .await
+        {
+            Err(CallFailure::Refused(error)) => {
+                assert!(error.to_string().contains("Unauthorized"));
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
     }
 }

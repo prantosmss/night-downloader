@@ -119,7 +119,9 @@ component QuickRow inherits Rectangle {
 
             if root.data.status == "Downloading"
                 || root.data.status == "Queued"
-                || root.data.status == "Retrying" : IconButton {
+                || root.data.status == "Retrying"
+                || root.data.status == "Preparing…"
+                || root.data.status == "Working on it…" : IconButton {
                 icon: "pause";
                 label: "Pause";
                 clicked => { root.toggle(); }

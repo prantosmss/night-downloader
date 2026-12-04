@@ -6,6 +6,9 @@
 /// Error code used for a file left without its resume marker after a crash.
 pub const INTERRUPTED: u64 = u64::MAX;
 
+/// Error code used when a download crashed the download component three times.
+pub const CRASH_LOOP: u64 = u64::MAX - 1;
+
 /// What the user is told about a download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -18,6 +21,9 @@ pub enum State {
     /// Stopped by the app because the drive is nearly full. Never retried on
     /// its own; the user resumes when space is back.
     Stopped,
+    /// The bytes are complete and are being copied to the finished folder on
+    /// another drive.  The row stays removable while this runs.
+    Finishing,
 }
 
 impl State {
@@ -44,12 +50,13 @@ impl State {
             Self::Failed => "Failed",
             Self::Retrying => "Retrying",
             Self::Stopped => "Stopped",
+            Self::Finishing => "Finishing up…",
         }
     }
 }
 
 /// One row in the download list.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Download {
     pub gid: String,
     pub name: String,
@@ -82,6 +89,22 @@ pub struct Download {
     pub error_code: u64,
     /// True once the user has been told about this failure.
     pub reported_error: bool,
+    /// True while a reserving mode is preparing the file before data arrives.
+    pub preparing: bool,
+    /// True while the component is not answering and this row must not claim
+    /// to be queued or downloading.
+    pub waiting_for_engine: bool,
+    /// One plain sentence shown on the row, for example when reserving was
+    /// requested but is not available on this drive.
+    pub note: Option<String>,
+    /// Copy progress while a finished file moves to another drive.
+    pub finish_progress: Option<f32>,
+    /// True once the finishing move has been started or has already failed,
+    /// so a poll cannot start it again in a loop.
+    pub finish_started: bool,
+    /// True while the user has paused this row at the app level and the
+    /// component has not confirmed it yet.
+    pub app_paused: bool,
 }
 
 impl Download {
@@ -104,6 +127,12 @@ impl Download {
             state: State::Queued,
             error_code: 0,
             reported_error: false,
+            preparing: false,
+            waiting_for_engine: false,
+            note: None,
+            finish_progress: None,
+            finish_started: false,
+            app_paused: false,
         }
     }
 
@@ -121,6 +150,30 @@ impl Download {
         self.state == State::Stopped
     }
 
+    /// True while the row is expected to move bytes right now.
+    pub fn active(&self) -> bool {
+        matches!(
+            self.state,
+            State::Queued | State::Downloading | State::Retrying
+        )
+    }
+
+    /// The word shown in the status pill. A row must never claim to be queued
+    /// or downloading while the component is not answering, and a reserving
+    /// file is not downloading until its preparation has finished.
+    pub fn status_label(&self) -> &'static str {
+        if self.state == State::Finishing {
+            return self.state.label();
+        }
+        if self.waiting_for_engine {
+            return "Working on it…";
+        }
+        if self.preparing {
+            return "Preparing…";
+        }
+        self.state.label()
+    }
+
     /// The reason line shown under a stopped file name.
     pub fn stop_reason(&self) -> String {
         if let Some(reason) = self.stop_reason.as_deref() {
@@ -133,6 +186,9 @@ impl Download {
     }
 
     pub fn progress(&self) -> f32 {
+        if let Some(progress) = self.finish_progress {
+            return progress.clamp(0.0, 1.0);
+        }
         if self.total == 0 {
             0.0
         } else {
@@ -150,6 +206,7 @@ impl Download {
             State::Failed => 4,
             State::Retrying => 5,
             State::Stopped => 6,
+            State::Finishing => 7,
         }
     }
 
@@ -201,7 +258,7 @@ impl Download {
     /// The line under a file name. Speed and time left only appear while a
     /// download is moving, and the category makes every row scannable.
     pub fn meta_text(&self) -> String {
-        match self.state {
+        let text = match self.state {
             State::Downloading => {
                 let mut parts = vec![self.size_text()];
                 let speed = self.speed_text();
@@ -227,13 +284,17 @@ impl Download {
                     failure_reason(self.error_code)
                 )
             }
+            State::Finishing => {
+                format!("{} · {}", self.size_text(), "Moving to the finished folder")
+            }
             _ => format!("{} · {}", self.size_text(), self.category),
-        }
+        };
+        self.with_note(text)
     }
 
     /// The same line without speed and time left, for narrow windows.
     pub fn meta_short(&self) -> String {
-        match self.state {
+        let text = match self.state {
             State::Stopped => self.stop_reason(),
             State::Failed => {
                 format!("{} · {}", self.category, failure_reason(self.error_code))
@@ -241,7 +302,16 @@ impl Download {
             State::Retrying => {
                 format!("{} · {}", self.category, failure_reason(self.error_code))
             }
+            State::Finishing => "Moving to the finished folder".to_owned(),
             _ => format!("{} · {}", self.size_text(), self.category),
+        };
+        self.with_note(text)
+    }
+
+    fn with_note(&self, text: String) -> String {
+        match self.note.as_deref().filter(|note| !note.is_empty()) {
+            Some(note) => format!("{text} · {note}"),
+            None => text,
         }
     }
 
@@ -276,6 +346,9 @@ pub fn category_icon(category: &str) -> &'static str {
 pub fn failure_reason(error_code: u64) -> &'static str {
     match error_code {
         INTERRUPTED => "The download was interrupted. Start over to download it again.",
+        CRASH_LOOP => {
+            "This download stopped NH Downloader more than twice. Retry it when you're ready."
+        }
         3 => "The file isn't on the website any more.",
         5 => "The download was too slow and stopped.",
         6 | 19 => "The connection was lost.",
@@ -419,6 +492,21 @@ mod tests {
         assert_eq!(download.state_code(), 6);
         assert_eq!(download.meta_text(), "Not enough space on C:");
         assert_eq!(download.meta_short(), "Not enough space on C:");
+    }
+
+    #[test]
+    fn a_silent_component_or_a_reserved_file_is_not_called_downloading() {
+        let mut download = Download::new("1".into(), "film.mkv".into(), "Video");
+        download.state = State::Downloading;
+        assert_eq!(download.status_label(), "Downloading");
+
+        download.preparing = true;
+        assert_eq!(download.status_label(), "Preparing…");
+
+        download.waiting_for_engine = true;
+        download.note = Some("Downloads aren't responding. Trying to reconnect…".to_owned());
+        assert_eq!(download.status_label(), "Working on it…");
+        assert!(download.meta_text().contains("aren't responding"));
     }
 
     #[test]

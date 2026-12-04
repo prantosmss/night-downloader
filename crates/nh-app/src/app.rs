@@ -3,12 +3,13 @@
 //! All engine and network work happens on the async runtime. The UI is only
 //! touched from the event loop through [`UiUpdater`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use futures_util::future::join_all;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -17,11 +18,13 @@ use tracing::{debug, info, warn};
 
 use slint::{ComponentHandle, Model};
 
+use crate::allocation::{self, Choice};
 use crate::disk::{self, DiskPolicy, SpaceRequest, SpaceSource, SystemSpace};
 use crate::engine::{self, Engine, EngineConfig};
 use crate::model::{self, Download, State};
 use crate::platform;
-use crate::rpc::{Notification, RpcClient};
+use crate::rpc::{CallFailure, Notification, RpcClient};
+use crate::session;
 use crate::settings::{self, OptionDef, Settings};
 
 /// Shown when the download component could not be started or found.
@@ -35,9 +38,6 @@ const OPEN_FAILED: &str = "That file couldn't be opened. It may have been moved.
 const FOLDER_FAILED: &str = "That folder couldn't be opened. The file may have been moved.";
 const NOT_READY: &str = "This download isn't ready to open yet.";
 const LIST_LOST: &str = "The download list stopped updating · reopen NH Downloader to reconnect.";
-const HEARTBEAT_NOTICE: &str = "Downloads aren't responding. Trying to reconnect…";
-const MOVE_FAILED: &str =
-    "The finished file couldn't be moved to its folder. It is still in the unfinished-files folder.";
 const PAUSE_FIRST: &str = "Pause this download before changing its folder.";
 const SPACE_UNKNOWN: &str =
     "We couldn't check the free space on this drive. Choose another folder or try again.";
@@ -51,10 +51,19 @@ const REFRESH_CALL: Duration = Duration::from_millis(1500);
 const PROBE_POLL: Duration = Duration::from_millis(150);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 const PAUSE_TIMEOUT: Duration = Duration::from_secs(2);
-/// The inner call gets a longer deadline than the confirmation window, so the
-/// outer timeout is what decides "the process did not answer".
-const PAUSE_CALL: Duration = Duration::from_secs(5);
-const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Pause and remove are app-level first.  The component gets three seconds to
+/// confirm before it is treated as stuck.
+const ACTION_CALL: Duration = Duration::from_secs(3);
+/// The heartbeat runs regardless of whether the window is visible.
+const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(1500);
+const HEARTBEAT_CALL: Duration = Duration::from_millis(1500);
+/// Consecutive missed heartbeats before the component is marked unresponsive.
+const HEARTBEAT_MISSES: u32 = 3;
+/// How long an unresponsive component is left alone before an automatic
+/// restart, giving a user action a chance to lead the recovery.
+const UNRESPONSIVE_GRACE: Duration = Duration::from_secs(3);
+/// How long to wait after a failed restart before trying again.
+const RESTART_RETRY: Duration = Duration::from_secs(20);
 /// Newest rows kept in the small popup. The main window still shows them all.
 const QUICK_ROWS: usize = 8;
 
@@ -66,6 +75,172 @@ pub enum ExistingFile {
     Rename,
     /// Overwrite the existing file.
     Replace,
+}
+
+const PAUSE_PENDING: &str = "This download will stop in a moment";
+const PAUSE_ALL_PENDING: &str = "Downloads will stop in a moment";
+const RESTARTED: &str = "Downloads were interrupted and restarted";
+const UNRESPONSIVE_NOTICE: &str = "Downloads aren't responding. Trying to reconnect…";
+const RESPONDING_AGAIN: &str = "Downloads are responding again";
+const SESSION_REPAIRED: &str =
+    "Some unfinished downloads couldn't be restored. The rest are ready.";
+const FINISH_SPACE_FAILED: &str =
+    "There isn't enough space to move the finished file. It is still in the unfinished folder.";
+const FINISH_FAILED: &str =
+    "The finished file couldn't be moved to its folder. It is still in the unfinished-files folder.";
+const DELETE_FAILED: &str =
+    "That file couldn't be deleted. It may be open in another app or already moved.";
+
+/// Small app-owned state that must survive a component restart or a crash.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct AppState {
+    /// Downloads the user paused while the component was slow or unavailable.
+    #[serde(default)]
+    paused: BTreeSet<String>,
+    /// Downloads the user removed while the component was slow or unavailable.
+    #[serde(default)]
+    removed: BTreeSet<String>,
+}
+
+impl AppState {
+    fn load(path: &Path) -> Self {
+        match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
+                warn!(%error, "the small download state file could not be read");
+                Self::default()
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(error) => {
+                warn!(%error, "the small download state file could not be opened");
+                Self::default()
+            }
+        }
+    }
+
+    fn save(&self, path: &Path) {
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                warn!(%error, "the download state folder could not be created");
+                return;
+            }
+        }
+        match serde_json::to_string_pretty(self) {
+            Ok(text) => {
+                if let Err(error) = std::fs::write(path, text) {
+                    warn!(%error, "the small download state file could not be saved");
+                }
+            }
+            Err(error) => warn!(%error, "the small download state could not be encoded"),
+        }
+    }
+
+    fn is_paused(&self, download: &Download) -> bool {
+        self.paused.contains(&state_key(download))
+    }
+
+    fn is_removed(&self, download: &Download) -> bool {
+        self.removed.contains(&state_key(download))
+    }
+
+    fn remember_paused(&mut self, download: &Download) {
+        self.paused.insert(state_key(download));
+        self.removed.remove(&state_key(download));
+    }
+
+    fn forget_paused(&mut self, download: &Download) {
+        self.paused.remove(&state_key(download));
+    }
+
+    fn remember_removed(&mut self, download: &Download) {
+        self.removed.insert(state_key(download));
+        self.paused.remove(&state_key(download));
+    }
+
+    /// A fresh add or an explicit retry starts a new life for this link.
+    fn forget_url(&mut self, url: &str) {
+        let prefix = format!("{url}\u{1f}");
+        self.paused.retain(|key| !key.starts_with(&prefix));
+        self.removed.retain(|key| !key.starts_with(&prefix));
+    }
+
+    /// Links the user removed. They must not come back from the saved list
+    /// when the component is restarted.
+    fn removed_links(&self) -> Vec<String> {
+        self.removed
+            .iter()
+            .filter_map(|key| key.split('\u{1f}').next())
+            .filter(|link| !link.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+fn state_key(download: &Download) -> String {
+    format!(
+        "{}\u{1f}{}",
+        download.url.trim(),
+        download.folder.as_deref().unwrap_or("")
+    )
+}
+
+/// The app-owned pause/remove state plus its file, grouped so pause and resume
+/// helpers stay within a small argument list.
+struct PauseState<'a> {
+    state: &'a mut AppState,
+    file: &'a Path,
+}
+
+impl PauseState<'_> {
+    fn forget(&mut self, download: &Download) {
+        self.state.forget_paused(download);
+        self.state.save(self.file);
+    }
+}
+
+fn app_state_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("app-state.json")
+}
+
+/// Per-link crash counts.  A link that takes the component down more than
+/// twice is not submitted again automatically.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct CrashHistory {
+    #[serde(default)]
+    counts: BTreeMap<String, u32>,
+}
+
+impl CrashHistory {
+    fn load(path: &Path) -> Self {
+        match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+            Err(_) => Self::default(),
+        }
+    }
+
+    fn save(&self, path: &Path) {
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(path, text);
+        }
+    }
+
+    fn clear(&mut self, url: &str) {
+        self.counts.remove(url);
+    }
+
+    fn record(&mut self, url: &str) {
+        if url.trim().is_empty() {
+            return;
+        }
+        *self.counts.entry(url.trim().to_owned()).or_default() += 1;
+    }
+
+    fn over_limit(&self, url: &str) -> bool {
+        self.counts.get(url.trim()).copied().unwrap_or(0) > 2
+    }
+}
+
+fn crash_history_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("crash-history.json")
 }
 
 /// A link handed to the app, either by the Add dialog or by the browser helper.
@@ -293,6 +468,9 @@ struct EngineHost {
     resume: bool,
     commands: UnboundedSender<Command>,
     session: Option<Session>,
+    /// True when the saved list had to be repaired during startup, so the
+    /// user can be told once in plain words.
+    repaired: bool,
 }
 
 impl EngineHost {
@@ -312,18 +490,39 @@ impl EngineHost {
     }
 
     async fn open(&mut self) -> Result<()> {
+        match session::repair(&self.session_file) {
+            Ok(repair) => {
+                if repair.dropped > 0 {
+                    self.repaired = true;
+                }
+                if repair.backed_up || repair.allocation_fixed > 0 {
+                    info!(
+                        dropped = repair.dropped,
+                        allocation_fixed = repair.allocation_fixed,
+                        backed_up = repair.backed_up,
+                        "saved download list checked"
+                    );
+                }
+            }
+            Err(error) => warn!(%error, "the saved download list could not be checked"),
+        }
         let config = self.config()?;
         let session = open_session(config, &self.commands).await?;
         self.session = Some(session);
         Ok(())
     }
 
-    async fn restart(&mut self, hard: bool) -> Result<()> {
+    async fn restart(&mut self, hard: bool, remove_links: &[String]) -> Result<()> {
         if let Some(session) = self.session.take() {
             if hard {
                 session.engine.kill().await;
             } else {
                 session.engine.stop().await;
+            }
+        }
+        if !remove_links.is_empty() {
+            if let Err(error) = session::remove_links(&self.session_file, remove_links) {
+                warn!(%error, "crashed downloads could not be removed from the saved list");
             }
         }
         self.open().await
@@ -360,6 +559,18 @@ impl EngineHost {
             None => true,
         }
     }
+
+    /// True only when there was a session and its process has exited. A
+    /// missing session after a failed restart is not a new crash.
+    fn session_exited(&mut self) -> bool {
+        match self.session.as_mut() {
+            Some(session) => match session.engine.try_wait() {
+                Ok(Some(_)) | Err(_) => true,
+                Ok(None) => false,
+            },
+            None => false,
+        }
+    }
 }
 
 /// Start the engine, connect, and launch the background update worker.
@@ -380,6 +591,10 @@ pub async fn start(
 
     let binary = platform::engine_binary()?;
     let (command_tx, command_rx) = mpsc::unbounded_channel();
+    let app_state_file = app_state_path(&data_dir);
+    let crash_file = crash_history_path(&data_dir);
+    let mut app_state = AppState::load(&app_state_file);
+    let crash_history = CrashHistory::load(&crash_file);
     let max_concurrent = settings::find(&schema, "max-concurrent-downloads")
         .and_then(|def| settings.value(def).parse::<usize>().ok())
         .unwrap_or(5);
@@ -394,6 +609,7 @@ pub async fn start(
         resume: true,
         commands: command_tx.clone(),
         session: None,
+        repaired: false,
     };
 
     let mut last_error = None;
@@ -416,11 +632,28 @@ pub async fn start(
         Ok(client) => restore_downloads(client, &settings).await,
         Err(_) => Vec::new(),
     };
+    if let Ok(client) = host.client() {
+        apply_saved_state(client, &mut downloads, &mut app_state, &app_state_file).await;
+    }
     reconcile_downloads(&mut downloads).await;
 
     let updater = UiUpdater::new(ui, quick, pending_add, pending_space, command_tx.clone());
+    if host.repaired {
+        updater.notify(SESSION_REPAIRED, 1);
+    }
     tokio::spawn(run_worker(
-        host, updater, command_rx, settings, schema, downloads,
+        host,
+        updater,
+        command_rx,
+        WorkerParts {
+            settings,
+            schema,
+            app_state_file,
+            crash_file,
+        },
+        downloads,
+        app_state,
+        crash_history,
     ));
 
     let token = engine::generate_secret();
@@ -570,10 +803,63 @@ async fn restore_downloads(client: &RpcClient, settings: &Settings) -> Vec<Downl
     downloads
 }
 
+/// Re-apply the small app-owned state before the list is shown.  A removed
+/// row is dropped from the component too; a paused row is paused again so a
+/// restart cannot quietly resume it.
+async fn apply_saved_state(
+    client: &RpcClient,
+    downloads: &mut Vec<Download>,
+    state: &mut AppState,
+    state_file: &Path,
+) {
+    if state.paused.is_empty() && state.removed.is_empty() {
+        return;
+    }
+    let mut keep = Vec::with_capacity(downloads.len());
+    for mut download in downloads.drain(..) {
+        if state.is_removed(&download) {
+            let _ = client
+                .call_timeout("aria2.forceRemove", vec![json!(download.gid)], SHORT_CALL)
+                .await;
+            let _ = client
+                .call_timeout(
+                    "aria2.removeDownloadResult",
+                    vec![json!(download.gid)],
+                    SHORT_CALL,
+                )
+                .await;
+            // The row left the list before its file did when the app stopped.
+            // Clean an unfinished file now; a finished file has no marker and
+            // is left alone.
+            remove_unfinished_files(&download).await;
+            continue;
+        }
+        if state.is_paused(&download) && download.active() {
+            let _ = client
+                .call_timeout("aria2.pause", vec![json!(download.gid)], SHORT_CALL)
+                .await;
+            download.state = State::Paused;
+            download.speed = 0;
+            download.app_paused = false;
+            download.waiting_for_engine = false;
+            download.preparing = false;
+            download.note = None;
+        }
+        keep.push(download);
+    }
+    *downloads = keep;
+    // A paused key only matters while its row exists. Removed links stay until
+    // a manual add clears them: a crash before the component saves its session
+    // must not let a removed download come back on the next launch.
+    let keys: BTreeSet<String> = downloads.iter().map(state_key).collect();
+    state.paused.retain(|key| keys.contains(key));
+    state.save(state_file);
+}
+
 /// Where a restored row finishes and where it is writing. The engine only
-/// remembers the folder it writes to, so a file in an explicit folder keeps
-/// that folder; only bytes in the separate unfinished-files folder move back
-/// to their category folder when they finish.
+/// remembers the folder it writes to, so a file in a hidden unfinished folder
+/// moves back beside its finished folder, while a file in an explicit folder
+/// keeps that folder.
 fn restored_folders(
     settings: &Settings,
     category: &str,
@@ -583,6 +869,14 @@ fn restored_folders(
     let write = dir.filter(|dir| !dir.is_empty()).map(PathBuf::from);
     let finished = match &write {
         Some(dir) if settings.partial_folder == *dir => category_folder,
+        Some(dir)
+            if dir.file_name().and_then(|name| name.to_str())
+                == Some(allocation::UNFINISHED_FOLDER) =>
+        {
+            dir.parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| category_folder.clone())
+        }
         Some(dir) => dir.clone(),
         None => category_folder,
     };
@@ -591,16 +885,17 @@ fn restored_folders(
 }
 
 /// A file left without its resume marker cannot continue; the row must offer
-/// "Start over" instead of pretending it can resume.
+/// "Start over" instead of pretending it can resume.  The same is true when
+/// only the marker survives: the data it belongs to is gone or incomplete.
 fn needs_start_over(has_partial: bool, has_control: bool) -> bool {
-    has_partial && !has_control
+    has_partial != has_control
 }
 
 async fn reconcile_downloads(downloads: &mut [Download]) {
     for download in downloads.iter_mut() {
         if matches!(
             download.state,
-            State::Complete | State::Failed | State::Stopped
+            State::Complete | State::Failed | State::Stopped | State::Finishing
         ) {
             continue;
         }
@@ -680,6 +975,15 @@ pub(crate) enum Command {
     },
     PauseAll,
     ResumeAll,
+    FinishProgress {
+        gid: String,
+        copied: u64,
+        total: u64,
+    },
+    FinishDone {
+        gid: String,
+        result: std::result::Result<PathBuf, String>,
+    },
     Refresh,
     Visible(bool),
     Activate,
@@ -688,16 +992,169 @@ pub(crate) enum Command {
     Shutdown(oneshot::Sender<()>),
 }
 
+#[derive(Default)]
+struct Health {
+    unresponsive: bool,
+    misses: u32,
+    since: Option<Instant>,
+    restart_blocked: bool,
+    restart_blocked_at: Option<Instant>,
+    /// One crash is counted per unresponsive incident, not once per restart
+    /// attempt.
+    crash_recorded: bool,
+}
+
+impl Health {
+    /// Record one missed liveness check.  Returns true the moment the third
+    /// miss marks the component unresponsive.
+    fn missed(&mut self) -> bool {
+        self.misses = self.misses.saturating_add(1);
+        if !self.unresponsive && self.misses >= HEARTBEAT_MISSES {
+            self.unresponsive = true;
+            self.since = Some(Instant::now());
+            return true;
+        }
+        false
+    }
+
+    /// A restart can fail because another program is still holding the
+    /// process or the disk is briefly busy.  Try again after a short pause
+    /// instead of leaving the app stuck until it is reopened.
+    fn block_restart(&mut self) {
+        self.restart_blocked = true;
+        self.restart_blocked_at = Some(Instant::now());
+    }
+
+    fn restart_is_blocked(&self) -> bool {
+        self.restart_blocked
+            && self
+                .restart_blocked_at
+                .map(|blocked_at| blocked_at.elapsed() < RESTART_RETRY)
+                .unwrap_or(true)
+    }
+
+    fn can_restart(&self) -> bool {
+        self.unresponsive
+            && !self.restart_is_blocked()
+            && self
+                .since
+                .map(|since| since.elapsed() >= UNRESPONSIVE_GRACE)
+                .unwrap_or(false)
+    }
+
+    /// True once for each unresponsive incident, when the crash should be
+    /// counted. A recovered silence or a failed restart retry does not count
+    /// again.
+    fn take_crash_record(&mut self) -> bool {
+        if self.crash_recorded {
+            false
+        } else {
+            self.crash_recorded = true;
+            true
+        }
+    }
+
+    fn answered(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// What the disk watchdog did with the download process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DiskOutcome {
+    /// Nothing was restarted.
+    Quiet,
+    /// The process was stopped and started again.
+    Restarted,
+    /// A restart was needed but failed; the caller must wait before retrying.
+    RestartFailed,
+}
+
+/// A row must not claim to be queued or downloading while the component is
+/// silent. Keep a fallback note if the row already has one.
+fn mark_waiting(downloads: &mut [Download]) {
+    for download in downloads.iter_mut().filter(|download| download.active()) {
+        download.waiting_for_engine = true;
+        if download.note.is_none() {
+            download.note = Some(UNRESPONSIVE_NOTICE.to_owned());
+        }
+    }
+}
+
+fn clear_waiting(downloads: &mut [Download]) {
+    for download in downloads.iter_mut() {
+        download.waiting_for_engine = false;
+        if download.note.as_deref() == Some(UNRESPONSIVE_NOTICE) {
+            download.note = None;
+        }
+    }
+}
+
+/// Count one crash against every link that was moving when the component
+/// stopped.  A link that is not moving cannot have caused the crash.
+fn record_crash(history: &mut CrashHistory, downloads: &[Download], path: &Path) {
+    for url in downloads
+        .iter()
+        .filter(|download| download.active() || download.preparing)
+        .map(|download| download.url.trim())
+        .filter(|url| !url.is_empty())
+        .collect::<BTreeSet<_>>()
+    {
+        history.record(url);
+    }
+    history.save(path);
+}
+
+/// Mark links that already took the component down more than twice.  They are
+/// never submitted again automatically.  Returns their links for removal from
+/// the saved list.
+fn mark_crash_loops(downloads: &mut [Download], history: &CrashHistory) -> Vec<String> {
+    let mut links = Vec::new();
+    for download in downloads.iter_mut() {
+        if !download.active() || download.url.trim().is_empty() {
+            continue;
+        }
+        if history.over_limit(&download.url) {
+            download.state = State::Failed;
+            download.error_code = model::CRASH_LOOP;
+            download.reported_error = true;
+            download.speed = 0;
+            download.preparing = false;
+            download.waiting_for_engine = false;
+            download.note = None;
+            links.push(download.url.trim().to_owned());
+        }
+    }
+    links
+}
+
+/// Settings and file paths the worker needs for its whole run.
+struct WorkerParts {
+    settings: Settings,
+    schema: Vec<OptionDef>,
+    app_state_file: PathBuf,
+    crash_file: PathBuf,
+}
+
 async fn run_worker(
     mut host: EngineHost,
     ui: UiUpdater,
     mut commands: UnboundedReceiver<Command>,
-    mut settings: Settings,
-    schema: Vec<OptionDef>,
+    parts: WorkerParts,
     mut downloads: Vec<Download>,
+    mut app_state: AppState,
+    mut crash_history: CrashHistory,
 ) {
+    let WorkerParts {
+        mut settings,
+        schema,
+        app_state_file,
+        crash_file,
+    } = parts;
     let mut ticker = tokio::time::interval(POLL_INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut watchdog = tokio::time::interval(disk::IDLE_POLL);
     watchdog.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut list_lost = false;
@@ -705,84 +1162,159 @@ async fn run_worker(
     let mut filter: Option<String> = None;
     let mut incidents = disk::IncidentLog::default();
     let mut read_health = disk::DriveReadHealth::default();
-    let mut last_ok = Instant::now();
-    let mut heartbeat_tried = false;
-    let mut restart_blocked = false;
+    let mut health = Health::default();
+    // A row removed while its file is still finishing.  The value remembers
+    // whether the finished file should be deleted too.
+    let mut remove_when_finished: BTreeMap<String, bool> = BTreeMap::new();
+
+    // A link that crashed the component more than twice in an earlier run
+    // must not be loaded again automatically.
+    let capped = mark_crash_loops(&mut downloads, &crash_history);
+    if !capped.is_empty() {
+        if let Ok(client) = host.client() {
+            for download in downloads
+                .iter()
+                .filter(|download| download.error_code == model::CRASH_LOOP)
+            {
+                let _ = client
+                    .call_timeout("aria2.forceRemove", vec![json!(download.gid)], SHORT_CALL)
+                    .await;
+            }
+        }
+        if let Err(error) = session::remove_links(&host.session_file, &capped) {
+            warn!(%error, "crash-loop downloads could not be removed from the saved list");
+        }
+    }
     ui.set_downloads(&downloads, filter.as_deref());
 
     loop {
         tokio::select! {
-            _ = ticker.tick() => {
-                if visible {
-                    let healthy = match host.client() {
-                        Ok(client) => {
-                            refresh(client, &mut downloads, &mut list_lost, &ui).await
+            _ = heartbeat.tick() => {
+                let alive = match host.client() {
+                    Ok(client) => client
+                        .call_timeout("aria2.getVersion", Vec::new(), HEARTBEAT_CALL)
+                        .await
+                        .is_ok(),
+                    Err(_) => false,
+                };
+                if alive {
+                    let was_waiting = health.unresponsive;
+                    health.answered();
+                    if was_waiting {
+                        clear_waiting(&mut downloads);
+                        ui.notify(RESPONDING_AGAIN, 0);
+                        ui.set_downloads(&downloads, filter.as_deref());
+                    }
+                    if visible {
+                        refresh(
+                            host.client().ok(),
+                            &mut downloads,
+                            &settings,
+                            &mut list_lost,
+                            &ui,
+                        )
+                        .await;
+                    }
+                } else if health.missed() {
+                    warn!("the download component stopped answering");
+                    mark_waiting(&mut downloads);
+                    ui.set_downloads(&downloads, filter.as_deref());
+                    ui.notify(UNRESPONSIVE_NOTICE, 1);
+                } else if health.can_restart() {
+                    if health.take_crash_record() {
+                        record_crash(&mut crash_history, &downloads, &crash_file);
+                    }
+                    let links = mark_crash_loops(&mut downloads, &crash_history);
+                    if !links.is_empty() {
+                        if let Err(error) = session::remove_links(&host.session_file, &links) {
+                            warn!(%error, "crash-loop downloads could not be removed from the saved list");
                         }
-                        Err(_) => false,
-                    };
-                    if healthy {
-                        last_ok = Instant::now();
-                        heartbeat_tried = false;
-                        restart_blocked = false;
+                    }
+                    let mut remove = app_state.removed_links();
+                    remove.extend(links);
+                    if restart_host(
+                        &mut host,
+                        &mut downloads,
+                        "",
+                        &ui,
+                        &app_state,
+                        &remove,
+                    )
+                    .await
+                    {
+                        health.answered();
+                        list_lost = false;
+                    } else {
+                        health.block_restart();
+                        ui.notify(STARTUP_NOTICE, 2);
                     }
                 }
             }
-            _ = watchdog.tick() => {
-                let active = downloads.iter().any(|download| {
-                    matches!(download.state, State::Downloading | State::Queued | State::Retrying)
-                });
-                watchdog.reset_after(if active { disk::ACTIVE_POLL } else { disk::IDLE_POLL });
-                let mut restarted = false;
-                if host.session_dead() && !restart_blocked {
-                    warn!("the download component stopped unexpectedly");
-                    if restart_host(&mut host, &mut downloads, "", &ui).await {
-                        last_ok = Instant::now();
-                        restarted = true;
-                    } else {
-                        restart_blocked = true;
-                        ui.notify(STARTUP_NOTICE, 2);
-                    }
+            _ = ticker.tick() => {
+                if visible && !health.unresponsive && !health.restart_is_blocked() {
+                    refresh(
+                        host.client().ok(),
+                        &mut downloads,
+                        &settings,
+                        &mut list_lost,
+                        &ui,
+                    )
+                    .await;
                 }
-                // The window is hidden, so the normal poll is off. A cheap
-                // liveness call every ten seconds keeps the heartbeat clock
-                // honest, so showing the window never looks like a hang.
-                if !visible && !restarted && !restart_blocked {
-                    if let Ok(client) = host.client() {
-                        if last_ok.elapsed() >= HEARTBEAT_TIMEOUT
-                            && client
-                                .call_timeout("aria2.getVersion", Vec::new(), SHORT_CALL)
-                                .await
-                                .is_ok()
-                        {
-                            last_ok = Instant::now();
+            }
+            _ = watchdog.tick() => {
+                let active = downloads.iter().any(Download::active);
+                watchdog.reset_after(if active { disk::ACTIVE_POLL } else { disk::IDLE_POLL });
+                let exited = host.session_exited();
+                let missing = host.session.is_none();
+                if (exited || missing) && !health.restart_is_blocked() {
+                    if exited {
+                        warn!("the download component stopped unexpectedly");
+                        record_crash(&mut crash_history, &downloads, &crash_file);
+                    }
+                    let links = mark_crash_loops(&mut downloads, &crash_history);
+                    if !links.is_empty() {
+                        if let Err(error) = session::remove_links(&host.session_file, &links) {
+                            warn!(%error, "crash-loop downloads could not be removed from the saved list");
                         }
                     }
-                }
-                if watch_disks(
-                    &mut host,
-                    &mut downloads,
-                    &settings,
-                    &ui,
-                    &mut incidents,
-                    &mut read_health,
-                )
-                .await
-                {
-                    last_ok = Instant::now();
-                    restarted = true;
-                }
-                if !restarted
-                    && !restart_blocked
-                    && !heartbeat_tried
-                    && last_ok.elapsed() >= HEARTBEAT_TIMEOUT
-                {
-                    heartbeat_tried = true;
-                    ui.notify(HEARTBEAT_NOTICE, 1);
-                    if restart_host(&mut host, &mut downloads, "", &ui).await {
-                        last_ok = Instant::now();
+                    let mut remove = app_state.removed_links();
+                    remove.extend(links);
+                    if restart_host(
+                        &mut host,
+                        &mut downloads,
+                        "",
+                        &ui,
+                        &app_state,
+                        &remove,
+                    )
+                    .await
+                    {
+                        health.answered();
+                        list_lost = false;
                     } else {
-                        restart_blocked = true;
+                        health.block_restart();
                         ui.notify(STARTUP_NOTICE, 2);
+                    }
+                } else if !health.unresponsive && !health.restart_is_blocked() {
+                    match watch_disks(
+                        &mut host,
+                        &mut downloads,
+                        &settings,
+                        &ui,
+                        &mut incidents,
+                        &mut read_health,
+                        &mut app_state,
+                        &app_state_file,
+                    )
+                    .await
+                    {
+                        DiskOutcome::Restarted => {
+                            health.answered();
+                            list_lost = false;
+                        }
+                        DiskOutcome::RestartFailed => health.block_restart(),
+                        DiskOutcome::Quiet => {}
                     }
                 }
             }
@@ -792,6 +1324,11 @@ async fn run_worker(
                         match add(&mut host, &settings, &schema, &mut request, &downloads).await {
                             Ok(AddOutcome::Added(download)) => {
                                 info!("download added");
+                                // A fresh add starts a new crash history.
+                                crash_history.clear(&request.url);
+                                crash_history.save(&crash_file);
+                                app_state.forget_url(&request.url);
+                                app_state.save(&app_state_file);
                                 insert_added(&mut downloads, &request, *download);
                                 ui.add_done_for(request.key);
                                 ui.set_downloads(&downloads, filter.as_deref());
@@ -871,31 +1408,123 @@ async fn run_worker(
                         }
                     }
                     Some(Command::RowToggle(gid)) => {
-                        let stopped = downloads
+                        let state = downloads
                             .iter()
-                            .any(|download| download.gid == gid && download.state == State::Stopped);
-                        let result = if stopped {
-                            resume_row(&mut host, &mut downloads, &settings, &gid, &mut incidents, &ui).await
-                        } else {
-                            match host.client() {
-                                Ok(client) => toggle(client, &downloads, &gid).await,
-                                Err(error) => Err(error),
+                            .find(|download| download.gid == gid)
+                            .map(|download| download.state);
+                        let needs_restart = match state {
+                            Some(State::Stopped) => {
+                                let result = {
+                                    let mut pause = PauseState {
+                                        state: &mut app_state,
+                                        file: &app_state_file,
+                                    };
+                                    resume_row(
+                                        &host,
+                                        &mut downloads,
+                                        &settings,
+                                        &gid,
+                                        &mut incidents,
+                                        &ui,
+                                        &mut pause,
+                                    )
+                                    .await
+                                };
+                                match result {
+                                    Ok(needs_restart) => needs_restart,
+                                    Err(error) => {
+                                        warn!(%error, "resuming a stopped row failed");
+                                        ui.notify(ACTION_FAILED, 2);
+                                        false
+                                    }
+                                }
+                            }
+                            Some(State::Paused) => {
+                                resume_paused_row(
+                                    &host,
+                                    &mut downloads,
+                                    &gid,
+                                    &mut app_state,
+                                    &app_state_file,
+                                )
+                                .await
+                            }
+                            Some(State::Queued | State::Downloading | State::Retrying) => {
+                                pause_row(
+                                    &host,
+                                    &mut downloads,
+                                    &gid,
+                                    &mut app_state,
+                                    &app_state_file,
+                                )
+                                .await
+                            }
+                            Some(State::Complete | State::Failed) => false,
+                            Some(State::Finishing) => {
+                                ui.notify("This download is still finishing. Try again in a moment.", 1);
+                                false
+                            }
+                            None => {
+                                ui.notify(ACTION_FAILED, 2);
+                                false
                             }
                         };
-                        if let Err(error) = result {
-                            warn!(%error, "pausing or resuming a row failed");
-                            ui.notify(ACTION_FAILED, 2);
+                        if needs_restart
+                            && recover_after_action(
+                                &mut host,
+                                &mut downloads,
+                                &ui,
+                                &app_state,
+                                "",
+                            )
+                            .await
+                        {
+                            health.answered();
+                        } else if needs_restart {
+                            health.block_restart();
                         }
-                        refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
+                        ui.set_downloads(&downloads, filter.as_deref());
                     }
                     Some(Command::RowResume(gid)) => {
-                        if let Err(error) =
-                            resume_row(&mut host, &mut downloads, &settings, &gid, &mut incidents, &ui).await
-                        {
-                            warn!(%error, "resuming a stopped row failed");
-                            ui.notify(ACTION_FAILED, 2);
+                        let result = {
+                            let mut pause = PauseState {
+                                state: &mut app_state,
+                                file: &app_state_file,
+                            };
+                            resume_row(
+                                &host,
+                                &mut downloads,
+                                &settings,
+                                &gid,
+                                &mut incidents,
+                                &ui,
+                                &mut pause,
+                            )
+                            .await
+                        };
+                        match result {
+                            Ok(true) => {
+                                if recover_after_action(
+                                    &mut host,
+                                    &mut downloads,
+                                    &ui,
+                                    &app_state,
+                                    "",
+                                )
+                                .await
+                                {
+                                    health.answered();
+                                } else {
+                                    health.block_restart();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(error) => {
+                                warn!(%error, "resuming a stopped row failed");
+                                ui.notify(ACTION_FAILED, 2);
+                            }
                         }
-                        refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
+                        ui.set_downloads(&downloads, filter.as_deref());
                     }
                     Some(Command::RowRetry(gid)) => {
                         let target = downloads
@@ -907,6 +1536,10 @@ async fn run_worker(
                                 let mut request = request_for_retry(&target);
                                 match add(&mut host, &settings, &schema, &mut request, &downloads).await {
                                     Ok(AddOutcome::Added(download)) => {
+                                        crash_history.clear(&request.url);
+                                        crash_history.save(&crash_file);
+                                        app_state.forget_url(&request.url);
+                                        app_state.save(&app_state_file);
                                         insert_added(&mut downloads, &request, *download);
                                         ui.add_done();
                                         ui.set_downloads(&downloads, filter.as_deref());
@@ -923,7 +1556,14 @@ async fn run_worker(
                             }
                             None => ui.notify(ACTION_FAILED, 2),
                         }
-                        refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
+                        refresh_quiet(
+                            &mut host,
+                            &mut downloads,
+                            &settings,
+                            &mut list_lost,
+                            &ui,
+                        )
+                        .await;
                     }
                     Some(Command::RowMove { gid, folder }) => {
                         let target = downloads
@@ -932,23 +1572,35 @@ async fn run_worker(
                             .cloned();
                         match target {
                             Some(target) if target.state == State::Complete => {
-                                move_finished_now(&mut downloads, &gid, folder, &ui).await;
+                                move_finished_now(
+                                    &mut downloads,
+                                    &gid,
+                                    folder,
+                                    &settings,
+                                    &ui,
+                                )
+                                .await;
                                 ui.set_downloads(&downloads, filter.as_deref());
                             }
-                            Some(target)
-                                if matches!(
-                                    target.state,
-                                    State::Downloading | State::Queued | State::Retrying
-                                ) =>
-                            {
+                            Some(target) if target.state == State::Finishing => {
+                                ui.notify(
+                                    "This download is still finishing. Try again in a moment.",
+                                    1,
+                                );
+                            }
+                            Some(target) if target.active() => {
                                 ui.notify(PAUSE_FIRST, 1);
                             }
                             Some(_) => {
-                                let request = request_for_move(&gid, &folder, &downloads);
+                                let request = request_for_move(&gid, &folder, &downloads, &settings);
                                 match request {
                                     Some(mut request) => {
                                         match add(&mut host, &settings, &schema, &mut request, &downloads).await {
                                             Ok(AddOutcome::Added(download)) => {
+                                                crash_history.clear(&request.url);
+                                                crash_history.save(&crash_file);
+                                                app_state.forget_url(&request.url);
+                                                app_state.save(&app_state_file);
                                                 insert_added(&mut downloads, &request, *download);
                                                 ui.add_done();
                                                 ui.set_downloads(&downloads, filter.as_deref());
@@ -969,7 +1621,14 @@ async fn run_worker(
                             }
                             None => ui.notify(ACTION_FAILED, 2),
                         }
-                        refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
+                        refresh_quiet(
+                            &mut host,
+                            &mut downloads,
+                            &settings,
+                            &mut list_lost,
+                            &ui,
+                        )
+                        .await;
                     }
                     Some(Command::DiscardInfo(gid)) => {
                         discard_info(&downloads, &gid, &ui).await;
@@ -983,27 +1642,55 @@ async fn run_worker(
                             .iter()
                             .find(|download| download.gid == gid)
                             .cloned();
-                        match target {
-                            Some(target) => match host.client() {
-                                Ok(client) => match remove_download(client, &target, delete_file).await {
-                                    Ok(()) => {
-                                        downloads.retain(|download| download.gid != gid);
-                                        ui.set_downloads(&downloads, filter.as_deref());
-                                        ui.notify("Download removed", 0);
-                                    }
-                                    Err(error) => {
-                                        warn!(%error, "removing a row failed");
-                                        ui.notify(ACTION_FAILED, 2);
-                                    }
-                                },
-                                Err(error) => {
-                                    warn!(%error, "removing a row failed");
-                                    ui.notify(ACTION_FAILED, 2);
-                                }
-                            },
-                            None => ui.notify(ACTION_FAILED, 2),
+                        let finishing = target
+                            .as_ref()
+                            .is_some_and(|download| download.state == State::Finishing);
+                        let can_delete = target
+                            .as_ref()
+                            .is_some_and(Download::can_delete);
+                        if finishing {
+                            // The copy is already running.  Persist the
+                            // removal now so a crash during the copy cannot
+                            // bring the row back, then finish the request when
+                            // the copy ends.
+                            if let Some(target) = &target {
+                                app_state.remember_removed(target);
+                                app_state.save(&app_state_file);
+                            }
+                            // An unfinished row deletes its file on removal,
+                            // even though the bytes become complete first.
+                            remove_when_finished.insert(gid, delete_file || !can_delete);
+                            ui.notify(
+                                "This download will be removed when its file has finished moving.",
+                                0,
+                            );
+                        } else {
+                            let needs_restart = remove_row(
+                                &host,
+                                &mut downloads,
+                                &gid,
+                                delete_file,
+                                &mut app_state,
+                                &app_state_file,
+                                &ui,
+                            )
+                            .await;
+                            if needs_restart
+                                && !recover_after_action(
+                                    &mut host,
+                                    &mut downloads,
+                                    &ui,
+                                    &app_state,
+                                    "",
+                                )
+                                .await
+                            {
+                                health.block_restart();
+                            } else if needs_restart {
+                                health.answered();
+                            }
                         }
-                        refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
+                        ui.set_downloads(&downloads, filter.as_deref());
                     }
                     Some(Command::RowOpen(gid)) => {
                         open_row(&downloads, &gid, false, &ui).await;
@@ -1032,33 +1719,185 @@ async fn run_worker(
                         }
                     }
                     Some(Command::PauseAll) => {
-                        if let Ok(client) = host.client() {
-                            if let Err(error) = client.call_timeout("aria2.pauseAll", Vec::new(), SHORT_CALL).await {
-                                warn!(%error, "pausing all downloads failed");
-                                ui.notify(ACTION_FAILED, 2);
+                        if pause_all_local(
+                            &mut downloads,
+                            &mut app_state,
+                            &app_state_file,
+                        )
+                        .await
+                        {
+                            ui.set_downloads(&downloads, filter.as_deref());
+                            if let Ok(client) = host.client() {
+                                match client
+                                    .call_checked("aria2.pauseAll", Vec::new(), ACTION_CALL)
+                                    .await
+                                {
+                                    Ok(_) | Err(CallFailure::Refused(_)) => {
+                                        for download in downloads.iter_mut() {
+                                            download.app_paused = false;
+                                            if download.note.as_deref()
+                                                == Some(PAUSE_ALL_PENDING)
+                                                || download.note.as_deref() == Some(PAUSE_PENDING)
+                                            {
+                                                download.note = None;
+                                            }
+                                        }
+                                    }
+                                    Err(CallFailure::Silent) => {
+                                        if !recover_after_action(
+                                            &mut host,
+                                            &mut downloads,
+                                            &ui,
+                                            &app_state,
+                                            "",
+                                        )
+                                        .await
+                                        {
+                                            health.block_restart();
+                                        } else {
+                                            health.answered();
+                                        }
+                                    }
+                                }
+                            } else if !recover_after_action(
+                                &mut host,
+                                &mut downloads,
+                                &ui,
+                                &app_state,
+                                "",
+                            )
+                            .await
+                            {
+                                health.block_restart();
+                            } else {
+                                health.answered();
+                            }
+                            ui.set_downloads(&downloads, filter.as_deref());
+                        } else {
+                            // Nothing was moving, so there is nothing to pause.
+                            if let Ok(client) = host.client() {
+                                let _ = client
+                                    .call_timeout("aria2.pauseAll", Vec::new(), ACTION_CALL)
+                                    .await;
                             }
                         }
-                        refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
                     }
                     Some(Command::ResumeAll) => {
-                        if let Err(error) =
-                            resume_all(&mut host, &mut downloads, &settings, &mut incidents, &ui).await
+                        let needs_restart = resume_all_app(
+                            &host,
+                            &mut downloads,
+                            &settings,
+                            &mut incidents,
+                            &ui,
+                            &mut app_state,
+                            &app_state_file,
+                        )
+                        .await;
+                        if needs_restart
+                            && !recover_after_action(
+                                &mut host,
+                                &mut downloads,
+                                &ui,
+                                &app_state,
+                                "",
+                            )
+                            .await
                         {
-                            warn!(%error, "resuming all downloads failed");
-                            ui.notify(ACTION_FAILED, 2);
+                            health.block_restart();
+                        } else if needs_restart {
+                            health.answered();
                         }
-                        refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
+                        ui.set_downloads(&downloads, filter.as_deref());
+                    }
+                    Some(Command::FinishProgress { gid, copied, total }) => {
+                        if let Some(download) =
+                            downloads.iter_mut().find(|download| download.gid == gid)
+                        {
+                            if download.state == State::Finishing {
+                                download.finish_progress = Some(if total == 0 {
+                                    0.0
+                                } else {
+                                    (copied as f64 / total as f64).clamp(0.0, 1.0) as f32
+                                });
+                                ui.set_downloads(&downloads, filter.as_deref());
+                            }
+                        }
+                    }
+                    Some(Command::FinishDone { gid, result }) => {
+                        if let Some(download) =
+                            downloads.iter_mut().find(|download| download.gid == gid)
+                        {
+                            download.finish_started = false;
+                            download.finish_progress = None;
+                            download.state = State::Complete;
+                            download.speed = 0;
+                            match result {
+                                Ok(path) => {
+                                    download.path = Some(path.display().to_string());
+                                    download.write_folder = None;
+                                    download.note = None;
+                                }
+                                Err(message) => {
+                                    // The bytes are safe where they are.  Stop
+                                    // retrying the move and say why.
+                                    download.write_folder = None;
+                                    download.note = Some(message.clone());
+                                    ui.notify(&message, 1);
+                                }
+                            }
+                            ui.set_downloads(&downloads, filter.as_deref());
+                        }
+                        if let Some(delete_file) = remove_when_finished.remove(&gid) {
+                            let needs_restart = remove_row(
+                                &host,
+                                &mut downloads,
+                                &gid,
+                                delete_file,
+                                &mut app_state,
+                                &app_state_file,
+                                &ui,
+                            )
+                            .await;
+                            if needs_restart
+                                && !recover_after_action(
+                                    &mut host,
+                                    &mut downloads,
+                                    &ui,
+                                    &app_state,
+                                    "",
+                                )
+                                .await
+                            {
+                                health.block_restart();
+                            } else if needs_restart {
+                                health.answered();
+                            }
+                            ui.set_downloads(&downloads, filter.as_deref());
+                        }
                     }
                     Some(Command::Refresh) => {
-                        if visible {
-                            refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
+                        if visible && !health.unresponsive {
+                            refresh_quiet(
+                                &mut host,
+                                &mut downloads,
+                                &settings,
+                                &mut list_lost,
+                                &ui,
+                            )
+                            .await;
                         }
                     }
                     Some(Command::Visible(next)) => {
                         visible = next;
-                        if visible {
-                            refresh_quiet(&mut host, &mut downloads, &mut list_lost, &ui).await;
-                            last_ok = Instant::now();
+                        if visible && !health.unresponsive {
+                            refresh_quiet(
+                                &mut host,
+                                &mut downloads,
+                                &settings,
+                                &mut list_lost,
+                                &ui,
+                            )
+                            .await;
                         }
                     }
                     Some(Command::Activate) => {
@@ -1117,13 +1956,10 @@ fn resolve_target(settings: &Settings, request: &AddRequest) -> Target {
         .folder
         .clone()
         .unwrap_or_else(|| settings.folder_for(&category));
-    let write_folder = request.write_folder.clone().unwrap_or_else(|| {
-        if settings.partial_folder.as_os_str().is_empty() {
-            finished_folder.clone()
-        } else {
-            settings.partial_folder.clone()
-        }
-    });
+    let write_folder = request
+        .write_folder
+        .clone()
+        .unwrap_or_else(|| settings.staging_folder(&finished_folder));
     Target {
         filename,
         category,
@@ -1154,6 +1990,11 @@ async fn add(
         .with_context(|| format!("creating {}", finished_folder.display()))?;
     std::fs::create_dir_all(&write_folder)
         .with_context(|| format!("creating {}", write_folder.display()))?;
+    if write_folder.file_name().and_then(|name| name.to_str())
+        == Some(allocation::UNFINISHED_FOLDER)
+    {
+        platform::hide_folder(&write_folder);
+    }
 
     let client = host.client()?;
     let total = match request.size {
@@ -1180,17 +2021,60 @@ async fn add(
         .as_deref()
         .map(|gid| moving_bytes(downloads, gid, &write_folder))
         .unwrap_or(0);
-    let verdict = preflight_folder(
+    // The new drive needs room for the bytes still missing plus the bytes a
+    // folder change copies there first.  Keeping `completed` out of this sum
+    // matters when the size is unknown: the copied bytes still need room.
+    let write_needed = space_to_write(total, request.completed, moving);
+    let write_verdict = preflight_folder(
         &write_folder,
-        total.saturating_add(moving),
-        request.completed,
+        write_needed,
+        0,
         promised,
         &settings.disk_policy(),
     )
     .await;
-    if let Some(message) = space_refusal(verdict.as_ref()) {
+    if let Some(message) = space_refusal(write_verdict.as_ref()) {
         return Ok(AddOutcome::NeedsSpace { message });
     }
+    // When bytes are written on one drive and finish on another, the finished
+    // drive must also be able to hold the whole file.  The same guard runs
+    // again right before the copy in case the drive filled up meanwhile.
+    if !same_drive(&write_folder, &finished_folder) {
+        let finished_promised = promised_bytes(downloads, &finished_folder, exclude);
+        let verdict = preflight_folder(
+            &finished_folder,
+            total,
+            0,
+            finished_promised,
+            &settings.disk_policy(),
+        )
+        .await;
+        if let Some(message) = space_refusal(verdict.as_ref()) {
+            return Ok(AddOutcome::NeedsSpace { message });
+        }
+    }
+
+    let choice = allocation_choice(settings, schema);
+    let remaining = total.saturating_sub(request.completed);
+    let plan = if choice.is_reserving() && remaining > 0 {
+        // A copy into this folder has already taken room from it, and other
+        // downloads have their own promises.  Reserve only from what is left.
+        let (free, floor) = write_verdict
+            .as_ref()
+            .map(|verdict| (verdict.available.saturating_sub(moving), verdict.floor))
+            .unwrap_or((0, 0));
+        let facts = if free > floor && remaining <= free.saturating_sub(floor) {
+            let folder = write_folder.clone();
+            tokio::task::spawn_blocking(move || platform::drive_facts(&folder))
+                .await
+                .unwrap_or_default()
+        } else {
+            allocation::DriveFacts::default()
+        };
+        allocation::plan(choice, remaining, free, floor, facts)
+    } else {
+        allocation::Plan::NONE
+    };
 
     if let Some(old_gid) = request.replace_gid.as_deref() {
         if let Some(old) = downloads.iter().find(|download| download.gid == old_gid) {
@@ -1215,7 +2099,15 @@ async fn add(
         }
     }
 
-    let options = download_options(settings, schema, request, &write_folder, &filename, false);
+    let options = download_options(
+        settings,
+        schema,
+        request,
+        &write_folder,
+        &filename,
+        allocation::mode_for(plan),
+        false,
+    );
     let gid = client
         .call_timeout(
             "aria2.addUri",
@@ -1241,7 +2133,13 @@ async fn add(
         download.write_folder = Some(write_folder.display().to_string());
     }
     download.total = total;
-    download.completed = request.completed.min(total);
+    download.completed = if total == 0 {
+        request.completed
+    } else {
+        request.completed.min(total)
+    };
+    download.preparing = plan.preparing;
+    download.note = plan.note.map(str::to_owned);
     Ok(AddOutcome::Added(Box::new(download)))
 }
 
@@ -1339,7 +2237,15 @@ async fn probe_size(
     let limit = settings::find(schema, "max-concurrent-downloads")
         .and_then(|def| settings.value(def).parse::<usize>().ok())
         .unwrap_or(5);
-    let options = download_options(settings, schema, request, write_folder, filename, true);
+    let options = download_options(
+        settings,
+        schema,
+        request,
+        write_folder,
+        filename,
+        allocation::MODE_NONE,
+        true,
+    );
     let mut raised = Map::new();
     raised.insert(
         "max-concurrent-downloads".to_owned(),
@@ -1530,6 +2436,13 @@ fn promised_bytes(downloads: &[Download], folder: &Path, exclude: &str) -> u64 {
 /// Bytes a folder change copies to the destination drive. A move inside one
 /// drive is a rename, so only a cross-drive move needs room for the bytes
 /// that already exist.
+/// Bytes the staging drive must hold for one add: what is still missing plus
+/// what a cross-drive folder change copies first. Unknown totals contribute
+/// only the moving bytes, never a reservation guess.
+fn space_to_write(total: u64, completed: u64, moving: u64) -> u64 {
+    disk::remaining(total, completed).saturating_add(moving)
+}
+
 fn moving_bytes(downloads: &[Download], gid: &str, write_folder: &Path) -> u64 {
     let Some(old) = downloads.iter().find(|download| download.gid == gid) else {
         return 0;
@@ -1570,7 +2483,12 @@ fn request_for_retry(download: &Download) -> AddRequest {
     }
 }
 
-fn request_for_move(gid: &str, folder: &Path, downloads: &[Download]) -> Option<AddRequest> {
+fn request_for_move(
+    gid: &str,
+    folder: &Path,
+    downloads: &[Download],
+    settings: &Settings,
+) -> Option<AddRequest> {
     let download = downloads.iter().find(|download| download.gid == gid)?;
     if download.url.is_empty() {
         return None;
@@ -1581,9 +2499,9 @@ fn request_for_move(gid: &str, folder: &Path, downloads: &[Download]) -> Option<
         filename: Some(download.name.clone()),
         folder: Some(folder.to_path_buf()),
         // A folder change also changes where bytes are written, so the
-        // unfinished file leaves the full drive even when a separate
-        // unfinished-files folder is configured.
-        write_folder: Some(folder.to_path_buf()),
+        // unfinished file leaves the full drive.  The new folder keeps the
+        // default staging folder beside it, or the configured one.
+        write_folder: Some(settings.staging_folder(folder)),
         size: Some(download.total).filter(|size| *size > 0),
         completed: if download.error_code == model::INTERRUPTED {
             0
@@ -1634,20 +2552,209 @@ async fn move_partial(download: &Download, write_folder: &Path) -> Result<()> {
     Ok(())
 }
 
+fn clear_pause_pending(download: &mut Download) {
+    download.app_paused = false;
+    if matches!(
+        download.note.as_deref(),
+        Some(PAUSE_PENDING) | Some(PAUSE_ALL_PENDING)
+    ) {
+        download.note = None;
+    }
+}
+
+/// Pause a row at the app level first, then ask the component.  The row is
+/// already saved as paused, so an unresponsive component can be restarted
+/// without the download quietly coming back.  Returns true when the component
+/// must be restarted.
+async fn pause_row(
+    host: &EngineHost,
+    downloads: &mut [Download],
+    gid: &str,
+    app_state: &mut AppState,
+    app_state_file: &Path,
+) -> bool {
+    let Some(index) = downloads.iter().position(|download| download.gid == gid) else {
+        return false;
+    };
+    if !downloads[index].active() {
+        return false;
+    }
+    let target = downloads[index].clone();
+    app_state.remember_paused(&target);
+    app_state.save(app_state_file);
+    let row = &mut downloads[index];
+    row.state = State::Paused;
+    row.speed = 0;
+    row.preparing = false;
+    row.waiting_for_engine = false;
+    row.app_paused = true;
+    row.note = Some(PAUSE_PENDING.to_owned());
+
+    let Ok(client) = host.client() else {
+        return true;
+    };
+    match client
+        .call_checked("aria2.pause", vec![json!(gid)], ACTION_CALL)
+        .await
+    {
+        Ok(_) | Err(CallFailure::Refused(_)) => {
+            if let Some(row) = downloads.iter_mut().find(|download| download.gid == gid) {
+                clear_pause_pending(row);
+            }
+            false
+        }
+        Err(CallFailure::Silent) => true,
+    }
+}
+
+/// Resume a row that the user paused.  The paused key is dropped first so a
+/// restart cannot pause it again.  Returns true when a restart is needed.
+async fn resume_paused_row(
+    host: &EngineHost,
+    downloads: &mut [Download],
+    gid: &str,
+    app_state: &mut AppState,
+    app_state_file: &Path,
+) -> bool {
+    let Some(index) = downloads.iter().position(|download| download.gid == gid) else {
+        return false;
+    };
+    if downloads[index].state != State::Paused {
+        return false;
+    }
+    let target = downloads[index].clone();
+    app_state.forget_paused(&target);
+    app_state.save(app_state_file);
+    let row = &mut downloads[index];
+    row.state = State::Queued;
+    row.app_paused = false;
+    if matches!(
+        row.note.as_deref(),
+        Some(PAUSE_PENDING) | Some(PAUSE_ALL_PENDING)
+    ) {
+        row.note = None;
+    }
+    let Ok(client) = host.client() else {
+        return true;
+    };
+    match client
+        .call_checked("aria2.unpause", vec![json!(gid)], ACTION_CALL)
+        .await
+    {
+        Ok(_) | Err(CallFailure::Refused(_)) => false,
+        Err(CallFailure::Silent) => true,
+    }
+}
+
+/// Mark every moving row paused before touching the component.
+async fn pause_all_local(
+    downloads: &mut [Download],
+    app_state: &mut AppState,
+    app_state_file: &Path,
+) -> bool {
+    let targets: Vec<Download> = downloads
+        .iter()
+        .filter(|download| download.active())
+        .cloned()
+        .collect();
+    if targets.is_empty() {
+        return false;
+    }
+    for target in &targets {
+        app_state.remember_paused(target);
+    }
+    app_state.save(app_state_file);
+    for row in downloads.iter_mut().filter(|download| download.active()) {
+        row.state = State::Paused;
+        row.speed = 0;
+        row.preparing = false;
+        row.waiting_for_engine = false;
+        row.app_paused = true;
+        row.note = Some(PAUSE_ALL_PENDING.to_owned());
+    }
+    true
+}
+
+/// Resume everything at the app level, then let the component confirm.  Returns
+/// true when the component must be restarted.
+async fn resume_all_app(
+    host: &EngineHost,
+    downloads: &mut [Download],
+    settings: &Settings,
+    incidents: &mut disk::IncidentLog,
+    ui: &UiUpdater,
+    app_state: &mut AppState,
+    app_state_file: &Path,
+) -> bool {
+    let paused: Vec<String> = downloads
+        .iter()
+        .filter(|download| download.state == State::Paused)
+        .map(|download| download.gid.clone())
+        .collect();
+    for gid in &paused {
+        if let Some(download) = downloads.iter().find(|download| &download.gid == gid) {
+            app_state.forget_paused(download);
+        }
+    }
+    app_state.save(app_state_file);
+    for row in downloads
+        .iter_mut()
+        .filter(|download| download.state == State::Paused)
+    {
+        row.state = State::Queued;
+        clear_pause_pending(row);
+    }
+
+    let mut needs_restart = false;
+    let stopped: Vec<String> = downloads
+        .iter()
+        .filter(|download| download.state == State::Stopped)
+        .map(|download| download.gid.clone())
+        .collect();
+    let mut pause = PauseState {
+        state: app_state,
+        file: app_state_file,
+    };
+    for gid in stopped {
+        match resume_row(host, downloads, settings, &gid, incidents, ui, &mut pause).await {
+            Ok(true) => needs_restart = true,
+            Ok(false) => {}
+            Err(error) => debug!(%error, %gid, "could not resume a stopped download"),
+        }
+    }
+
+    let Some(client) = host.client().ok() else {
+        return true;
+    };
+    for gid in paused {
+        match client
+            .call_checked("aria2.unpause", vec![json!(gid)], ACTION_CALL)
+            .await
+        {
+            Ok(_) | Err(CallFailure::Refused(_)) => {}
+            Err(CallFailure::Silent) => needs_restart = true,
+        }
+    }
+    needs_restart
+}
+
+/// Resume a row stopped by the disk guard.  Returns true when the component is
+/// silent and must be restarted.
 async fn resume_row(
-    host: &mut EngineHost,
+    host: &EngineHost,
     downloads: &mut [Download],
     settings: &Settings,
     gid: &str,
     incidents: &mut disk::IncidentLog,
     ui: &UiUpdater,
-) -> Result<()> {
+    pause: &mut PauseState<'_>,
+) -> Result<bool> {
     let index = downloads
         .iter()
         .position(|download| download.gid == gid)
         .context("download is no longer in the list")?;
     if downloads[index].state != State::Stopped {
-        return Ok(());
+        return Ok(false);
     }
     let folder = downloads[index]
         .active_folder()
@@ -1660,54 +2767,124 @@ async fn resume_row(
     let verdict = preflight_folder(&folder, total, completed, promised, &policy).await;
     if let Err(message) = resume_space_check(verdict.as_ref(), policy.resume_buffer) {
         ui.notify(&message, 1);
-        return Ok(());
+        return Ok(false);
     }
-    let client = host.client()?;
-    client
-        .call_timeout("aria2.unpause", vec![json!(gid)], PAUSE_TIMEOUT)
-        .await?;
-    let drive = downloads[index].stopped_drive.clone().unwrap_or_default();
-    downloads[index].state = State::Queued;
-    downloads[index].stopped_drive = None;
-    downloads[index].stop_reason = None;
-    downloads[index].can_resume = false;
-    incidents.clear(&drive);
-    Ok(())
+    // The user asked to resume, so drop the app-level pause before asking the
+    // process.  If it has to be restarted, this row is restored as running.
+    let target = downloads[index].clone();
+    pause.forget(&target);
+
+    let Ok(client) = host.client() else {
+        resume_stopped_locally(&mut downloads[index], incidents);
+        return Ok(true);
+    };
+    match client
+        .call_checked("aria2.unpause", vec![json!(gid)], ACTION_CALL)
+        .await
+    {
+        Ok(_) => {}
+        Err(CallFailure::Refused(error)) => return Err(error),
+        Err(CallFailure::Silent) => {
+            resume_stopped_locally(&mut downloads[index], incidents);
+            return Ok(true);
+        }
+    }
+    resume_stopped_locally(&mut downloads[index], incidents);
+    Ok(false)
 }
 
-async fn resume_all(
-    host: &mut EngineHost,
-    downloads: &mut [Download],
-    settings: &Settings,
-    incidents: &mut disk::IncidentLog,
+/// Put a stopped row back in the queue in memory. The disk incident is over
+/// from the app's point of view; the watchdog will stop it again if needed.
+fn resume_stopped_locally(download: &mut Download, incidents: &mut disk::IncidentLog) {
+    let drive = download.stopped_drive.clone().unwrap_or_default();
+    download.state = State::Queued;
+    download.stopped_drive = None;
+    download.can_resume = false;
+    incidents.clear(&drive);
+}
+
+/// Remove a row at the app level first, then clean up the component and the
+/// unfinished file.  Returns true when the component is silent and must be
+/// restarted so the saved list cannot bring the download back.
+async fn remove_row(
+    host: &EngineHost,
+    downloads: &mut Vec<Download>,
+    gid: &str,
+    delete_file: bool,
+    app_state: &mut AppState,
+    app_state_file: &Path,
     ui: &UiUpdater,
-) -> Result<()> {
-    let targets: Vec<(String, bool)> = downloads
-        .iter()
-        .filter_map(|download| match download.state {
-            State::Paused => Some((download.gid.clone(), false)),
-            State::Stopped => Some((download.gid.clone(), true)),
-            _ => None,
-        })
-        .collect();
-    for (gid, stopped) in targets {
-        if stopped {
-            if let Err(error) = resume_row(host, downloads, settings, &gid, incidents, ui).await {
-                debug!(%error, %gid, "could not resume a stopped download");
-            }
-        } else if let Ok(client) = host.client() {
-            if let Err(error) = client
-                .call_timeout("aria2.unpause", vec![json!(gid)], SHORT_CALL)
-                .await
-            {
-                debug!(%error, %gid, "could not resume a paused download");
+) -> bool {
+    let Some(index) = downloads.iter().position(|download| download.gid == gid) else {
+        ui.notify(ACTION_FAILED, 2);
+        return false;
+    };
+    let target = downloads[index].clone();
+
+    if target.state == State::Complete && delete_file {
+        if let Some(path) = target.path.clone() {
+            let path = PathBuf::from(path);
+            let removed = tokio::task::spawn_blocking(move || std::fs::remove_file(&path)).await;
+            match removed {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(Err(error)) => {
+                    warn!(%error, "could not delete a finished file");
+                    ui.notify(DELETE_FAILED, 2);
+                    return false;
+                }
+                Err(error) => {
+                    warn!(%error, "could not delete a finished file");
+                    ui.notify(DELETE_FAILED, 2);
+                    return false;
+                }
             }
         }
     }
-    Ok(())
+
+    // The row leaves the list before the component is asked.  A stuck
+    // component must never leave a removed download visible or resumable.
+    app_state.remember_removed(&target);
+    app_state.save(app_state_file);
+    downloads.remove(index);
+
+    let mut needs_restart = false;
+    match host.client() {
+        Ok(client) => {
+            let method = if target.state == State::Complete {
+                "aria2.removeDownloadResult"
+            } else {
+                "aria2.forceRemove"
+            };
+            match client
+                .call_checked(method, vec![json!(gid)], ACTION_CALL)
+                .await
+            {
+                Ok(_) | Err(CallFailure::Refused(_)) => {
+                    let _ = client
+                        .call_timeout("aria2.removeDownloadResult", vec![json!(gid)], SHORT_CALL)
+                        .await;
+                }
+                Err(CallFailure::Silent) => needs_restart = true,
+            }
+        }
+        Err(_) => needs_restart = true,
+    }
+
+    if target.state != State::Complete {
+        remove_unfinished_files(&target).await;
+    }
+    ui.notify("Download removed", 0);
+    needs_restart
 }
 
-async fn move_finished_now(downloads: &mut [Download], gid: &str, folder: PathBuf, ui: &UiUpdater) {
+async fn move_finished_now(
+    downloads: &mut [Download],
+    gid: &str,
+    folder: PathBuf,
+    settings: &Settings,
+    ui: &UiUpdater,
+) {
     let Some(index) = downloads.iter().position(|download| download.gid == gid) else {
         return;
     };
@@ -1715,24 +2892,19 @@ async fn move_finished_now(downloads: &mut [Download], gid: &str, folder: PathBu
         ui.notify(NOT_READY, 1);
         return;
     };
-    let name = downloads[index].name.clone();
-    let target = folder.join(&name);
-    match tokio::task::spawn_blocking(move || platform::move_file(Path::new(&path), &target)).await
-    {
-        Ok(Ok(moved)) => {
-            downloads[index].path = Some(moved.display().to_string());
-            downloads[index].folder = Some(folder.display().to_string());
-            downloads[index].write_folder = None;
-        }
-        Ok(Err(error)) => {
-            warn!(%error, "moving a finished file failed");
-            ui.notify(ACTION_FAILED, 2);
-        }
-        Err(error) => {
-            warn!(%error, "moving a finished file failed");
-            ui.notify(ACTION_FAILED, 2);
-        }
-    }
+    // Reuse the finishing path so a cross-drive folder change copies in the
+    // background with progress instead of freezing the window and heartbeat.
+    let old_folder = Path::new(&path)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let download = &mut downloads[index];
+    download.folder = Some(folder.display().to_string());
+    download.write_folder = Some(old_folder.display().to_string());
+    download.state = State::Complete;
+    download.finish_started = false;
+    download.note = None;
+    start_finish_move(download, settings, ui).await;
 }
 
 async fn discard_info(downloads: &[Download], gid: &str, ui: &UiUpdater) {
@@ -1822,8 +2994,9 @@ fn remove_partial_files(path: &Path, force: bool) {
     warn!(path = %path.display(), "could not remove every unfinished file");
 }
 
-/// Watch every drive with moving or stopped downloads. Returns true when the
-/// component had to be restarted.
+/// Watch every drive with moving or stopped downloads. The app-level pause is
+/// saved before the process is asked, so a silent restart cannot resume work
+/// that the drive cannot hold.
 async fn watch_disks(
     host: &mut EngineHost,
     downloads: &mut [Download],
@@ -1831,9 +3004,11 @@ async fn watch_disks(
     ui: &UiUpdater,
     incidents: &mut disk::IncidentLog,
     read_health: &mut disk::DriveReadHealth,
-) -> bool {
+    app_state: &mut AppState,
+    app_state_file: &Path,
+) -> DiskOutcome {
     let policy = settings.disk_policy();
-    let mut drives: BTreeMap<PathBuf, (String, Vec<String>)> = BTreeMap::new();
+    let mut drives: BTreeMap<PathBuf, (String, u64, Vec<String>)> = BTreeMap::new();
     for download in downloads.iter() {
         let writing = matches!(
             download.state,
@@ -1850,19 +3025,21 @@ async fn watch_disks(
         };
         let entry = drives
             .entry(root.clone())
-            .or_insert_with(|| (disk::drive_label(&root), Vec::new()));
+            .or_insert_with(|| (disk::drive_label(&root), 0, Vec::new()));
         if writing {
-            entry.1.push(download.gid.clone());
+            entry.1 = entry.1.saturating_add(download.speed);
+            entry.2.push(download.gid.clone());
         }
     }
 
     let mut restarted = false;
-    for (root, (label, affected)) in drives {
+    let mut restart_failed = false;
+    for (root, (label, rate, affected)) in drives {
         let Some(space) = volume_space(root.clone()).await else {
             // One failed read is often a temporary lock. Three in a row means
             // the drive is gone, so stop its downloads and say why.
             if read_health.failed(&label) {
-                if stop_drive(
+                match stop_drive(
                     host,
                     downloads,
                     &label,
@@ -1871,33 +3048,43 @@ async fn watch_disks(
                     ui,
                     incidents,
                     false,
+                    app_state,
+                    app_state_file,
                 )
                 .await
                 {
-                    restarted = true;
+                    DiskOutcome::Restarted => restarted = true,
+                    DiskOutcome::RestartFailed => restart_failed = true,
+                    DiskOutcome::Quiet => {}
                 }
-                for download in downloads.iter_mut() {
-                    if download.state == State::Stopped
-                        && download.stopped_drive.as_deref() == Some(label.as_str())
-                    {
-                        download.can_resume = false;
-                    }
-                }
-                ui.set_downloads(downloads, ui.filter().as_deref());
             }
             continue;
         };
         read_health.ok(&label);
         let floor = policy.floor_for(&root, space.total);
 
-        if !affected.is_empty()
-            && disk::low_space(space.free, floor)
-            && stop_drive(
-                host, downloads, &label, &affected, None, ui, incidents, true,
+        // Leave two seconds of writing room before the floor so a fast
+        // download cannot fill the drive between polls.
+        let stop_floor = floor.saturating_add(rate.saturating_mul(2));
+        if !affected.is_empty() && disk::low_space(space.free, stop_floor) {
+            match stop_drive(
+                host,
+                downloads,
+                &label,
+                &affected,
+                None,
+                ui,
+                incidents,
+                true,
+                app_state,
+                app_state_file,
             )
             .await
-        {
-            restarted = true;
+            {
+                DiskOutcome::Restarted => restarted = true,
+                DiskOutcome::RestartFailed => restart_failed = true,
+                DiskOutcome::Quiet => {}
+            }
         }
 
         let stopped: Vec<usize> = downloads
@@ -1920,7 +3107,13 @@ async fn watch_disks(
             ui.set_downloads(downloads, ui.filter().as_deref());
         }
     }
-    restarted
+    if restarted {
+        DiskOutcome::Restarted
+    } else if restart_failed {
+        DiskOutcome::RestartFailed
+    } else {
+        DiskOutcome::Quiet
+    }
 }
 
 /// Pause a drive's downloads and mark their rows stopped. The reason is plain
@@ -1935,8 +3128,20 @@ async fn stop_drive(
     ui: &UiUpdater,
     incidents: &mut disk::IncidentLog,
     low_space: bool,
-) -> bool {
+    app_state: &mut AppState,
+    app_state_file: &Path,
+) -> DiskOutcome {
     let mut restarted = false;
+    let mut restart_failed = false;
+    // Mark the rows paused in the app state before the process is asked, so a
+    // crash or silent restart cannot bring them back.
+    for download in downloads
+        .iter()
+        .filter(|download| gids.iter().any(|gid| gid == &download.gid))
+    {
+        app_state.remember_paused(download);
+    }
+    app_state.save(app_state_file);
     if !gids.is_empty() {
         let answered = match host.client() {
             Ok(client) => {
@@ -1946,7 +3151,7 @@ async fn stop_drive(
                 pause_with(
                     gids,
                     |gid| {
-                        let call = client.call_timeout("aria2.pause", vec![json!(gid)], PAUSE_CALL);
+                        let call = client.call_timeout("aria2.pause", vec![json!(gid)], ACTION_CALL);
                         async move { call.await.map(|_| ()) }
                     },
                     PAUSE_TIMEOUT,
@@ -1960,9 +3165,11 @@ async fn stop_drive(
         let responsive = answered && !host.session_dead();
         if !responsive {
             warn!(%label, "downloads stopped answering; restarting");
-            if restart_host(host, downloads, label, ui).await {
+            let remove = app_state.removed_links();
+            if restart_host(host, downloads, label, ui, app_state, &remove).await {
                 restarted = true;
             } else {
+                restart_failed = true;
                 ui.notify(STARTUP_NOTICE, 2);
             }
         }
@@ -1984,7 +3191,13 @@ async fn stop_drive(
         }
     }
     ui.set_downloads(downloads, ui.filter().as_deref());
-    restarted
+    if restarted {
+        DiskOutcome::Restarted
+    } else if restart_failed {
+        DiskOutcome::RestartFailed
+    } else {
+        DiskOutcome::Quiet
+    }
 }
 
 /// Pause several downloads at once. A refusal is an answer: the row may have
@@ -2012,25 +3225,58 @@ async fn restart_host(
     downloads: &mut [Download],
     stopped_drive: &str,
     ui: &UiUpdater,
+    app_state: &AppState,
+    remove_links: &[String],
 ) -> bool {
-    match host.restart(true).await {
+    let mut links = app_state.removed_links();
+    for link in remove_links {
+        if !links.iter().any(|existing| existing == link) {
+            links.push(link.clone());
+        }
+    }
+    match host.restart(true, &links).await {
         Ok(()) => {
-            restore_after_restart(host, downloads, stopped_drive).await;
+            restore_after_restart(host, downloads, stopped_drive, app_state).await;
+            ui.notify(RESTARTED, 1);
+            ui.set_downloads(downloads, ui.filter().as_deref());
             true
         }
         Err(error) => {
             warn!(%error, "the download component could not be restarted");
-            ui.notify(STARTUP_NOTICE, 2);
             false
         }
+    }
+}
+
+/// A user action found the component silent. Stop and start it, keeping every
+/// paused or removed row exactly where the app already put it.
+async fn recover_after_action(
+    host: &mut EngineHost,
+    downloads: &mut [Download],
+    ui: &UiUpdater,
+    app_state: &AppState,
+    stopped_drive: &str,
+) -> bool {
+    let remove = app_state.removed_links();
+    if restart_host(host, downloads, stopped_drive, ui, app_state, &remove).await {
+        true
+    } else {
+        ui.notify(STARTUP_NOTICE, 2);
+        false
     }
 }
 
 /// After a restart the saved session comes back paused. Put the downloads on
 /// other drives back into the state they had before. A row the restarted
 /// process does not know about cannot resume; it becomes a "Start over" row so
-/// the list never sits on a dead identifier.
-async fn restore_after_restart(host: &EngineHost, downloads: &mut [Download], stopped_drive: &str) {
+/// the list never sits on a dead identifier. A row the user paused or removed
+/// stays that way.
+async fn restore_after_restart(
+    host: &EngineHost,
+    downloads: &mut [Download],
+    stopped_drive: &str,
+    app_state: &AppState,
+) {
     let Ok(client) = host.client() else {
         return;
     };
@@ -2038,10 +3284,27 @@ async fn restore_after_restart(host: &EngineHost, downloads: &mut [Download], st
         .call_timeout("aria2.pauseAll", Vec::new(), SHORT_CALL)
         .await;
     for download in downloads.iter_mut() {
+        download.waiting_for_engine = false;
+        download.app_paused = false;
+        if download.note.as_deref() == Some(UNRESPONSIVE_NOTICE) {
+            download.note = None;
+        }
         if matches!(
             download.state,
-            State::Complete | State::Failed | State::Stopped
+            State::Complete | State::Failed | State::Stopped | State::Finishing
         ) {
+            continue;
+        }
+        if app_state.is_paused(download) {
+            download.state = State::Paused;
+            download.speed = 0;
+            download.preparing = false;
+            if matches!(
+                download.note.as_deref(),
+                Some(PAUSE_PENDING) | Some(PAUSE_ALL_PENDING)
+            ) {
+                download.note = None;
+            }
             continue;
         }
         let gid = download.gid.clone();
@@ -2116,12 +3379,11 @@ fn restore_gids(downloads: &[Download], stopped_drive: &str) -> Vec<String> {
 async fn refresh_quiet(
     host: &mut EngineHost,
     downloads: &mut Vec<Download>,
+    settings: &Settings,
     list_lost: &mut bool,
     ui: &UiUpdater,
 ) {
-    if let Ok(client) = host.client() {
-        refresh(client, downloads, list_lost, ui).await;
-    }
+    refresh(host.client().ok(), downloads, settings, list_lost, ui).await;
 }
 
 fn clean_filename(name: &str) -> Option<String> {
@@ -2141,6 +3403,12 @@ fn is_safe_header(name: &str, value: &str) -> bool {
         && !value.contains(['\r', '\n', '\0'])
 }
 
+fn allocation_choice(settings: &Settings, schema: &[OptionDef]) -> Choice {
+    settings::find(schema, "file-allocation")
+        .map(|def| Choice::from_setting(settings.value(def)))
+        .unwrap_or(Choice::None)
+}
+
 /// Build the per-download options. A dry run reports the file size without
 /// writing a byte; a real add uses the same options without that flag.
 fn download_options(
@@ -2149,11 +3417,20 @@ fn download_options(
     request: &AddRequest,
     write_folder: &Path,
     filename: &str,
+    mode: &str,
     dry_run: bool,
 ) -> Map<String, Value> {
     let mut options = Map::new();
     options.insert("dir".to_owned(), json!(write_folder.display().to_string()));
     options.insert("out".to_owned(), json!(filename));
+    // Every download states its allocation mode.  A missing option would let
+    // the component fall back to its own whole-file default.
+    let mode = if allocation::is_safe_mode(mode) {
+        mode
+    } else {
+        allocation::MODE_NONE
+    };
+    options.insert("file-allocation".to_owned(), json!(mode));
     for (name, value) in settings.each_download_options(schema) {
         if engine::is_allowed_startup_option(&name) {
             options.insert(name, json!(value));
@@ -2230,65 +3507,6 @@ async fn apply_instant_options(
     Ok(())
 }
 
-async fn toggle(client: &RpcClient, downloads: &[Download], gid: &str) -> Result<()> {
-    let Some(download) = downloads.iter().find(|download| download.gid == gid) else {
-        bail!("download is no longer in the list");
-    };
-    match download.state {
-        State::Downloading | State::Queued | State::Retrying => {
-            client
-                .call_timeout("aria2.pause", vec![json!(gid)], SHORT_CALL)
-                .await?;
-        }
-        State::Paused => {
-            client
-                .call_timeout("aria2.unpause", vec![json!(gid)], SHORT_CALL)
-                .await?;
-        }
-        State::Stopped => bail!("this download is stopped until there is more space"),
-        State::Complete | State::Failed => {}
-    }
-    Ok(())
-}
-
-async fn remove_download(client: &RpcClient, download: &Download, delete_file: bool) -> Result<()> {
-    if matches!(download.state, State::Complete | State::Failed) {
-        if delete_file {
-            if let Some(path) = download.path.as_deref() {
-                let path = PathBuf::from(path);
-                let task = path.clone();
-                let removed = tokio::task::spawn_blocking(move || std::fs::remove_file(task)).await;
-                match removed {
-                    Ok(Ok(())) => info!(path = %path.display(), "deleted a finished file"),
-                    Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Ok(Err(error)) => {
-                        warn!(%error, path = %path.display(), "could not delete a finished file");
-                        bail!("the file could not be deleted");
-                    }
-                    Err(error) => {
-                        warn!(%error, path = %path.display(), "could not delete a finished file");
-                        bail!("the file could not be deleted");
-                    }
-                }
-            }
-        }
-        client
-            .call_timeout(
-                "aria2.removeDownloadResult",
-                vec![json!(download.gid)],
-                SHORT_CALL,
-            )
-            .await?;
-        if download.state == State::Failed {
-            remove_unfinished_files(download).await;
-        }
-    } else {
-        cancel(client, &download.gid).await?;
-        remove_unfinished_files(download).await;
-    }
-    Ok(())
-}
-
 async fn open_row(downloads: &[Download], gid: &str, show_folder: bool, ui: &UiUpdater) {
     let Some(path) = downloads
         .iter()
@@ -2334,22 +3552,10 @@ async fn open_row(downloads: &[Download], gid: &str, show_folder: bool, ui: &UiU
     }
 }
 
-async fn cancel(client: &RpcClient, gid: &str) -> Result<()> {
-    client
-        .call_timeout("aria2.forceRemove", vec![json!(gid)], SHORT_CALL)
-        .await?;
-    if let Err(error) = client
-        .call_timeout("aria2.removeDownloadResult", vec![json!(gid)], SHORT_CALL)
-        .await
-    {
-        debug!(%error, "control file will be cleaned up by the component");
-    }
-    Ok(())
-}
-
 /// Delete the partial file and its resume marker after a cancel, a discard, or
-/// when a failed row is removed. The component writes the marker only while a
-/// file is unfinished, so a finished file is never touched here.
+/// when a failed row is removed. A file in the app's staging folder belongs to
+/// the download even after its marker is gone, so it is removed there too; a
+/// finished file is never touched.
 async fn remove_unfinished_files(download: &Download) {
     let Some(path) = download.path.clone().or_else(|| {
         download
@@ -2358,8 +3564,9 @@ async fn remove_unfinished_files(download: &Download) {
     }) else {
         return;
     };
+    let staged = download.write_folder.is_some();
     let task =
-        tokio::task::spawn_blocking(move || remove_partial_files(Path::new(&path), false)).await;
+        tokio::task::spawn_blocking(move || remove_partial_files(Path::new(&path), staged)).await;
     if let Err(error) = task {
         warn!(%error, "removing unfinished files failed");
     }
@@ -2369,11 +3576,15 @@ async fn remove_unfinished_files(download: &Download) {
 /// files out of the unfinished-files folder. Returns false when the component
 /// did not answer, which feeds the heartbeat check.
 async fn refresh(
-    client: &RpcClient,
+    client: Option<&RpcClient>,
     downloads: &mut Vec<Download>,
+    settings: &Settings,
     list_lost: &mut bool,
     ui: &UiUpdater,
 ) -> bool {
+    let Some(client) = client else {
+        return false;
+    };
     if downloads.is_empty() {
         // Even with no rows, a short answer proves the component is alive.
         return client
@@ -2386,12 +3597,15 @@ async fn refresh(
     let mut failed = false;
 
     for download in downloads.iter_mut() {
-        // A stopped row is deliberately frozen: the component has paused it
-        // and its state must not be overwritten by a poll.
+        // Finished rows, failed rows and rows stopped for space are frozen.
+        // A row the user paused at the app level, or one waiting for a silent
+        // component, must not be overwritten by a poll either.
         if matches!(
             download.state,
-            State::Complete | State::Failed | State::Stopped
-        ) {
+            State::Complete | State::Failed | State::Stopped | State::Finishing
+        ) || download.app_paused
+            || download.waiting_for_engine
+        {
             continue;
         }
         let params = vec![
@@ -2421,12 +3635,16 @@ async fn refresh(
                     ui.notify(&download.failure_text(download.error_code), 2);
                 }
                 if download.state == State::Complete {
-                    finish_move(download, ui).await;
+                    start_finish_move(download, settings, ui).await;
                 }
             }
             Err(error) => {
                 failed = true;
                 debug!(%error, "refreshing a download failed");
+                // A silent component will fail every row the same way, and
+                // waiting for each row would starve the heartbeat. One try is
+                // enough to know the list is unavailable.
+                break;
             }
         }
     }
@@ -2445,53 +3663,128 @@ async fn refresh(
     !failed
 }
 
-/// Put a finished file in the folder its category expects. Bytes written to a
-/// separate unfinished-files folder end up beside the finished file, as the
-/// user expects. A failure is reported once and leaves the file where it is.
-async fn finish_move(download: &mut Download, ui: &UiUpdater) {
+fn same_drive(left: &Path, right: &Path) -> bool {
+    match (disk::drive_root(left), disk::drive_root(right)) {
+        (Some(left), Some(right)) => {
+            disk::drive_label(&left).eq_ignore_ascii_case(&disk::drive_label(&right))
+        }
+        _ => false,
+    }
+}
+
+/// Put a finished file in the folder its category expects.
+///
+/// A move on one drive is a rename and finishes immediately.  A copy to
+/// another drive runs in the background and reports progress, so the window
+/// never freezes and the heartbeat keeps running while a large file copies.
+async fn start_finish_move(download: &mut Download, settings: &Settings, ui: &UiUpdater) {
+    if download.finish_started {
+        return;
+    }
     let Some(write_folder) = download.write_folder.clone() else {
         return;
     };
     let Some(folder) = download.folder.clone() else {
         return;
     };
-    if write_folder == folder {
-        download.write_folder = None;
-        return;
-    }
     let Some(path) = download.path.clone() else {
         return;
     };
     let target = Path::new(&folder).join(&download.name);
-    if Path::new(&path) == target {
+    if write_folder == folder || Path::new(&path) == target {
         download.write_folder = None;
         return;
     }
+
     let source = PathBuf::from(&path);
     let destination = target.clone();
-    let result =
-        tokio::task::spawn_blocking(move || platform::move_file(&source, &destination)).await;
-    match result {
-        Ok(Ok(moved)) => {
-            info!(path = %moved.display(), "finished file moved to its folder");
-            download.path = Some(moved.display().to_string());
-            download.write_folder = None;
+    if same_drive(&source, &destination) {
+        download.finish_started = true;
+        match tokio::task::spawn_blocking(move || platform::move_file(&source, &destination)).await
+        {
+            Ok(Ok(moved)) => {
+                info!(path = %moved.display(), "finished file moved to its folder");
+                download.path = Some(moved.display().to_string());
+                download.write_folder = None;
+                download.note = None;
+            }
+            Ok(Err(error)) => {
+                warn!(%error, %path, "moving a finished file failed");
+                download.write_folder = None;
+                download.note = Some(FINISH_FAILED.to_owned());
+                ui.notify(FINISH_FAILED, 1);
+            }
+            Err(error) => {
+                warn!(%error, %path, "moving a finished file failed");
+                download.write_folder = None;
+                download.note = Some(FINISH_FAILED.to_owned());
+                ui.notify(FINISH_FAILED, 1);
+            }
         }
-        Ok(Err(error)) => {
-            warn!(%error, %path, "moving a finished file failed");
-            ui.notify(MOVE_FAILED, 1);
-            // Keep the row usable; the file is still in the unfinished folder.
+        return;
+    }
+
+    let total = tokio::task::spawn_blocking({
+        let path = PathBuf::from(&path);
+        move || std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
+    })
+    .await
+    .unwrap_or(0);
+    let verdict = preflight_folder(Path::new(&folder), total, 0, 0, &settings.disk_policy()).await;
+    if let Some(verdict) = verdict {
+        if !verdict.ok {
+            warn!(drive = %verdict.drive, "not enough space to finish a download");
             download.write_folder = None;
-        }
-        Err(error) => {
-            warn!(%error, %path, "moving a finished file failed");
-            ui.notify(MOVE_FAILED, 1);
-            download.write_folder = None;
+            download.note = Some(FINISH_SPACE_FAILED.to_owned());
+            ui.notify(FINISH_SPACE_FAILED, 1);
+            return;
         }
     }
+
+    download.state = State::Finishing;
+    download.speed = 0;
+    download.finish_started = true;
+    download.finish_progress = Some(0.0);
+    let gid = download.gid.clone();
+    let commands = ui.commands.clone();
+    let done_commands = commands.clone();
+    tokio::spawn(async move {
+        let task_gid = gid.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let total = std::fs::metadata(&source)
+                .map(|metadata| metadata.len())
+                .unwrap_or(0);
+            let step = (total / 100).max(8 * 1024 * 1024).max(1);
+            let mut last = 0u64;
+            platform::copy_verified(&source, &destination, |copied| {
+                if copied == total || copied.saturating_sub(last) >= step {
+                    last = copied;
+                    let _ = commands.send(Command::FinishProgress {
+                        gid: task_gid.clone(),
+                        copied,
+                        total,
+                    });
+                }
+            })
+        })
+        .await;
+        let result = match result {
+            Ok(Ok(path)) => Ok(path),
+            Ok(Err(error)) => {
+                warn!(%error, "copying a finished file to another drive failed");
+                Err(FINISH_FAILED.to_owned())
+            }
+            Err(error) => {
+                warn!(%error, "the finishing copy could not run");
+                Err(FINISH_FAILED.to_owned())
+            }
+        };
+        let _ = done_commands.send(Command::FinishDone { gid, result });
+    });
 }
 
 fn apply_status(download: &mut Download, value: &Value) {
+    download.waiting_for_engine = false;
     if let Some(status) = value.get("status").and_then(Value::as_str) {
         let state = State::from_engine(status);
         if state != State::Failed {
@@ -2510,6 +3803,15 @@ fn apply_status(download: &mut Download, value: &Value) {
     download.speed = number(value.get("downloadSpeed"));
     download.connections = number(value.get("connections")) as usize;
     download.error_code = number(value.get("errorCode"));
+
+    if download.completed > 0
+        || !matches!(
+            download.state,
+            State::Queued | State::Downloading | State::Retrying
+        )
+    {
+        download.preparing = false;
+    }
 
     if download.state == State::Complete {
         download.speed = 0;
@@ -2589,6 +3891,14 @@ fn category_for_path(settings: &Settings, value: &Value) -> String {
         return "Other".to_owned();
     };
     let path = Path::new(path);
+    // A configured unfinished-files folder sits outside the category tree, so
+    // recover the category from the file name instead of guessing "Other".
+    if !settings.partial_folder.as_os_str().is_empty() && path.starts_with(&settings.partial_folder)
+    {
+        if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+            return settings.category_for_filename(name).to_owned();
+        }
+    }
     settings
         .categories
         .iter()
@@ -2650,9 +3960,10 @@ pub(crate) fn quick_counts(rows: &[crate::DownloadRow]) -> (i32, i32, i32, i32) 
     let mut failed = 0;
     for row in rows {
         // State codes are documented in types.slint: 0 queued, 1 downloading,
-        // 2 paused, 3 complete, 4 failed, 5 retrying, 6 stopped.
+        // 2 paused, 3 complete, 4 failed, 5 retrying, 6 stopped,
+        // 7 finishing a move to another drive.
         match row.state {
-            1 | 5 => running += 1,
+            1 | 5 | 7 => running += 1,
             0 => queued += 1,
             2 | 6 => paused += 1,
             4 => failed += 1,
@@ -2673,7 +3984,7 @@ fn download_row(download: &Download, progress: f32) -> crate::DownloadRow {
         icon: model::category_icon(&download.category).into(),
         progress,
         percent: download.percent_text().into(),
-        status: download.state.label().into(),
+        status: download.status_label().into(),
         state: download.state_code(),
         failure: if matches!(download.state, State::Failed | State::Retrying) {
             model::failure_reason(download.error_code).into()
@@ -3166,6 +4477,35 @@ mod tests {
     }
 
     #[test]
+    fn a_reserving_row_keeps_preparing_until_bytes_move() {
+        let mut download = Download::new("1".into(), "film.mkv".into(), "Video");
+        download.preparing = true;
+        apply_status(
+            &mut download,
+            &json!({
+                "status": "active",
+                "totalLength": "100",
+                "completedLength": "0",
+                "downloadSpeed": "0"
+            }),
+        );
+        assert!(download.preparing);
+        assert_eq!(download.status_label(), "Preparing…");
+
+        apply_status(
+            &mut download,
+            &json!({
+                "status": "active",
+                "totalLength": "100",
+                "completedLength": "1",
+                "downloadSpeed": "1024"
+            }),
+        );
+        assert!(!download.preparing);
+        assert_eq!(download.status_label(), "Downloading");
+    }
+
+    #[test]
     fn a_running_download_takes_its_name_from_the_saved_path() {
         let mut download = Download::new("1".into(), "old.bin".into(), "Other");
         apply_status(
@@ -3206,6 +4546,12 @@ mod tests {
         assert_eq!(category_for_path(&settings, &value), "Documents");
         let value = json!({ "files": [{ "path": "C:\\Downloads\\NH Downloader\\Other\\a.pdf" }] });
         assert_eq!(category_for_path(&settings, &value), "Other");
+
+        // A custom unfinished-files folder is outside the category tree, so
+        // the file name decides the category.
+        settings.partial_folder = "E:\\Scratch".into();
+        let value = json!({ "files": [{ "path": "E:\\Scratch\\film.mkv" }] });
+        assert_eq!(category_for_path(&settings, &value), "Video");
     }
 
     #[test]
@@ -3281,6 +4627,26 @@ mod tests {
 
         assert!(!file.exists());
         assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn removing_a_staged_download_cleans_its_data_without_a_marker() {
+        let dir = std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join(format!("staged-remove-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("test folder");
+        let file = dir.join("complete-but-staged.bin");
+        std::fs::write(&file, b"finished bytes").expect("staged file");
+
+        let mut download = Download::new("1".into(), "complete-but-staged.bin".into(), "Other");
+        download.folder = Some(dir.parent().unwrap().display().to_string());
+        download.write_folder = Some(dir.display().to_string());
+        download.path = Some(file.display().to_string());
+        remove_unfinished_files(&download).await;
+
+        assert!(!file.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3416,9 +4782,10 @@ mod tests {
         assert_eq!(request.completed, 500);
     }
 
+    #[cfg(windows)]
     #[test]
     fn promised_bytes_only_counts_downloads_on_the_same_drive() {
-        let folder = std::env::temp_dir().join("nh-promised");
+        let folder = Path::new("C:\\Downloads\\NH Downloader\\Other");
         let mut first = Download::new("a".into(), "a.bin".into(), "Other");
         first.folder = Some(folder.display().to_string());
         first.total = 100;
@@ -3448,7 +4815,7 @@ mod tests {
         other.total = 900;
         other.state = State::Downloading;
 
-        let promised = promised_bytes(&[first, second, done, other], &folder, "a");
+        let promised = promised_bytes(&[first, second, done, other], folder, "a");
         assert_eq!(promised, 40);
     }
 
@@ -3526,22 +4893,166 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("test folder");
         let orphan = dir.join("orphan.bin");
         let healthy = dir.join("healthy.bin");
+        let finished = dir.join("finished.bin");
         std::fs::write(&orphan, b"partial").expect("orphan");
         std::fs::write(&healthy, b"partial").expect("healthy");
         std::fs::write(dir.join("healthy.bin.aria2"), b"resume").expect("marker");
+        std::fs::write(&finished, b"complete").expect("finished");
 
         let mut downloads = vec![
             Download::new("a".into(), "orphan.bin".into(), "Other"),
             Download::new("b".into(), "healthy.bin".into(), "Other"),
+            Download::new("c".into(), "finished.bin".into(), "Other"),
         ];
         downloads[0].path = Some(orphan.display().to_string());
         downloads[1].path = Some(healthy.display().to_string());
+        downloads[2].path = Some(finished.display().to_string());
+        downloads[2].state = State::Finishing;
         reconcile_downloads(&mut downloads).await;
 
         assert_eq!(downloads[0].state, State::Failed);
         assert_eq!(downloads[0].error_code, model::INTERRUPTED);
         assert_eq!(downloads[1].state, State::Queued);
+        // A cross-drive finish has no resume marker by design; the copy task
+        // owns it and must not be turned into a "Start over" row.
+        assert_eq!(downloads[2].state, State::Finishing);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_sizes_still_leave_room_for_a_cross_drive_copy() {
+        assert_eq!(space_to_write(0, 0, 500), 500);
+        assert_eq!(space_to_write(1_000, 400, 200), 800);
+        assert_eq!(space_to_write(1_000, 1_200, 0), 0);
+    }
+
+    #[test]
+    fn the_heartbeat_needs_three_misses_and_a_short_grace() {
+        let mut health = Health::default();
+        assert!(!health.missed());
+        assert!(!health.missed());
+        assert!(!health.unresponsive);
+        assert!(health.missed());
+        assert!(health.unresponsive);
+        assert!(!health.can_restart());
+        health.since = Some(Instant::now() - UNRESPONSIVE_GRACE);
+        assert!(health.can_restart());
+        assert!(health.take_crash_record());
+        assert!(!health.take_crash_record());
+        health.answered();
+        assert!(!health.unresponsive);
+        assert_eq!(health.misses, 0);
+        assert!(health.take_crash_record());
+    }
+
+    #[test]
+    fn a_failed_restart_is_tried_again_after_a_pause() {
+        let mut health = Health {
+            unresponsive: true,
+            since: Some(Instant::now() - UNRESPONSIVE_GRACE),
+            ..Health::default()
+        };
+        assert!(health.can_restart());
+        health.block_restart();
+        assert!(health.restart_is_blocked());
+        assert!(!health.can_restart());
+        health.restart_blocked_at = Some(Instant::now() - RESTART_RETRY);
+        assert!(!health.restart_is_blocked());
+        assert!(health.can_restart());
+    }
+
+    #[test]
+    fn a_link_is_never_retried_after_three_crashes() {
+        let mut history = CrashHistory::default();
+        let url = "https://example.com/film.mkv";
+        for _ in 0..2 {
+            history.record(url);
+        }
+        let mut download = Download::new("1".into(), "film.mkv".into(), "Video");
+        download.url = url.to_owned();
+        download.state = State::Downloading;
+        let mut rows = [download];
+        assert!(mark_crash_loops(&mut rows, &history).is_empty());
+        assert_eq!(rows[0].state, State::Downloading);
+
+        history.record(url);
+        let links = mark_crash_loops(&mut rows, &history);
+        assert_eq!(links, vec![url.to_owned()]);
+        assert_eq!(rows[0].state, State::Failed);
+        assert_eq!(rows[0].error_code, model::CRASH_LOOP);
+
+        // A manual retry clears the count and starts a fresh life.
+        history.clear(url);
+        assert!(!history.over_limit(url));
+    }
+
+    #[test]
+    fn the_small_state_file_survives_a_restart() {
+        let path = std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join(format!("app-state-{}", std::process::id()))
+            .join("app-state.json");
+        let _ = std::fs::remove_file(&path);
+        let mut download = Download::new("1".into(), "film.mkv".into(), "Video");
+        download.url = "https://example.com/film.mkv".to_owned();
+        download.folder = Some("D:\\Downloads".to_owned());
+        let mut state = AppState::default();
+        state.remember_paused(&download);
+        state.save(&path);
+        let loaded = AppState::load(&path);
+        assert!(loaded.is_paused(&download));
+        assert!(!loaded.is_removed(&download));
+        assert_eq!(loaded.removed_links(), Vec::<String>::new());
+
+        let mut state = loaded;
+        state.remember_removed(&download);
+        state.save(&path);
+        let mut loaded = AppState::load(&path);
+        assert!(!loaded.is_paused(&download));
+        assert!(loaded.is_removed(&download));
+        assert_eq!(
+            loaded.removed_links(),
+            vec!["https://example.com/film.mkv".to_owned()]
+        );
+        // A manual add of the same link starts a fresh life.
+        loaded.forget_url(&download.url);
+        assert!(!loaded.is_removed(&download));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn every_download_states_a_safe_allocation_mode() {
+        let request = AddRequest {
+            url: "https://example.com/film.mkv".to_owned(),
+            ..AddRequest::default()
+        };
+        let options = download_options(
+            &Settings::default(),
+            &[],
+            &request,
+            Path::new("C:\\Downloads"),
+            "film.mkv",
+            "prealloc",
+            true,
+        );
+        // Even a hand-edited value outside the schema cannot reach the
+        // component.  The dry run also states the mode explicitly.
+        assert_eq!(options["file-allocation"], json!("none"));
+        assert_eq!(options["dry-run"], json!("true"));
+
+        let options = download_options(
+            &Settings::default(),
+            &[],
+            &request,
+            Path::new("C:\\Downloads"),
+            "film.mkv",
+            allocation::MODE_RESERVE_FAST,
+            false,
+        );
+        assert_eq!(
+            options["file-allocation"],
+            json!(allocation::MODE_RESERVE_FAST)
+        );
     }
 
     #[test]
@@ -3568,7 +5079,10 @@ mod tests {
         assert_eq!(target.filename, "clip.mp4");
         assert_eq!(target.category, "Video");
         assert_eq!(target.finished_folder, settings.folder_for("Video"));
-        assert_eq!(target.write_folder, target.finished_folder);
+        assert_eq!(
+            target.write_folder,
+            settings.staging_folder(&target.finished_folder)
+        );
 
         let chosen = std::env::temp_dir()
             .join("nh-downloader-tests")
@@ -3593,7 +5107,15 @@ mod tests {
             existing: Some(ExistingFile::Rename),
             ..AddRequest::default()
         };
-        let options = download_options(&settings, &schema, &request, &folder, "file.bin", false);
+        let options = download_options(
+            &settings,
+            &schema,
+            &request,
+            &folder,
+            "file.bin",
+            allocation::MODE_NONE,
+            false,
+        );
         assert_eq!(
             options.get("allow-overwrite").and_then(Value::as_str),
             Some("false")
@@ -3607,7 +5129,15 @@ mod tests {
             existing: Some(ExistingFile::Replace),
             ..request
         };
-        let options = download_options(&settings, &schema, &request, &folder, "file.bin", false);
+        let options = download_options(
+            &settings,
+            &schema,
+            &request,
+            &folder,
+            "file.bin",
+            allocation::MODE_NONE,
+            false,
+        );
         assert_eq!(
             options.get("allow-overwrite").and_then(Value::as_str),
             Some("true")
@@ -3622,7 +5152,15 @@ mod tests {
             existing: None,
             ..request
         };
-        let options = download_options(&settings, &schema, &request, &folder, "file.bin", false);
+        let options = download_options(
+            &settings,
+            &schema,
+            &request,
+            &folder,
+            "file.bin",
+            allocation::MODE_NONE,
+            false,
+        );
         let saved_overwrite =
             settings::find(&schema, "allow-overwrite").map(|def| settings.value(def));
         assert_eq!(

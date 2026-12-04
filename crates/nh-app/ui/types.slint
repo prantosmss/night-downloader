@@ -13,7 +13,8 @@ export struct DownloadRow {
     percent: string,
     status: string,
     // 0 = queued, 1 = downloading, 2 = paused, 3 = complete, 4 = failed,
-    // 5 = retrying, 6 = stopped until there is more free space.
+    // 5 = retrying, 6 = stopped until there is more free space,
+    // 7 = finishing a move to another drive.
     state: int,
     // Plain-language reason, only set for failed and retrying rows.
     failure: string,
