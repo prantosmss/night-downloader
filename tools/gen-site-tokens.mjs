@@ -76,9 +76,13 @@ const output = [
 ].join("\n");
 
 const current = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, "utf8") : "";
+// A Windows checkout may turn the committed LF file into CRLF. That is not a
+// real change, so compare the content with one line-ending style.
+const currentContent = current.replace(/\r\n?/g, "\n");
+const expectedContent = output.replace(/\r\n?/g, "\n");
 
 if (check) {
-  if (current !== output) {
+  if (currentContent !== expectedContent) {
     console.error(
       `docs/assets/tokens.css is out of date. Run: node tools/gen-site-tokens.mjs`
     );
