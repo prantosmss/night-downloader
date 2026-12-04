@@ -8,6 +8,9 @@ use anyhow::{bail, Context, Result};
 mod browsers;
 pub use browsers::{browsers, extension_dir, open_extensions, Browser};
 
+mod clipboard;
+pub use clipboard::copy_text;
+
 mod folder;
 pub use folder::pick_folder;
 

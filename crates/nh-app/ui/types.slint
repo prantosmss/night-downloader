@@ -38,23 +38,50 @@ export struct SettingRow {
     name: string,
     label: string,
     description: string,
-    // 0 = switch, 1 = text field, 2 = choice list, 3 = section heading,
-    // 4 = action row with one button.
+    // 0 = switch, 1 = text field, 2 = single-line choices, 3 = section heading,
+    // 4 = action row with one button, 5 = number with a unit and stepper,
+    // 6 = folder path with Browse, 7 = two numbers in one row,
+    // 8 = switch plus a number, 9 = number plus an adjustment switch.
     kind: int,
     value: string,
     choices: [string],
     choice-values: [string],
     changed: bool,
+    // Shown only in the Reset tooltip, never on the row itself.
     default: string,
     advanced: bool,
     restart: bool,
-    // Risky options show a warning triangle and this plain-language line.
+    // Risky options show a warning triangle and this plain-language line, but
+    // only while the risky value is actually active.
     caution: bool,
     warning: string,
     // A live result or other short note under the description.
     hint: string,
     // Long values such as folders need more room in their field.
     wide: bool,
+    // Inline unit for a number, for example "s", "KB/s", "MB" or "%".
+    unit: string,
+    // Full path for a folder row; `value` is the shortened display version.
+    full-value: string,
+    placeholder: string,
+    min: int,
+    max: int,
+    step: int,
+    // Plain-language validation message shown under the row.
+    error: string,
+    // Advanced rows show this mono caption with a copy button.
+    technical: string,
+    toggle: bool,
+    toggle-label: string,
+    toggle-name: string,
+    action-label: string,
+    // The second number in a paired row, such as the share of a drive.
+    second-name: string,
+    second-value: string,
+    second-unit: string,
+    second-min: int,
+    second-max: int,
+    second-step: int,
 }
 
 export struct GroupRow {

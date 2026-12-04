@@ -13,7 +13,40 @@ if (-not (Test-Path $engine)) { throw "missing $engine; run tools/fetch-engine.p
 
 $friendly = [System.IO.File]::ReadAllText($friendlyPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 $friendlyMap = @{}
-foreach ($property in $friendly.PSObject.Properties) { $friendlyMap[$property.Name] = $property.Value }
+foreach ($property in $friendly.options.PSObject.Properties) { $friendlyMap[$property.Name] = $property.Value }
+$composites = @($friendly.composites)
+
+$categoryOrder = @("Downloads", "Saving", "Network", "Browser & pop-ups", "Appearance", "Advanced")
+function Category-Rank([string]$name) {
+    $index = $categoryOrder.IndexOf($name)
+    if ($index -lt 0) { return 99 }
+    return $index
+}
+
+# Advanced rows may show technical words. General rows never do, so an
+# auto-generated label must not leak a raw option name into general mode.
+function Humanize-Name([string]$name) {
+    $acronyms = @{
+        "rpc" = "RPC"; "dht" = "DHT"; "bt" = "BT"; "tls" = "TLS"; "ssl" = "SSL";
+        "http" = "HTTP"; "https" = "HTTPS"; "ftp" = "FTP"; "sftp" = "SFTP";
+        "url" = "URL"; "uri" = "URI"; "ipv4" = "IPv4"; "ipv6" = "IPv6";
+        "dns" = "DNS"; "tcp" = "TCP"; "udp" = "UDP"; "gid" = "GID";
+        "ca" = "CA"; "sha" = "SHA"; "md5" = "MD5"; "uuid" = "UUID";
+        "json" = "JSON"; "xml" = "XML"; "utp" = "uTP"; "pex" = "PEX";
+        "lpd" = "LPD"; "magnet" = "Magnet"; "metalink" = "Metalink";
+    }
+    $words = @($name -split '-')
+    for ($i = 0; $i -lt $words.Count; $i++) {
+        if ($acronyms.ContainsKey($words[$i])) {
+            $words[$i] = $acronyms[$words[$i]]
+        }
+    }
+    $text = $words -join ' '
+    if ($text.Length -gt 0) {
+        $text = $text.Substring(0, 1).ToUpperInvariant() + $text.Substring(1)
+    }
+    return $text
+}
 
 # Options the app owns and must never let a settings value override.
 $managed = @(
@@ -74,18 +107,11 @@ foreach ($block in $blocks) {
     if ($managed -contains $name) { continue }
 
     $copy = $friendlyMap[$name]
-    $advanced = $null -eq $copy
+    $general = $null -ne $copy -and [string]$copy.mode -eq "general"
+    $mode = if ($general) { "general" } else { "advanced" }
     $description = ($block.description -replace '\s+', ' ').Trim()
     if ($description -match '^(.+?[.!?])(\s|$)') { $description = $matches[1] }
     if (-not $description) { $description = "Advanced option." }
-
-    $tags = @($block.tags -split ',' | ForEach-Object { $_.Trim() })
-    $category = "Advanced"
-    if ($tags -contains "#bittorrent" -or $tags -contains "#metalink") { $category = "Torrents & extras" }
-    elseif ($tags -contains "#rpc") { $category = "Connection control" }
-    elseif ($tags -contains "#file") { $category = "Disk space" }
-    elseif ($tags -contains "#http" -or $tags -contains "#https" -or $tags -contains "#ftp") { $category = "Network" }
-    elseif ($tags -contains "#basic" -or $tags -contains "#advanced") { $category = "General" }
 
     $type = "text"
     $possible = ($block.possible -replace '\s+', ' ').Trim()
@@ -99,23 +125,49 @@ foreach ($block in $blocks) {
         $type = "size"
     }
 
+    $label = Humanize-Name $name
+    $category = "Advanced"
+    $technical = $null
+    $scope = "after_restart"
+
+    if ($general) {
+        $label = [string]$copy.label
+        $description = [string]$copy.description
+        $category = [string]$copy.category
+        if ($copy.type) { $type = [string]$copy.type }
+        if ($copy.scope) { $scope = [string]$copy.scope }
+        if ($null -ne $copy.default) { $default = [string]$copy.default }
+    } elseif ($null -ne $copy) {
+        $label = [string]$copy.label
+        $description = [string]$copy.description
+        if ($copy.type) { $type = [string]$copy.type }
+        if ($copy.scope) { $scope = [string]$copy.scope }
+        if ($null -ne $copy.default) { $default = [string]$copy.default }
+        $technical = if ($copy.technical) { [string]$copy.technical } else { $name }
+    } else {
+        $technical = $name
+    }
+
+    if ($categoryOrder -notcontains $category) {
+        throw "option '$name' uses unknown group '$category'"
+    }
+    if ($mode -eq "advanced" -and -not $technical) { $technical = $name }
+
     $entry = [ordered]@{
         name = $name
-        label = $name
+        label = $label
         description = $description
         type = $type
         default = $default
         category = $category
-        scope = "after_restart"
+        scope = $scope
+        mode = $mode
     }
-
-    if (-not $advanced) {
-        $entry.label = [string]$copy.label
-        $entry.description = [string]$copy.description
-        if ($copy.type) { $entry.type = [string]$copy.type }
-        if ($copy.category) { $entry.category = [string]$copy.category }
-        if ($copy.scope) { $entry.scope = [string]$copy.scope }
-        if ($null -ne $copy.default) { $entry.default = [string]$copy.default }
+    if ($technical) { $entry.technical = $technical }
+    if ($copy) {
+        foreach ($field in @("unit", "min", "max", "step", "zero_label")) {
+            if ($copy.PSObject.Properties.Name -contains $field) { $entry[$field] = $copy.$field }
+        }
         if ($copy.choices) {
             $entry.choices = @($copy.choices | ForEach-Object {
                 [ordered]@{ value = [string]$_.value; label = [string]$_.label }
@@ -123,23 +175,69 @@ foreach ($block in $blocks) {
         }
         if ($copy.risk) { $entry.risk = [string]$copy.risk }
         if ($copy.warning) { $entry.warning = [string]$copy.warning }
-    } else {
-        $entry.advanced = $true
     }
 
     $entries += [pscustomobject]$entry
 }
 
-$order = @(
-    "General", "Speed & connections", "Disk space", "Saving files", "Network",
-    "Torrents & extras", "Connection control", "Advanced"
-)
+# Composite rows wrap one or more underlying options. The underlying options
+# stay in the schema above, marked advanced, so power users can still reach
+# every engine value.
+foreach ($composite in $composites) {
+    $category = [string]$composite.category
+    if ($categoryOrder -notcontains $category) {
+        throw "composite '$($composite.name)' uses unknown group '$category'"
+    }
+    if ($composite.PSObject.Properties.Name -contains "options") {
+        foreach ($option in @($composite.options)) {
+            if (-not $seen.ContainsKey([string]$option)) {
+                throw "composite '$($composite.name)' references missing option '$option'"
+            }
+        }
+    }
+    if ($composite.PSObject.Properties.Name -contains "adjust" -and $composite.adjust) {
+        if (-not $seen.ContainsKey([string]$composite.adjust)) {
+            throw "composite '$($composite.name)' references missing option '$($composite.adjust)'"
+        }
+    }
+    $entry = [ordered]@{
+        name = [string]$composite.name
+        label = [string]$composite.label
+        description = [string]$composite.description
+        type = [string]$composite.type
+        default = [string]$composite.default
+        category = $category
+        scope = [string]$composite.scope
+        mode = "general"
+    }
+    foreach ($field in @("unit", "min", "max", "step", "zero_label", "options", "adjust", "adjust_label", "on_value")) {
+        if ($composite.PSObject.Properties.Name -contains $field) { $entry[$field] = $composite.$field }
+    }
+    if ($composite.choices) {
+        $entry.choices = @($composite.choices | ForEach-Object {
+            $values = [ordered]@{}
+            if ($_.values) {
+                foreach ($property in $_.values.PSObject.Properties) {
+                    $values[$property.Name] = [string]$property.Value
+                }
+            }
+            [ordered]@{
+                value = [string]$_.value
+                label = [string]$_.label
+                values = $values
+            }
+        })
+    }
+    $entries += [pscustomobject]$entry
+}
+
 $entries = $entries | Sort-Object `
-    @{ Expression = { $i = $order.IndexOf($_.category); if ($i -lt 0) { 99 } else { $i } } },
-    @{ Expression = { if ($_.advanced) { 1 } else { 0 } } },
+    @{ Expression = { Category-Rank $_.category } }, `
+    @{ Expression = { if ($_.mode -eq "advanced") { 1 } else { 0 } } }, `
     @{ Expression = { $_.label } }
 
 $json = $entries | ConvertTo-Json -Depth 8
 [System.IO.File]::WriteAllText($outPath, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
-$curated = ($entries | Where-Object { -not $_.advanced }).Count
-Write-Output "wrote ${outPath}: $($entries.Count) options, ${curated} friendly, $($entries.Count - $curated) advanced"
+$general = ($entries | Where-Object { $_.mode -eq "general" }).Count
+$advanced = ($entries | Where-Object { $_.mode -eq "advanced" }).Count
+Write-Output "wrote ${outPath}: $($entries.Count) options, ${general} general, ${advanced} advanced"

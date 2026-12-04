@@ -1,0 +1,19 @@
+[
+  "aria2",
+  "aria2c",
+  "engine",
+  "rpc",
+  "sidecar",
+  "native messaging",
+  "falloc",
+  "prealloc",
+  "trunc",
+  "split",
+  "segment",
+  "daemon",
+  "conf",
+  "tls",
+  "ssl",
+  "protocol",
+  "piece"
+]

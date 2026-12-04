@@ -22,6 +22,21 @@ pub enum OptionKind {
     List,
     Url,
     Text,
+    /// One friendly choice that writes several underlying options.
+    ChoiceMap,
+    /// One number written to several underlying options.
+    SharedInt,
+    /// A switch plus a number; off writes zero.
+    ZeroToggle,
+}
+
+/// Who may see a row, and whether its wording may use technical terms.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionMode {
+    #[default]
+    General,
+    Advanced,
 }
 
 /// When a change takes effect.
@@ -40,6 +55,9 @@ pub enum Scope {
 pub struct Choice {
     pub value: String,
     pub label: String,
+    /// Underlying option values written by this choice.
+    #[serde(default)]
+    pub values: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -56,17 +74,56 @@ pub struct OptionDef {
     /// Friendly group name.
     pub category: String,
     pub scope: Scope,
+    /// General rows never show technical words. Advanced rows may.
+    #[serde(default)]
+    pub mode: OptionMode,
+    /// The technical option name shown as a caption in Advanced mode.
+    #[serde(default)]
+    pub technical: Option<String>,
+    /// Inline unit for a number, such as "s", "%" or "KB/s".
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub min: Option<i64>,
+    #[serde(default)]
+    pub max: Option<i64>,
+    #[serde(default)]
+    pub step: Option<i64>,
+    /// Text shown instead of zero when zero means "off" or "no limit".
+    #[serde(default)]
+    pub zero_label: Option<String>,
+    /// Underlying options for a composite row.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// Underlying switch for a shared number, or the value written when a
+    /// zero-toggle row is switched on.
+    #[serde(default)]
+    pub adjust: Option<String>,
+    #[serde(default)]
+    pub adjust_label: Option<String>,
+    #[serde(default)]
+    pub on_value: Option<String>,
     #[serde(default)]
     pub choices: Vec<Choice>,
-    /// Raw options are hidden until the user asks for them.
-    #[serde(default)]
-    pub advanced: bool,
     /// "caution" marks an option that can overwrite files or weaken safety.
     #[serde(default)]
     pub risk: Option<String>,
     /// One plain sentence shown when the option is risky.
     #[serde(default)]
     pub warning: String,
+}
+
+impl OptionDef {
+    pub fn is_advanced(&self) -> bool {
+        self.mode == OptionMode::Advanced
+    }
+
+    pub fn is_composite(&self) -> bool {
+        matches!(
+            self.kind,
+            OptionKind::ChoiceMap | OptionKind::SharedInt | OptionKind::ZeroToggle
+        )
+    }
 }
 
 pub fn load_embedded() -> Result<Vec<OptionDef>> {
@@ -103,6 +160,8 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Show raw option names in the settings screen.
     pub show_advanced: bool,
+    /// Briefly show a Saved confirmation after a change is stored.
+    pub show_saved: bool,
     /// Folder paths per category.
     pub categories: Vec<Category>,
     /// Bytes kept free on the Windows drive before downloads stop.
@@ -134,6 +193,7 @@ impl Default for Settings {
             theme: ThemeChoice::System,
             reduce_motion: false,
             show_advanced: false,
+            show_saved: true,
             categories: default_categories(&crate::platform::default_download_dir()),
             keep_free_system: crate::disk::DEFAULT_SYSTEM_FLOOR,
             keep_free_system_percent: crate::disk::DEFAULT_SYSTEM_PERCENT,
@@ -328,7 +388,9 @@ impl Settings {
     pub fn instant_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
         schema
             .iter()
-            .filter(|def| def.scope == Scope::Instant && !def.advanced)
+            .filter(|def| {
+                def.scope == Scope::Instant && !def.is_composite() && is_safe_option_name(&def.name)
+            })
             .map(|def| (def.name.clone(), self.value(def).to_owned()))
             .collect()
     }
@@ -337,7 +399,7 @@ impl Settings {
     pub fn each_download_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
         schema
             .iter()
-            .filter(|def| def.scope == Scope::EachDownload)
+            .filter(|def| def.scope == Scope::EachDownload && !def.is_composite())
             .map(|def| (def.name.clone(), self.value(def).to_owned()))
             .collect()
     }
@@ -348,7 +410,9 @@ impl Settings {
     pub fn restart_options(&self, schema: &[OptionDef]) -> Vec<(String, String)> {
         schema
             .iter()
-            .filter(|def| def.scope == Scope::AfterRestart && self.is_changed(def))
+            .filter(|def| {
+                def.scope == Scope::AfterRestart && !def.is_composite() && self.is_changed(def)
+            })
             .map(|def| (def.name.clone(), self.value(def).to_owned()))
             .collect()
     }
@@ -360,6 +424,7 @@ impl Settings {
     ) -> bool {
         schema.iter().any(|def| {
             def.scope == Scope::AfterRestart
+                && !def.is_composite()
                 && self.value(def)
                     != at_start
                         .get(&def.name)
@@ -388,6 +453,49 @@ pub fn is_safe_option_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
+/// Technical words that must never reach the general settings screen.
+#[cfg(test)]
+pub fn banned_terms() -> Vec<String> {
+    let raw = include_str!("../../../../data/banned-terms.json");
+    serde_json::from_str(raw).expect("banned terms should parse")
+}
+
+/// Match a banned word as a whole word, so "confirmation" is not mistaken for
+/// the engine's `conf` term and "Pieces" still matches "piece".
+#[cfg(test)]
+fn contains_whole_term(text: &str, term: &str) -> bool {
+    let mut start = 0;
+    while let Some(offset) = text[start..].find(term) {
+        let begin = start + offset;
+        let end = begin + term.len();
+        let before_ok = text[..begin]
+            .chars()
+            .next_back()
+            .is_none_or(|character| !character.is_alphanumeric());
+        let mut after = text[end..].chars();
+        let after_ok = match after.next() {
+            None => true,
+            Some('s') => after
+                .next()
+                .is_none_or(|character| !character.is_alphanumeric()),
+            Some(character) => !character.is_alphanumeric(),
+        };
+        if before_ok && after_ok {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
+#[cfg(test)]
+pub fn has_banned_term(text: &str) -> bool {
+    let text = text.to_lowercase();
+    banned_terms()
+        .iter()
+        .any(|term| contains_whole_term(&text, &term.to_lowercase()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,11 +522,19 @@ mod tests {
                 "{} appears twice",
                 option.name
             );
-            assert!(
-                is_safe_option_name(&option.name),
-                "{} is not a safe flag",
-                option.name
-            );
+            if option.is_composite() {
+                assert!(
+                    option.name.starts_with("app."),
+                    "{} is not an app-level composite",
+                    option.name
+                );
+            } else {
+                assert!(
+                    is_safe_option_name(&option.name),
+                    "{} is not a safe flag",
+                    option.name
+                );
+            }
         }
     }
 
@@ -439,8 +555,8 @@ mod tests {
     }
 
     #[test]
-    fn friendly_labels_have_no_technical_words() {
-        for option in schema().into_iter().filter(|option| !option.advanced) {
+    fn general_labels_have_no_technical_words() {
+        for option in schema().into_iter().filter(|option| !option.is_advanced()) {
             assert!(
                 !option.label.trim().is_empty(),
                 "{} has no label",
@@ -452,38 +568,68 @@ mod tests {
                 option.name
             );
             assert!(
-                !option.label.starts_with("--"),
-                "{} label looks technical",
+                !option.is_composite() || option.name.starts_with("app."),
+                "{} is not an app composite",
                 option.name
             );
-            let label = option.label.to_lowercase();
-            let description = option.description.to_lowercase();
-            for banned in [
-                "aria2",
-                "engine",
-                "rpc",
-                "falloc",
-                "prealloc",
-                "sidecar",
-                "native messaging",
-                "split",
-                "segment",
-                "daemon",
-                "conf",
-            ] {
+            assert!(
+                option.technical.is_none(),
+                "{} is visible in general mode but has a technical caption",
+                option.name
+            );
+            for text in
+                [option.label.as_str(), option.description.as_str()]
+                    .into_iter()
+                    .chain(std::iter::once(option.warning.as_str()))
+                    .chain(option.choices.iter().flat_map(|choice| {
+                        [choice.label.as_str(), choice.value.as_str()].into_iter()
+                    }))
+            {
                 assert!(
-                    !label.contains(banned),
-                    "{} label contains '{}'",
-                    option.name,
-                    banned
-                );
-                assert!(
-                    !description.contains(banned),
-                    "{} description contains '{}'",
-                    option.name,
-                    banned
+                    !has_banned_term(text),
+                    "{} shows a technical term in general mode: {text}",
+                    option.name
                 );
             }
+        }
+    }
+
+    #[test]
+    fn every_technical_option_is_marked_advanced() {
+        let terms = banned_terms();
+        for option in schema() {
+            let haystack = format!(
+                "{} {} {} {}",
+                option.name,
+                option.label,
+                option.description,
+                option.technical.as_deref().unwrap_or_default()
+            )
+            .to_lowercase();
+            if terms
+                .iter()
+                .any(|term| haystack.contains(&term.to_lowercase()))
+            {
+                assert!(
+                    option.is_advanced(),
+                    "{} needs an advanced marker",
+                    option.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn advanced_options_keep_a_technical_name() {
+        for option in schema().into_iter().filter(OptionDef::is_advanced) {
+            assert!(
+                option
+                    .technical
+                    .as_deref()
+                    .is_some_and(|name| !name.trim().is_empty()),
+                "{} has no technical caption",
+                option.name
+            );
         }
     }
 
@@ -494,7 +640,7 @@ mod tests {
             assert!(
                 schema
                     .iter()
-                    .any(|option| !option.advanced && option.scope == scope),
+                    .any(|option| !option.is_advanced() && option.scope == scope),
                 "{scope:?} has no friendly options"
             );
         }

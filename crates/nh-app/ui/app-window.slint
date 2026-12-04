@@ -65,6 +65,10 @@ export component AppWindow inherits Window {
     in-out property <bool> changed-only;
     in-out property <bool> advanced;
     in-out property <bool> restart-needed;
+    in-out property <bool> advanced-view;
+    in-out property <bool> show-browser-card;
+    in-out property <bool> saved;
+    in-out property <bool> show-saved;
 
     // Browser add-on setup. The dialog owns no state of its own so the app can
     // keep the selected browser and the live connection status.
@@ -116,6 +120,8 @@ export component AppWindow inherits Window {
     callback setting-committed(string, string);
     callback setting-reset(string);
     callback setting-action(string);
+    callback setting-browse(string);
+    callback setting-copy(string);
     callback clear-filters();
     callback restart-now();
     // The two live drive readings used by the Storage screen.
@@ -192,6 +198,11 @@ export component AppWindow inherits Window {
         changed-only: root.changed-only;
         advanced: root.advanced;
         restart-needed: root.restart-needed;
+        advanced-view: root.advanced-view;
+        show-browser-card: root.show-browser-card;
+        browser-connected: root.browser-connected;
+        saved: root.saved;
+        show-saved: root.show-saved;
 
         back-clicked => { root.back-clicked(); }
         group-clicked(index) => { root.group-clicked(index); }
@@ -202,6 +213,8 @@ export component AppWindow inherits Window {
         setting-committed(name, value) => { root.setting-committed(name, value); }
         setting-reset(name) => { root.setting-reset(name); }
         setting-action(name) => { root.setting-action(name); }
+        setting-browse(name) => { root.setting-browse(name); }
+        setting-copy(name) => { root.setting-copy(name); }
         clear-filters => { root.clear-filters(); }
         restart-now => { root.restart-now(); }
     }

@@ -163,6 +163,31 @@ export component Glyph inherits Rectangle {
         stroke-width: 1.5px;
         stroke-line-cap: round;
     }
+    if kind == "minus" : Path {
+        width: parent.width;
+        height: parent.height;
+        commands: "M 3 8 L 13 8";
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+    }
+    if kind == "copy" : Rectangle {
+        background: transparent;
+        Rectangle {
+            x: 2px; y: 4px; width: 8px; height: 10px;
+            border-radius: 1px;
+            border-width: 1.2px;
+            border-color: root.tint;
+        }
+        Rectangle {
+            x: 6px; y: 2px; width: 8px; height: 10px;
+            border-radius: 1px;
+            border-width: 1.2px;
+            border-color: root.tint;
+            background: Theme.surface;
+        }
+    }
     if kind == "search" : Rectangle {
         background: transparent;
         Rectangle {
@@ -606,6 +631,263 @@ export component TextField inherits Rectangle {
         changed has-focus => {
             if (!self.has-focus) {
                 root.committed(self.text);
+            }
+        }
+    }
+}
+
+// Number field with an inline unit and a two-button stepper. The unit lives
+// inside the border so the stored engine format never has to be shown.
+export component NumberField inherits Rectangle {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <string> unit;
+    in property <int> min: 0;
+    in property <int> max: 0;
+    in property <int> step: 1;
+    in property <bool> active: true;
+    in property <bool> invalid: false;
+    callback edited(string);
+    callback committed(string);
+    height: Theme.height-control;
+    width: 180px;
+    background: transparent;
+    opacity: root.active ? 1 : 0.45;
+
+    init => { input.text = root.value; }
+    changed value => {
+        if (!input.has-focus && input.text != root.value) {
+            input.text = root.value;
+        }
+    }
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: Theme.space-1;
+        cross-axis-alignment: center;
+
+        field := Rectangle {
+            horizontal-stretch: 1;
+            height: Theme.height-control;
+            border-radius: Theme.radius-control;
+            background: Theme.bg;
+            border-width: input.has-focus || root.invalid ? 2px : 1px;
+            border-color: root.invalid ? Theme.danger : (input.has-focus ? Theme.text : Theme.border);
+            clip: true;
+
+            unit-text := Text {
+                x: parent.width - self.preferred-width - Theme.space-3;
+                width: self.preferred-width;
+                height: parent.height;
+                text: root.unit;
+                color: Theme.text-2;
+                font-family: Theme.mono;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                visible: root.unit != "";
+            }
+            if input.text == "" : Text {
+                x: Theme.space-3;
+                width: parent.width - Theme.space-3 * 2 - (root.unit == "" ? 0px : unit-text.width + Theme.space-1);
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.text-3;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                x: Theme.space-3;
+                width: parent.width - Theme.space-3 * 2 - (root.unit == "" ? 0px : unit-text.width + Theme.space-1);
+                height: parent.height;
+                color: Theme.text;
+                font-family: Theme.mono;
+                font-size: Theme.size-body;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Theme.text;
+                selection-foreground-color: Theme.bg;
+                edited => { root.edited(self.text); }
+                accepted => { root.committed(self.text); }
+                changed has-focus => {
+                    if (!self.has-focus) {
+                        root.committed(self.text);
+                    }
+                }
+            }
+        }
+
+        IconButton {
+            icon: "minus";
+            label: "Decrease";
+            quiet: true;
+            active: root.active;
+            clicked => {
+                let current = input.text == "" ? 0.0 : Math.round(input.text.to-float());
+                let next = Math.max(root.min * 1.0, current - root.step);
+                root.committed(next.to-fixed(0));
+            }
+        }
+        IconButton {
+            icon: "plus";
+            label: "Increase";
+            quiet: true;
+            active: root.active;
+            clicked => {
+                let current = input.text == "" ? 0.0 : Math.round(input.text.to-float());
+                let next = current + root.step;
+                let capped = root.max > 0 ? Math.min(root.max * 1.0, next) : next;
+                root.committed(capped.to-fixed(0));
+            }
+        }
+    }
+}
+
+// Folder path display with a middle ellipsis, a full-path tooltip and one
+// Browse action. Reset stays in the row header where every other row keeps it.
+export component PathField inherits Rectangle {
+    in property <string> value;
+    in property <string> full;
+    in property <string> placeholder;
+    in property <bool> invalid: false;
+    callback browse();
+    height: Theme.height-control;
+    width: 360px;
+    background: transparent;
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: Theme.space-2;
+
+        field := Rectangle {
+            horizontal-stretch: 1;
+            height: parent.height;
+            border-radius: Theme.radius-control;
+            background: Theme.bg;
+            border-width: root.invalid ? 2px : 1px;
+            border-color: root.invalid ? Theme.danger : Theme.border;
+            clip: true;
+
+            Text {
+                x: Theme.space-3;
+                width: parent.width - Theme.space-3 * 2;
+                height: parent.height;
+                text: root.value == "" ? root.placeholder : root.value;
+                color: root.value == "" ? Theme.text-3 : Theme.text;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Tooltip {
+                TooltipBubble { label: root.full == "" ? root.placeholder : root.full; }
+            }
+        }
+        SecondaryButton {
+            width: 96px;
+            height: parent.height;
+            label: "Browse";
+            clicked => { root.browse(); }
+        }
+    }
+}
+
+// A single-line segmented choice. Used for Theme and the
+// same-name-exists choice; the labels stay on one line.
+export component SegmentedControl inherits Rectangle {
+    in property <[string]> choices;
+    in property <[string]> values;
+    in property <string> value;
+    callback changed(string);
+    height: Theme.height-control;
+    width: 300px;
+    border-radius: Theme.radius-control;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    layout := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+
+        for choice[i] in root.choices : Rectangle {
+            horizontal-stretch: 1;
+            background: root.values[i] == root.value ? Theme.surface : transparent;
+            border-width: 1px;
+            border-color: root.values[i] == root.value ? Theme.text : transparent;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: choice;
+                color: root.values[i] == root.value ? Theme.text : Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-semibold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            touch := TouchArea {
+                accessible-role: button;
+                accessible-label: choice;
+                accessible-checked: root.values[i] == root.value;
+                mouse-cursor: pointer;
+                clicked => { root.changed(root.values[i]); }
+            }
+        }
+    }
+}
+
+// Advanced choice lists are allowed to be taller than one line so long
+// technical labels can wrap instead of being cut off.
+export component ChoiceList inherits Rectangle {
+    in property <[string]> choices;
+    in property <[string]> values;
+    in property <string> value;
+    callback changed(string);
+    width: 320px;
+    height: layout.preferred-height;
+    background: transparent;
+
+    layout := VerticalLayout {
+        width: parent.width;
+        spacing: Theme.space-1;
+
+        for choice[i] in root.choices : Rectangle {
+            height: max(Theme.height-compact, choice-text.preferred-height + Theme.space-2);
+            border-radius: Theme.radius-control;
+            background: root.values[i] == root.value ? Theme.surface : Theme.bg;
+            border-width: 1px;
+            border-color: root.values[i] == root.value ? Theme.text : Theme.border;
+
+            choice-text := Text {
+                x: Theme.space-3;
+                width: parent.width - Theme.space-3 * 2;
+                height: parent.height;
+                text: choice;
+                color: Theme.text;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            touch := TouchArea {
+                accessible-role: button;
+                accessible-label: choice;
+                accessible-checked: root.values[i] == root.value;
+                mouse-cursor: pointer;
+                clicked => { root.changed(root.values[i]); }
             }
         }
     }

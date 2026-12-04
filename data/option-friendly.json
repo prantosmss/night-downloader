@@ -1,171 +1,316 @@
 {
-  "max-concurrent-downloads": {
-    "label": "Downloads at once",
-    "description": "How many files download at the same time.",
-    "type": "int",
-    "category": "Speed & connections",
-    "scope": "instant"
+  "options": {
+    "max-concurrent-downloads": {
+      "label": "Downloads at once",
+      "description": "Download this many files at the same time.",
+      "type": "int",
+      "category": "Downloads",
+      "scope": "instant",
+      "mode": "general",
+      "min": 1,
+      "max": 32,
+      "step": 1
+    },
+    "max-overall-download-limit": {
+      "label": "Overall speed limit",
+      "description": "The most speed all downloads may use. Zero means no limit.",
+      "type": "size",
+      "category": "Advanced",
+      "scope": "instant",
+      "mode": "advanced",
+      "technical": "max-overall-download-limit",
+      "unit": "KB/s",
+      "default": "0"
+    },
+    "max-download-limit": {
+      "label": "Speed limit per file",
+      "description": "The most speed one download may use. Zero means no limit.",
+      "type": "size",
+      "category": "Advanced",
+      "scope": "instant",
+      "mode": "advanced",
+      "technical": "max-download-limit",
+      "unit": "KB/s",
+      "default": "0"
+    },
+    "max-connection-per-server": {
+      "label": "Connections per website",
+      "description": "Open this many connections to one website for a single file.",
+      "type": "int",
+      "category": "Advanced",
+      "scope": "each_download",
+      "mode": "advanced",
+      "technical": "max-connection-per-server",
+      "default": "16"
+    },
+    "split": {
+      "label": "Pieces per file",
+      "description": "Fetch each file in this many pieces at the same time.",
+      "type": "int",
+      "category": "Advanced",
+      "scope": "each_download",
+      "mode": "advanced",
+      "technical": "split",
+      "default": "16"
+    },
+    "min-split-size": {
+      "label": "Smallest piece size",
+      "description": "Do not cut files into pieces smaller than this.",
+      "type": "size",
+      "category": "Advanced",
+      "scope": "each_download",
+      "mode": "advanced",
+      "technical": "min-split-size",
+      "unit": "MB"
+    },
+    "optimize-concurrent-downloads": {
+      "label": "Adjust connections automatically",
+      "description": "Let the download adjust the number of connections for each file.",
+      "type": "bool",
+      "category": "Advanced",
+      "scope": "instant",
+      "mode": "advanced",
+      "technical": "optimize-concurrent-downloads"
+    },
+    "continue": {
+      "label": "Resume unfinished files",
+      "description": "Pick up where an earlier download stopped instead of starting over.",
+      "type": "bool",
+      "category": "Saving",
+      "scope": "each_download",
+      "mode": "general",
+      "default": "true"
+    },
+    "max-tries": {
+      "label": "Attempts per link",
+      "description": "Try a link this many times before giving up.",
+      "type": "int",
+      "category": "Network",
+      "scope": "each_download",
+      "mode": "general",
+      "min": 1,
+      "max": 100,
+      "step": 1
+    },
+    "retry-wait": {
+      "label": "Wait between attempts",
+      "description": "Wait this many seconds before trying a link again.",
+      "type": "int",
+      "category": "Network",
+      "scope": "each_download",
+      "mode": "general",
+      "unit": "s",
+      "min": 0,
+      "max": 600,
+      "step": 1
+    },
+    "lowest-speed-limit": {
+      "label": "Stop below a speed",
+      "description": "Stop a download when it stays below this speed.",
+      "type": "size",
+      "category": "Downloads",
+      "scope": "each_download",
+      "mode": "general",
+      "unit": "KB/s",
+      "min": 0,
+      "max": 1000000,
+      "step": 10,
+      "zero_label": "Never"
+    },
+    "max-file-not-found": {
+      "label": "Give up after missing files",
+      "description": "Stop trying a link after this many pages report the file is missing.",
+      "type": "int",
+      "category": "Downloads",
+      "scope": "each_download",
+      "mode": "general",
+      "min": 0,
+      "max": 1000,
+      "step": 1,
+      "zero_label": "No limit"
+    },
+    "timeout": {
+      "label": "Connection timeout",
+      "description": "Wait this many seconds for data before trying again.",
+      "type": "int",
+      "category": "Network",
+      "scope": "each_download",
+      "mode": "general",
+      "unit": "s",
+      "min": 1,
+      "max": 600,
+      "step": 1
+    },
+    "connect-timeout": {
+      "label": "Time to connect",
+      "description": "Wait this many seconds for a website to answer. The connection timeout covers a connection that stalls later.",
+      "type": "int",
+      "category": "Advanced",
+      "scope": "each_download",
+      "mode": "advanced",
+      "technical": "connect-timeout",
+      "unit": "s",
+      "min": 1,
+      "max": 600,
+      "step": 1
+    },
+    "check-certificate": {
+      "label": "Check website certificates",
+      "description": "Refuse secure sites whose certificate is not valid.",
+      "type": "bool",
+      "category": "Network",
+      "scope": "after_restart",
+      "mode": "general",
+      "risk": "caution",
+      "warning": "Downloads will accept secure sites with an invalid certificate."
+    },
+    "min-tls-version": {
+      "label": "Minimum TLS version",
+      "description": "The oldest secure connection version allowed. TLS 1.2 or newer is recommended.",
+      "type": "enum",
+      "category": "Advanced",
+      "scope": "after_restart",
+      "mode": "advanced",
+      "technical": "min-tls-version",
+      "risk": "caution",
+      "warning": "Older versions are less safe. Keep TLS 1.2 or newer.",
+      "default": "TLSv1.2",
+      "choices": [
+        { "value": "TLSv1.1", "label": "TLS 1.1 (older)" },
+        { "value": "TLSv1.2", "label": "TLS 1.2 (recommended)" },
+        { "value": "TLSv1.3", "label": "TLS 1.3 (newest)" }
+      ]
+    },
+    "disk-cache": {
+      "label": "Memory for faster saving",
+      "description": "Keep this much memory for writing files. Zero turns it off.",
+      "type": "size",
+      "category": "Advanced",
+      "scope": "instant",
+      "mode": "advanced",
+      "technical": "disk-cache",
+      "unit": "MB"
+    },
+    "allow-overwrite": {
+      "label": "Replace files with the same name",
+      "description": "Replace a file that already has the same name.",
+      "type": "bool",
+      "category": "Advanced",
+      "scope": "each_download",
+      "mode": "advanced",
+      "technical": "allow-overwrite",
+      "risk": "caution",
+      "warning": "This can replace a file you already have."
+    },
+    "auto-file-renaming": {
+      "label": "Rename duplicate files",
+      "description": "Add a number when the file name is already taken.",
+      "type": "bool",
+      "category": "Advanced",
+      "scope": "each_download",
+      "mode": "advanced",
+      "technical": "auto-file-renaming"
+    },
+    "check-integrity": {
+      "label": "Check finished files",
+      "description": "After a download finishes, verify it is complete and not corrupted.",
+      "type": "bool",
+      "category": "Saving",
+      "scope": "each_download",
+      "mode": "general"
+    },
+    "remote-time": {
+      "label": "Use the website's date",
+      "description": "Give the finished file the date the website reports.",
+      "type": "bool",
+      "category": "Saving",
+      "scope": "each_download",
+      "mode": "general"
+    },
+    "conditional-get": {
+      "label": "Only when the file changed",
+      "description": "Skip the download when the saved copy is already up to date.",
+      "type": "bool",
+      "category": "Saving",
+      "scope": "each_download",
+      "mode": "general"
+    }
   },
-  "max-overall-download-limit": {
-    "label": "Overall speed limit",
-    "description": "The most all downloads together may use. 0 means no limit.",
-    "type": "size",
-    "category": "Speed & connections",
-    "scope": "instant",
-    "default": "0"
-  },
-  "max-download-limit": {
-    "label": "Speed limit per file",
-    "description": "The most one file may use. 0 means no limit.",
-    "type": "size",
-    "category": "Speed & connections",
-    "scope": "instant",
-    "default": "0"
-  },
-  "max-connection-per-server": {
-    "label": "Connections per website",
-    "description": "How many connections to open to the same website for one file.",
-    "type": "int",
-    "category": "Speed & connections",
-    "scope": "each_download",
-    "default": "16"
-  },
-  "split": {
-    "label": "Pieces per file",
-    "description": "Fetch each file in this many pieces at the same time.",
-    "type": "int",
-    "category": "Speed & connections",
-    "scope": "each_download"
-  },
-  "min-split-size": {
-    "label": "Smallest piece size",
-    "description": "Small files are not cut into pieces smaller than this.",
-    "type": "size",
-    "category": "Speed & connections",
-    "scope": "each_download"
-  },
-  "optimize-concurrent-downloads": {
-    "label": "Adjust connections automatically",
-    "description": "Let NH Downloader tune the number of connections for each file.",
-    "type": "bool",
-    "category": "Speed & connections",
-    "scope": "instant"
-  },
-  "continue": {
-    "label": "Resume unfinished files",
-    "description": "Pick up where an earlier download stopped.",
-    "type": "bool",
-    "category": "General",
-    "scope": "each_download",
-    "default": "true"
-  },
-  "max-tries": {
-    "label": "Attempts per link",
-    "description": "How many times to try a link before giving up.",
-    "type": "int",
-    "category": "General",
-    "scope": "each_download"
-  },
-  "retry-wait": {
-    "label": "Wait between attempts",
-    "description": "How long to wait before trying again, in seconds.",
-    "type": "int",
-    "category": "General",
-    "scope": "each_download"
-  },
-  "lowest-speed-limit": {
-    "label": "Minimum speed",
-    "description": "Stop when a download stays below this speed. 0 means never.",
-    "type": "size",
-    "category": "General",
-    "scope": "each_download"
-  },
-  "max-file-not-found": {
-    "label": "Give up after repeated missing files",
-    "description": "Stop trying after this many file-not-found answers. 0 means no limit.",
-    "type": "int",
-    "category": "General",
-    "scope": "each_download"
-  },
-  "timeout": {
-    "label": "Connection timeout",
-    "description": "How long to wait for data before trying again, in seconds.",
-    "type": "int",
-    "category": "Network",
-    "scope": "each_download"
-  },
-  "connect-timeout": {
-    "label": "Time to connect",
-    "description": "How long to wait for a website to answer, in seconds.",
-    "type": "int",
-    "category": "Network",
-    "scope": "each_download"
-  },
-  "check-certificate": {
-    "label": "Check website certificates",
-    "description": "Refuse secure sites with an invalid certificate.",
-    "type": "bool",
-    "category": "Network",
-    "scope": "after_restart",
-    "risk": "caution",
-    "warning": "Turning this off lets downloads accept unsafe websites."
-  },
-  "min-tls-version": {
-    "label": "Oldest secure connection",
-    "description": "The oldest security version allowed for secure sites.",
-    "type": "enum",
-    "category": "Network",
-    "scope": "after_restart",
-    "risk": "caution",
-    "warning": "Older security versions are less safe. Keep TLS 1.2 or newer.",
-    "choices": [
-      { "value": "TLSv1.1", "label": "TLS 1.1 (older)" },
-      { "value": "TLSv1.2", "label": "TLS 1.2 (recommended)" },
-      { "value": "TLSv1.3", "label": "TLS 1.3 (newest)" }
-    ]
-  },
-  "disk-cache": {
-    "label": "Memory for faster saving",
-    "description": "How much memory to use while writing files. 0 turns it off.",
-    "type": "size",
-    "category": "Disk space",
-    "scope": "instant"
-  },
-  "allow-overwrite": {
-    "label": "Replace files with the same name",
-    "description": "Start again instead of keeping what was already downloaded.",
-    "type": "bool",
-    "category": "Saving files",
-    "scope": "each_download",
-    "risk": "caution",
-    "warning": "This can replace a file you already have."
-  },
-  "auto-file-renaming": {
-    "label": "Rename duplicate files",
-    "description": "Add a number when the name is already taken.",
-    "type": "bool",
-    "category": "Saving files",
-    "scope": "each_download"
-  },
-  "check-integrity": {
-    "label": "Check finished files",
-    "description": "Verify the file after it finishes downloading.",
-    "type": "bool",
-    "category": "Saving files",
-    "scope": "each_download"
-  },
-  "remote-time": {
-    "label": "Use the website's date",
-    "description": "Give the saved file the date the website reports.",
-    "type": "bool",
-    "category": "Saving files",
-    "scope": "each_download"
-  },
-  "conditional-get": {
-    "label": "Only when the file changed",
-    "description": "Don't download again if the local copy is already current.",
-    "type": "bool",
-    "category": "Saving files",
-    "scope": "each_download"
-  }
+  "composites": [
+    {
+      "name": "app.if-file-exists",
+      "label": "If a file with the same name exists",
+      "description": "Choose what happens when the save folder already has a file with that name.",
+      "type": "choice_map",
+      "category": "Saving",
+      "scope": "each_download",
+      "mode": "general",
+      "default": "rename",
+      "choices": [
+        {
+          "value": "ask",
+          "label": "Ask",
+          "values": { "allow-overwrite": "false", "auto-file-renaming": "false" }
+        },
+        {
+          "value": "rename",
+          "label": "Rename the new file",
+          "values": { "allow-overwrite": "false", "auto-file-renaming": "true" }
+        },
+        {
+          "value": "replace",
+          "label": "Replace",
+          "values": { "allow-overwrite": "true", "auto-file-renaming": "false" }
+        }
+      ]
+    },
+    {
+      "name": "app.connections",
+      "label": "Connections per download",
+      "description": "Download one file in this many parts at the same time.",
+      "type": "shared_int",
+      "category": "Downloads",
+      "scope": "each_download",
+      "mode": "general",
+      "default": "16",
+      "min": 1,
+      "max": 16,
+      "step": 1,
+      "options": ["split", "max-connection-per-server"],
+      "adjust": "optimize-concurrent-downloads",
+      "adjust_label": "Adjust automatically"
+    },
+    {
+      "name": "app.speed-limit",
+      "label": "Limit total speed",
+      "description": "Cap how much speed all downloads share.",
+      "type": "zero_toggle",
+      "category": "Downloads",
+      "scope": "instant",
+      "mode": "general",
+      "default": "0",
+      "unit": "KB/s",
+      "min": 10,
+      "max": 1000000,
+      "step": 10,
+      "on_value": "500K",
+      "options": ["max-overall-download-limit"]
+    },
+    {
+      "name": "app.file-speed-limit",
+      "label": "Limit speed per file",
+      "description": "Cap how much speed one download may use.",
+      "type": "zero_toggle",
+      "category": "Downloads",
+      "scope": "instant",
+      "mode": "general",
+      "default": "0",
+      "unit": "KB/s",
+      "min": 10,
+      "max": 1000000,
+      "step": 10,
+      "on_value": "500K",
+      "options": ["max-download-limit"]
+    }
+  ]
 }

@@ -311,11 +311,6 @@ pub fn parse_size(text: &str) -> Option<u64> {
     Some(bytes.round() as u64)
 }
 
-/// The friendly form used by the settings rows.
-pub fn size_text(bytes: u64) -> String {
-    crate::model::human_bytes(bytes)
-}
-
 /// Remembers which drives have already been warned about so one incident does
 /// not produce a message per row, and so a recovery is announced only once.
 #[derive(Debug, Default)]
@@ -641,8 +636,6 @@ mod tests {
         assert_eq!(parse_size(""), None);
         assert_eq!(parse_size("lots"), None);
         assert_eq!(parse_size("GB"), None);
-        assert_eq!(size_text(10 * 1024 * 1024 * 1024), "10 GB");
-        assert_eq!(size_text(1024 * 1024 * 1024), "1.0 GB");
     }
 
     #[test]

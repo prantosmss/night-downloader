@@ -36,7 +36,6 @@ use disk::SpaceSource;
 use settings::Settings;
 use ui_state::SettingsView;
 
-const INVALID_SETTING: &str = "That value isn't valid. Try another one.";
 const SAVE_FAILED: &str = "Settings couldn't be saved. Check that the folder is writable.";
 
 /// Show a short message with the right state colour. Tone: 0 info, 1 warning,
@@ -52,6 +51,27 @@ thread_local! {
     static MAIN_EVER_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     // One reusable timer, so a show request never leaves a stray timer behind.
     static MAIN_CENTER_TIMER: slint::Timer = slint::Timer::default();
+    // "Saved" fades out on its own. Reusing the timer means a fast run of
+    // changes does not pile up callbacks.
+    static SAVED_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// Briefly show the Saved confirmation after a change is stored. The setting
+/// lets people turn that feedback off, and motion is handled by the UI.
+fn mark_saved(ui: &AppWindow) {
+    ui.set_saved(true);
+    let weak = ui.as_weak();
+    SAVED_TIMER.with(|timer| {
+        timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(1600),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_saved(false);
+                }
+            },
+        );
+    });
 }
 
 /// Show the main window. A popup-only start leaves it hidden, so this is also
@@ -180,6 +200,9 @@ impl AppCore {
         ui.set_changed_only(self.view.changed_only);
         ui.set_advanced(self.view.advanced);
         ui.set_restart_needed(self.view.restart_needed());
+        ui.set_advanced_view(self.view.advanced_view());
+        ui.set_show_browser_card(self.view.browser_card_visible());
+        ui.set_show_saved(self.view.settings.show_saved);
         let changed = self.view.changed_count();
         ui.set_changed_count(changed as i32);
         ui.set_categories(ModelRc::new(VecModel::from(self.view.categories())));
@@ -198,6 +221,8 @@ impl AppCore {
             if let Err(error) = self.save() {
                 warn!(%error, "settings could not be saved while editing");
                 show_notice(ui, SAVE_FAILED, 2);
+            } else if self.view.settings.show_saved {
+                mark_saved(ui);
             }
             if applied.theme || applied.motion {
                 ui.set_dark(self.view.dark());
@@ -211,16 +236,22 @@ impl AppCore {
     }
 
     fn commit(&mut self, ui: &AppWindow, handle: Option<&BackendHandle>, name: &str, value: &str) {
-        let Some(applied) = self.view.set_value(name, value) else {
-            show_notice(ui, INVALID_SETTING, 1);
-            // Rebuild the row so a rejected value disappears from its field.
-            self.sync(ui, true);
-            return;
+        let applied = match self.view.try_set_value(name, value) {
+            Ok(applied) => applied,
+            Err(message) => {
+                // Keep the message under the row instead of a window-wide
+                // toast, then rebuild so the field shows the stored value.
+                self.view.report_error(name, message);
+                self.sync(ui, true);
+                return;
+            }
         };
         if applied.changed {
             if let Err(error) = self.save() {
                 warn!(%error, "settings could not be saved");
                 show_notice(ui, SAVE_FAILED, 2);
+            } else if self.view.settings.show_saved {
+                mark_saved(ui);
             }
             if applied.theme || applied.motion {
                 ui.set_dark(self.view.dark());
@@ -245,6 +276,8 @@ impl AppCore {
             if let Err(error) = self.save() {
                 warn!(%error, "settings could not be saved");
                 show_notice(ui, SAVE_FAILED, 2);
+            } else if self.view.settings.show_saved {
+                mark_saved(ui);
             }
             if applied.theme || applied.motion {
                 ui.set_dark(self.view.dark());
@@ -349,6 +382,10 @@ fn main() -> Result<()> {
     ui.set_dark(view.dark());
     ui.set_motion(view.motion());
     ui.set_advanced(view.advanced);
+    ui.set_advanced_view(view.advanced_view());
+    ui.set_show_browser_card(view.browser_card_visible());
+    ui.set_saved(false);
+    ui.set_show_saved(view.settings.show_saved);
     ui.set_settings_search("".into());
     ui.set_changed_only(false);
     ui.set_selected_category(-1);
@@ -1123,6 +1160,8 @@ fn wire_settings_callbacks(
             if let Err(error) = core.save() {
                 warn!(%error, "settings could not be saved");
                 show_notice(&ui, SAVE_FAILED, 2);
+            } else if core.view.settings.show_saved {
+                mark_saved(&ui);
             }
             core.sync(&ui, true);
         }
@@ -1171,8 +1210,54 @@ fn wire_settings_callbacks(
         let core = core.clone();
         move |name: slint::SharedString| {
             let Some(ui) = ui.upgrade() else { return };
-            if name.as_str() == ui_state::BROWSER_OPTION {
+            if name.as_str() == ui_state::SHOW_ADVANCED_OPTION {
+                let mut core = core.borrow_mut();
+                core.view.advanced = true;
+                core.view.settings.show_advanced = true;
+                core.view.group = ui_state::ADVANCED.to_owned();
+                if let Err(error) = core.save() {
+                    warn!(%error, "settings could not be saved");
+                    show_notice(&ui, SAVE_FAILED, 2);
+                }
+                core.sync(&ui, true);
+            } else if name.as_str() == ui_state::BROWSER_OPTION {
                 open_browser_dialog(&ui, &core);
+            }
+        }
+    });
+
+    ui.on_setting_browse({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        let handle = handle.clone();
+        move |name: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            let Some(folder) = platform::pick_folder() else {
+                return;
+            };
+            let other_folder = name.as_str().strip_prefix(ui_state::FOLDER_PREFIX) == Some("Other");
+            core.borrow_mut().commit(
+                &ui,
+                handle.as_ref(),
+                name.as_str(),
+                &folder.display().to_string(),
+            );
+            if other_folder {
+                refresh_storage(&ui, &core);
+            }
+        }
+    });
+
+    ui.on_setting_copy({
+        let ui = ui.as_weak();
+        move |text: slint::SharedString| {
+            let Some(ui) = ui.upgrade() else { return };
+            match platform::copy_text(text.as_str()) {
+                Ok(()) => show_notice(&ui, "Copied to the clipboard.", 0),
+                Err(error) => {
+                    warn!(%error, "the option name could not be copied");
+                    show_notice(&ui, "Couldn't copy to the clipboard.", 2);
+                }
             }
         }
     });
