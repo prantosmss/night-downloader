@@ -12,7 +12,10 @@ export component DoneWindow inherits Window {
     title: "Download complete · NH Downloader";
     preferred-width: 460px;
     preferred-height: 440px;
-    min-width: 420px;
+    // Keep the minimum at the preferred width. Slint gives the native window
+    // the content's preferred size, and a narrower minimum lets the layout
+    // settle at 420 even though the design and placement size are 460.
+    min-width: 460px;
     min-height: 400px;
     background: Theme.bg;
     default-font-family: Theme.sans;

@@ -3076,7 +3076,11 @@ impl UiUpdater {
             ui.set_add_url("".into());
             ui.set_add_error("".into());
             let categories = ui.get_categories().iter().collect();
-            crate::windows::open_add(request, categories);
+            crate::windows::open_add(
+                request,
+                categories,
+                crate::platform::PopupTarget::CursorMonitor,
+            );
         });
         if let Err(error) = result {
             debug!(%error, "could not ask the Add window to show a browser download");
@@ -3431,7 +3435,16 @@ mod tests {
         done.completed = 500;
         done.state = State::Complete;
         let mut other = Download::new("d".into(), "d.bin".into(), "Other");
-        other.folder = Some("/definitely/another/volume".to_owned());
+        // A rooted path stays on the same Windows drive, so pick a path with
+        // another drive prefix there. The check only compares roots.
+        other.folder = Some(
+            if cfg!(windows) {
+                "D:\\nh-promised-other"
+            } else {
+                "/definitely/another/volume"
+            }
+            .to_owned(),
+        );
         other.total = 900;
         other.state = State::Downloading;
 

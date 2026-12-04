@@ -9,7 +9,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -96,20 +95,6 @@ thread_local! {
     static STATE: RefCell<WindowsState> = RefCell::new(WindowsState::default());
 }
 
-/// Centre a window once Windows has created it. A new native window does not
-/// exist until the event loop has run, so the request waits a moment. The
-/// window may have been closed in the meantime, so it checks first.
-fn center_later<T: ComponentHandle + 'static>(window: &T) {
-    let weak = window.as_weak();
-    slint::Timer::single_shot(Duration::from_millis(120), move || {
-        if let Some(window) = weak.upgrade() {
-            if window.window().is_visible() {
-                platform::center_popup_window(window.window());
-            }
-        }
-    });
-}
-
 /// Called once after the settings and the worker handle are ready.
 pub fn init(
     handle: Option<BackendHandle>,
@@ -167,8 +152,10 @@ pub fn configure(settings: &Settings, dark: bool, motion: bool) {
 }
 
 /// Open one Add window and start checking its link. Nothing is written until
-/// the user presses Download or Download later.
-pub fn open_add(request: AddRequest, categories: Vec<CategoryRow>) {
+/// the user presses Download or Download later. `target` decides whether the
+/// window belongs to the main window or to the cursor's monitor (browser
+/// handoff).
+pub fn open_add(request: AddRequest, categories: Vec<CategoryRow>, target: platform::PopupTarget) {
     let handle = STATE.with(|state| state.borrow().handle.clone());
     let Some(handle) = handle else { return };
     let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
@@ -219,8 +206,14 @@ pub fn open_add(request: AddRequest, categories: Vec<CategoryRow>) {
     window.set_folder(initial_folder.display().to_string().into());
 
     wire_add_callbacks(&window, key);
-    let _ = window.show();
-    center_later(&window);
+    if let Err(error) = platform::show_popup(
+        &window,
+        target,
+        platform::ADD_WINDOW_SIZE,
+        platform::WindowFrame::Decorated,
+    ) {
+        tracing::warn!(%error, "the Add window could not be shown");
+    }
 
     STATE.with(|state| {
         state.borrow_mut().adds.insert(
@@ -594,8 +587,14 @@ fn open_progress(state: &mut WindowsState, download: &Download, progress: f32) {
     let gid = download.gid.clone();
     wire_progress_callbacks(&window, &gid);
     update_progress(&window, download, progress);
-    let _ = window.show();
-    center_later(&window);
+    if let Err(error) = platform::show_popup(
+        &window,
+        platform::PopupTarget::MainWindow,
+        platform::PROGRESS_WINDOW_SIZE,
+        platform::WindowFrame::Decorated,
+    ) {
+        tracing::warn!(%error, "the progress window could not be shown");
+    }
     state.progress.insert(
         gid.clone(),
         ProgressState {
@@ -765,8 +764,14 @@ fn open_done(state: &mut WindowsState, download: &Download) {
         download.path.clone(),
         download.folder.clone(),
     );
-    let _ = window.show();
-    center_later(&window);
+    if let Err(error) = platform::show_popup(
+        &window,
+        platform::PopupTarget::MainWindow,
+        platform::DONE_WINDOW_SIZE,
+        platform::WindowFrame::Decorated,
+    ) {
+        tracing::warn!(%error, "the finished window could not be shown");
+    }
     state.done.insert(
         gid,
         DoneState {
@@ -917,8 +922,12 @@ pub fn preview_add(dark: bool, motion: bool) {
     window.set_checking(false);
     window.set_exists(true);
     window.set_existing(0);
-    let _ = window.show();
-    center_later(&window);
+    let _ = platform::show_popup(
+        &window,
+        platform::PopupTarget::MainWindow,
+        platform::ADD_WINDOW_SIZE,
+        platform::WindowFrame::Decorated,
+    );
     std::mem::forget(window);
 }
 
@@ -945,8 +954,12 @@ pub fn preview_progress(dark: bool, motion: bool) {
     window.set_error("".into());
     window.set_limit("".into());
     window.set_when_finished(0);
-    let _ = window.show();
-    center_later(&window);
+    let _ = platform::show_popup(
+        &window,
+        platform::PopupTarget::MainWindow,
+        platform::PROGRESS_WINDOW_SIZE,
+        platform::WindowFrame::Decorated,
+    );
     std::mem::forget(window);
 }
 
@@ -961,8 +974,12 @@ pub fn preview_done(dark: bool, motion: bool) {
     window.set_size_text("1.4 GB".into());
     window.set_folder("C:\\Users\\You\\Downloads\\NH Downloader\\Video".into());
     window.set_dont_show(false);
-    let _ = window.show();
-    center_later(&window);
+    let _ = platform::show_popup(
+        &window,
+        platform::PopupTarget::MainWindow,
+        platform::DONE_WINDOW_SIZE,
+        platform::WindowFrame::Decorated,
+    );
     std::mem::forget(window);
 }
 

@@ -2856,6 +2856,7 @@ dependencies = [
  "futures-util",
  "i-slint-backend-testing",
  "rand 0.8.8",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "slint",
@@ -4220,6 +4221,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]

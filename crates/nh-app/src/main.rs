@@ -46,11 +46,6 @@ fn show_notice(ui: &AppWindow, message: &str, tone: i32) {
 }
 
 thread_local! {
-    // The first real appearance is the only one that centres the window; a
-    // window the user has moved keeps its place when it comes back.
-    static MAIN_EVER_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    // One reusable timer, so a show request never leaves a stray timer behind.
-    static MAIN_CENTER_TIMER: slint::Timer = slint::Timer::default();
     // "Saved" fades out on its own. Reusing the timer means a fast run of
     // changes does not pile up callbacks.
     static SAVED_TIMER: slint::Timer = slint::Timer::default();
@@ -75,28 +70,19 @@ fn mark_saved(ui: &AppWindow) {
 }
 
 /// Show the main window. A popup-only start leaves it hidden, so this is also
-/// where its first frame gets centred.
+/// where its saved place is restored before the first frame.
 pub(crate) fn show_main_window(ui: &AppWindow) {
-    let first = MAIN_EVER_SHOWN.with(|shown| !shown.replace(true));
+    if ui.window().is_visible() {
+        let _ = ui.show();
+        return;
+    }
+    let geometry = platform::prepare_main_window(ui.window());
     if let Err(error) = ui.show() {
         warn!(%error, "window could not be shown");
         return;
     }
-    if first {
-        let weak = ui.as_weak();
-        MAIN_CENTER_TIMER.with(|timer| {
-            timer.start(
-                slint::TimerMode::SingleShot,
-                std::time::Duration::from_millis(120),
-                move || {
-                    if let Some(ui) = weak.upgrade() {
-                        platform::center_window(ui.window());
-                        platform::set_window_theme(ui.get_dark());
-                    }
-                },
-            );
-        });
-    }
+    platform::finish_main_window(ui.window(), geometry);
+    platform::set_window_theme(ui.get_dark());
 }
 
 /// Show the popup near the notification area unless it is already open.
@@ -107,11 +93,16 @@ fn show_quick_window(quick: &QuickWindow) {
         platform::focus_popup_window();
         return;
     }
-    if let Err(error) = quick.show() {
+    if let Err(error) = platform::show_popup(
+        quick,
+        platform::PopupTarget::CursorMonitor,
+        platform::QUICK_WINDOW_SIZE,
+        platform::WindowFrame::Frameless,
+    ) {
         warn!(%error, "the download popup could not be shown");
         return;
     }
-    platform::place_popup_window();
+    platform::remember_quick_window(quick.window());
     platform::focus_popup_window();
 }
 
@@ -379,6 +370,15 @@ fn main() -> Result<()> {
     );
 
     let ui = AppWindow::new()?;
+    {
+        // Slint creates the native window on the event loop. Keep a resolver
+        // so popups can centre on the main window the first time one opens.
+        let main = ui.as_weak();
+        platform::set_main_window_resolver(Rc::new(move || {
+            main.upgrade()
+                .and_then(|ui| platform::native_handle(ui.window()))
+        }));
+    }
     ui.set_dark(view.dark());
     ui.set_motion(view.motion());
     ui.set_advanced(view.advanced);
@@ -512,7 +512,13 @@ fn main() -> Result<()> {
     ui.window().on_close_requested({
         let handle = handle.clone();
         let quick = quick.as_weak();
+        let ui = ui.as_weak();
         move || {
+            // Closing to the tray keeps the last visible place so restoring
+            // later needs no centring timer.
+            if let Some(ui) = ui.upgrade() {
+                platform::save_main_window(ui.window());
+            }
             // The popup may still be showing progress; only stop refreshing
             // when nothing of ours is on screen.
             let popup_visible = quick
@@ -728,6 +734,10 @@ fn main() -> Result<()> {
     slint::run_event_loop_until_quit()?;
     info!("event loop stopped");
 
+    // The window may never have been shown (popup-only start); saving then is
+    // a no-op because no native handle exists yet.
+    platform::save_main_window(ui.window());
+
     if let Ok(core) = core.try_borrow() {
         if let Err(error) = core.save() {
             warn!(%error, "settings could not be saved on exit");
@@ -829,7 +839,7 @@ fn wire_download_callbacks(
             ui.set_add_open(false);
             ui.set_add_error("".into());
             let categories = ui.get_categories().iter().collect();
-            crate::windows::open_add(request, categories);
+            crate::windows::open_add(request, categories, platform::PopupTarget::MainWindow);
         }
     });
 
@@ -1511,7 +1521,7 @@ fn wire_quick_callbacks(
             quick.set_add_error("".into());
             quick.set_selected_category("".into());
             quick.set_mode(1);
-            crate::windows::open_add(request, categories);
+            crate::windows::open_add(request, categories, platform::PopupTarget::CursorMonitor);
         }
     });
 
@@ -1686,6 +1696,7 @@ fn wire_tray_quit(
                 let _ = quick.hide();
             }
             if let Some(ui) = ui.upgrade() {
+                platform::save_main_window(ui.window());
                 let _ = ui.hide();
             }
             if let Some(tray) = tray.upgrade() {

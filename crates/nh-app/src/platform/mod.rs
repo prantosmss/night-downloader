@@ -27,9 +27,13 @@ mod process;
 pub use process::{kill_leftover, move_file, write_pid};
 
 mod system;
-pub use system::{
-    animations_enabled, center_popup_window, center_window, focus_popup_window, place_popup_window,
-    set_window_theme, uses_dark_mode,
+pub use system::{animations_enabled, set_window_theme, uses_dark_mode};
+
+mod window_position;
+pub(crate) use window_position::{
+    finish_main_window, focus_popup_window, native_handle, prepare_main_window,
+    remember_quick_window, save_main_window, set_main_window_resolver, show_popup, PopupTarget,
+    WindowFrame, ADD_WINDOW_SIZE, DONE_WINDOW_SIZE, PROGRESS_WINDOW_SIZE, QUICK_WINDOW_SIZE,
 };
 
 /// Folder for logs, the session file and other app data.
