@@ -335,6 +335,65 @@ fn storage_snapshot((drive, total, free, read): (String, f64, f64, bool)) -> Sto
     }
 }
 
+/// Debug-only helpers for the screenshot pipeline.
+#[cfg(all(feature = "screenshots", debug_assertions))]
+mod screenshot {
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use slint::{Rgba8Pixel, SharedPixelBuffer};
+
+    /// Parse the logical `WIDTHxHEIGHT` size used by the capture script.
+    pub fn parse_size(value: &str) -> Option<(u32, u32)> {
+        let (width, height) = value.split_once('x')?;
+        Some((width.parse().ok()?, height.parse().ok()?))
+    }
+
+    /// Wait for a frame, then write the raw RGBA pixels. The small header lets
+    /// the script read the exact physical size without assuming a scale factor.
+    pub fn capture<F>(path: PathBuf, snapshot: F)
+    where
+        F: Fn() -> Result<SharedPixelBuffer<Rgba8Pixel>, String> + 'static,
+    {
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(900),
+            move || {
+                let result = snapshot().and_then(|buffer| {
+                    write_raw(&path, &buffer).map_err(|error| format!("{error:?}"))
+                });
+                if let Err(error) = result {
+                    let _ = std::fs::write(path.with_extension("error.txt"), error);
+                }
+                let _ = slint::quit_event_loop();
+            },
+        );
+        // The timer must outlive this function; the process exits right after
+        // the snapshot, so leaking it is harmless.
+        std::mem::forget(timer);
+    }
+
+    fn write_raw(path: &Path, buffer: &SharedPixelBuffer<Rgba8Pixel>) -> std::io::Result<()> {
+        let mut file = std::fs::File::create(path)?;
+        // 8-byte magic, then little-endian width and height, then RGBA rows.
+        // The fixed 16-byte header lets ffmpeg skip it with one option.
+        file.write_all(b"NHRAW1\0\0")?;
+        file.write_all(&buffer.width().to_le_bytes())?;
+        file.write_all(&buffer.height().to_le_bytes())?;
+        // One buffer and one write. A write per pixel turned a 3x frame into
+        // millions of syscalls and could take longer than the capture timeout.
+        let pixels = buffer.as_slice();
+        let mut data = Vec::with_capacity(pixels.len() * 4);
+        for pixel in pixels {
+            data.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+        }
+        file.write_all(&data)?;
+        file.flush()
+    }
+}
+
 fn main() -> Result<()> {
     let _log_guard = init_logging();
     info!("starting NH Downloader");
@@ -670,10 +729,16 @@ fn main() -> Result<()> {
     #[cfg(debug_assertions)]
     if let Some(spec) = &preview_spec {
         if let Some(quick_spec) = spec.strip_prefix("quick:") {
+            quick.set_dark(ui.get_dark());
+            quick.set_motion(ui.get_motion());
             preview::apply_quick(&quick, quick_spec);
             show_quick_window(&quick);
         } else if spec == "add" {
             crate::windows::preview_add(ui.get_dark(), ui.get_motion());
+        } else if spec == "add-dialog" {
+            preview::apply(&ui, "hero");
+            ui.set_add_url("https://example.com/files/Quarterly-Report-2026.pdf".into());
+            ui.set_add_open(true);
         } else if spec == "progress" {
             crate::windows::preview_progress(ui.get_dark(), ui.get_motion());
         } else if spec == "done" {
@@ -730,6 +795,51 @@ fn main() -> Result<()> {
                     .into(),
             );
             ui.set_space_tone(1);
+        }
+    }
+
+    // Screenshot runs render the real window at the scale set by
+    // SLINT_SCALE_FACTOR, then write one raw RGBA frame. tools/screenshots.ps1
+    // turns that frame into lossless PNG and WebP files. The feature is off by
+    // default, so normal builds never carry this path.
+    #[cfg(all(feature = "screenshots", debug_assertions))]
+    if let Ok(path) = std::env::var("NH_PREVIEW_SNAPSHOT") {
+        let quick_target = preview_spec
+            .as_deref()
+            .is_some_and(|spec| spec.starts_with("quick:"));
+        let size = std::env::var("NH_PREVIEW_SIZE")
+            .ok()
+            .and_then(|value| screenshot::parse_size(&value));
+        if let Some((width, height)) = size {
+            let window = if quick_target {
+                quick.window()
+            } else {
+                ui.window()
+            };
+            window.set_size(slint::LogicalSize::new(width as f32, height as f32));
+        }
+        let path = PathBuf::from(path);
+        if quick_target {
+            let weak = quick.as_weak();
+            screenshot::capture(path, move || {
+                let quick = weak
+                    .upgrade()
+                    .ok_or_else(|| "the popup closed before the snapshot".to_owned())?;
+                quick
+                    .window()
+                    .take_snapshot()
+                    .map_err(|error| format!("{error:?}"))
+            });
+        } else {
+            let weak = ui.as_weak();
+            screenshot::capture(path, move || {
+                let ui = weak
+                    .upgrade()
+                    .ok_or_else(|| "the window closed before the snapshot".to_owned())?;
+                ui.window()
+                    .take_snapshot()
+                    .map_err(|error| format!("{error:?}"))
+            });
         }
     }
 

@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Debug-only hook used by tools/screenshots.ps1. It writes a raw RGBA frame
+# from the real window so the capture script can encode lossless PNG and WebP.
+screenshots = []
+
 [[bin]]
 name = "nh-downloader"
 path = "src/main.rs"

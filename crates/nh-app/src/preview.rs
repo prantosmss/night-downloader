@@ -30,6 +30,96 @@ struct Sample {
     can_delete: bool,
 }
 
+/// Six believable rows for the public screenshots. Two downloads are moving,
+/// one is paused, one is queued and two are done. The category counts and the
+/// summary are derived from these rows, so the rail, header and list agree.
+const HERO: [Sample; 6] = [
+    Sample {
+        name: "বিয়ের ভিডিও.mp4",
+        category: "Video",
+        status: "Downloading",
+        state: 1,
+        progress: 0.62,
+        percent: "62%",
+        meta: "1.4 GB · 8.2 MB/s · 1m 5s left · Video",
+        failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
+        can_delete: false,
+    },
+    Sample {
+        name: "Quarterly report.pdf",
+        category: "Documents",
+        status: "Downloading",
+        state: 1,
+        progress: 0.28,
+        percent: "28%",
+        meta: "52 MB · 2.4 MB/s · 16s left · Documents",
+        failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
+        can_delete: false,
+    },
+    Sample {
+        name: "Album remaster.flac",
+        category: "Music",
+        status: "Paused",
+        state: 2,
+        progress: 0.38,
+        percent: "38%",
+        meta: "612 MB · Music",
+        failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
+        can_delete: false,
+    },
+    Sample {
+        name: "Holiday photos.zip",
+        category: "Other",
+        status: "Queued",
+        state: 0,
+        progress: 0.0,
+        percent: "0%",
+        meta: "2.1 GB · Other",
+        failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
+        can_delete: false,
+    },
+    Sample {
+        name: "Affinity x64.msix",
+        category: "Programs",
+        status: "Done",
+        state: 3,
+        progress: 1.0,
+        percent: "100%",
+        meta: "284 MB · Programs",
+        failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
+        can_delete: true,
+    },
+    Sample {
+        name: "Design assets.zip",
+        category: "Other",
+        status: "Done",
+        state: 3,
+        progress: 1.0,
+        percent: "100%",
+        meta: "1.1 GB · Other",
+        failure: "",
+        stop_reason: "",
+        can_resume: false,
+        start_over: false,
+        can_delete: true,
+    },
+];
+
 const SAMPLES: [Sample; 7] = [
     Sample {
         name: "Affinity x64.msix",
@@ -159,7 +249,18 @@ fn row(sample: &Sample) -> DownloadRow {
 /// Build the rows, category counts and summary line for one preview mode.
 pub fn data(spec: &str) -> (Vec<DownloadRow>, Vec<CategoryRow>, String, i32) {
     let mut rows: Vec<DownloadRow> = Vec::new();
-    if spec == "states" {
+    if spec == "hero" {
+        rows = HERO.iter().map(row).collect();
+    } else if spec == "tray" {
+        // The popup's status card holds four rows at its fixed 460x600 size.
+        // Showing the four unfinished items keeps every row whole and matches
+        // the note "Downloads keep running".
+        rows = HERO
+            .iter()
+            .filter(|sample| sample.state != 3)
+            .map(row)
+            .collect();
+    } else if spec == "states" {
         rows = SAMPLES.iter().map(row).collect();
     } else if spec == "paused" {
         rows = vec![row(&SAMPLES[2])];

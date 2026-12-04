@@ -584,3 +584,19 @@ Popup status pass (0.2.0-alpha):
   the watchdog need checking. The guarded fast choice is disabled on those
   volumes. Test on real devices.
 - Slint license choice (AGENTS.md section 9) still needs an owner decision.
+
+## Public screenshots
+
+- `tools/screenshots.ps1` regenerates the README and landing-page images from
+  the real app. It builds with the `screenshots` feature, renders each shot at
+  2x (3x for the hero), writes one raw RGBA frame, and encodes lossless PNG and
+  WebP with ffmpeg. `-Only 01,03` limits a run; `-SkipBuild` reuses a build.
+- Shots: 01 downloads, 02 Add, 03 disk space, 04 browser setup, 05 tray popup,
+  06 settings, 07 dark/light pair. Dialog shots crop exactly to the card and
+  mask the corners; 07 is composed from 01 at 1x with a 16 px transparent gap.
+- Demo data is fixed in `preview.rs`: six rows, two downloading, one paused,
+  one queued, two done, with a Bengali name. No real paths or accounts.
+- Sizes at 0.3.0-alpha: 01 352 KB PNG / 176 KB WebP (3360x2100); 02 184 KB /
+  86 KB and 06 226 KB / 108 KB (2240x1400); 03 63 KB / 44 KB (1120x660);
+  04 88 KB / 54 KB (1120x920); 05 117 KB / 67 KB (920x1200); 07 236 KB /
+  107 KB (2256x700). The light variants are within 1 KB of the dark ones.
