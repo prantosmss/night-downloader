@@ -57,10 +57,12 @@ which blocks whole aria2 execution. Run aria2 as an administrator ...
 | stock `prealloc` | 2.25 s per 100 MiB | no | Also zero-fills; same blocking cost. Rejected. |
 | `SetFileInformationByHandle(FileAllocationInfo)` + set EOF | **8 ms for 512 MiB** | no | Reserves clusters and sets length in one metadata call. Rejected for the product: it still commits the full size before the bytes arrive. |
 
-**Decision (implemented):** never reserve or zero-fill the whole file. The
-engine always runs with `--file-allocation=none`, and a unit test fails if the
-argument builder emits `falloc`, `trunc`, `prealloc`, or another whole-file
-mode. Instead:
+**Decision (implemented):** the normal path never reserves or zero-fills the
+whole file. The engine starts with `--file-allocation=none` and every download
+states its mode explicitly; a unit test rejects `prealloc` and any unknown mode.
+An opt-in Advanced fast-reservation choice may use `falloc` only after the
+guarded checks described below, and `trunc` stays behind the unsafe switch. The
+default policy:
 
 - Before every add, resolve the drive and the folder where bytes will be
   written, read free space off the UI thread, and require the bytes still
@@ -100,6 +102,59 @@ download, filling a real volume until a fitting download stops within about one
 second, the Job Object under Task Manager "End task", and the notification-area
 balloon while the window is hidden. These need a Windows test pass on NTFS
 drives; the unit tests cover the pure policy and argument building.
+
+## Large-download hardening (2026-12)
+
+The alpha failures came from three places: a whole-file reservation could fill
+the drive before useful bytes arrived, a slow or silent download component
+looked alive while the UI kept polling it, and a cross-drive finish could block
+the window or leave the moved file unclear. The policy now:
+
+- Default staging is `<finished>/.unfinished`, hidden, on the same drive, so a
+  normal finish is a rename. Settings > Storage > "Folder for unfinished files"
+  still overrides it. A cross-drive finish copies to a temporary name, syncs,
+  checks the length and both ends, renames into place, then deletes the source.
+  The row shows "Finishing up…" and a percentage, and both drives are checked
+  before the add and again before the copy. A stale `.nhpart` from a crash is
+  replaced on the next attempt.
+- Every add emits `file-allocation` explicitly. `none` is the default. The
+  guarded fast choice uses `falloc` only when the remaining bytes fit the
+  staging drive after the floor and promises, the volume is local fixed NTFS,
+  and a probe of the fast Windows path succeeds. Otherwise the row keeps
+  "Reserved space isn't available here, downloading normally." `trunc` is
+  hidden behind "Show unsafe options"; `prealloc` is never emitted.
+- A 1.5 s heartbeat pings `getVersion` with a 1.5 s timeout. Three misses mark
+  rows "Working on it…" and show the plain reconnect note; after a short grace
+  the process is killed and restarted. A failed restart is retried after 20 s.
+  Rows that were preparing show "Preparing…" until bytes arrive.
+- Pause and Remove write `app-state.json` first, keyed by link and folder.
+  Then the component gets 3 s to confirm. Silence means kill, restart, and
+  reconcile by identifier and resume marker; paused and removed downloads are
+  not resubmitted. A remove requested while a cross-drive copy is running is
+  persisted immediately, so a crash cannot bring the row back. The disk
+  watchdog saves the same app-level pause before asking the process, and a
+  failed restart waits 20 s instead of retrying on every tick.
+- Startup validates a leftover process id against the bundled binary path,
+  picks a fresh port and secret, repairs the saved list with a `.bak` copy when
+  needed, and marks a partial file without its `.aria2` marker "Start over". A
+  link that took the process down more than twice is capped as Failed; Retry
+  clears its crash history. The process is in a kill-on-close Job Object.
+- Tests cover allocation defaults, the guarded fallback, the unsafe switch,
+  safe-mode emission, staging defaults, session repair, app-state persistence,
+  heartbeat timing and restart cooldown, crash capping, and a fake blocking RPC
+  server. `cargo fmt --check`, clippy with `-D warnings` and
+  `cargo test --workspace` pass: 170 app tests and 7 host tests at this pass.
+
+**Not verified here:** this checkout has no bundled `aria2c.exe`, so a real
+6+ GB download, a real forged engine hang, a real crash loop, and a real
+cross-drive finish were not run. The unit tests exercise the pure policy and a
+fake server; run the manual Windows pass before release. The cross-drive copy
+was tested on local files, not across two physical NTFS volumes.
+
+One remaining limitation: changing an unfinished download's folder to another
+drive copies the existing bytes inside the add action, so a very large copy can
+delay other commands until it finishes. The default staging folder keeps a
+normal folder change on the same drive, where the move is a rename.
 
 ## Text rendering
 
@@ -152,8 +207,8 @@ Core and UI (milestone 2):
 
 Settings (milestone 3):
 
-- The generated list has 164 download options plus 11 app rows (175 total). 22
-  options have friendly first-class labels; the other 142 are behind Advanced.
+- The generated list has 165 download options plus 11 app rows (176 total). 22
+  options have friendly first-class labels; the other 143 are behind Advanced.
 - Search, group rail, Changed filter, per-row reset, restart banner, Appearance
   and Folders screens work, with unit tests covering filtering, validation,
   reset and restart detection.
@@ -525,6 +580,7 @@ Popup status pass (0.2.0-alpha):
 ## Open questions
 
 - Does the free-space check behave well on exFAT USB drives and SMB shares?
-  The app never reserves the file, so only the free-space reading and the
-  watchdog need checking. Test on real devices.
+  The default path never reserves the file, so only the free-space reading and
+  the watchdog need checking. The guarded fast choice is disabled on those
+  volumes. Test on real devices.
 - Slint license choice (AGENTS.md section 9) still needs an owner decision.
