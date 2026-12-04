@@ -892,7 +892,7 @@ impl SettingsView {
         if !self.row_visible(
             changed,
             "Folder for unfinished files",
-            "Where files are written until they finish. Empty keeps them beside the finished file.",
+            "Where files are written until they finish. Empty keeps them in a hidden folder beside the finished file.",
             "unfinished partial temporary storage folder",
         ) {
             return Vec::new();
@@ -902,7 +902,7 @@ impl SettingsView {
             name: PARTIAL_FOLDER.into(),
             label: "Folder for unfinished files".into(),
             description:
-                "Where files are written until they finish, or beside the finished file when empty."
+                "Where files are written until they finish, or in a hidden folder beside the finished file when empty."
                     .into(),
             kind: PATH,
             value: if full.is_empty() {
@@ -911,9 +911,9 @@ impl SettingsView {
                 middle_path(&self.settings.partial_folder).into()
             },
             full_value: full.into(),
-            placeholder: "Same folder as the finished file".into(),
+            placeholder: "Hidden folder beside the finished file".into(),
             changed,
-            default: "Same folder as the finished file".into(),
+            default: "Hidden folder beside the finished file".into(),
             wide: true,
             error: self.row_error_text(PARTIAL_FOLDER),
             ..row_base()
