@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NH Downloader — a quieter way to download on Windows</title>
-  <meta name="description" content="A native, lightweight download manager for Windows. Multi-connection downloads, resume, browser handover, and 173 searchable settings. No account, no telemetry.">
+  <meta name="description" content="A native, lightweight download manager for Windows. Multi-connection downloads, resume, tidy folders, and browser handover. No account, no telemetry.">
   <meta name="robots" content="index,follow">
   <link rel="canonical" href="https://prantosmss.github.io/NH-Downloader/">
   <meta name="theme-color" content="#080808" media="(prefers-color-scheme: dark)">
@@ -17,12 +17,12 @@
   <meta property="og:description" content="A native Windows download manager that stays out of the way. Multi-connection downloads, resume, browser handover, no account, no telemetry.">
   <meta property="og:url" content="https://prantosmss.github.io/NH-Downloader/">
   <meta property="og:image" content="https://prantosmss.github.io/NH-Downloader/screenshots/01-downloads-dark.png">
-  <meta property="og:image:width" content="1120">
-  <meta property="og:image:height" content="656">
-  <meta property="og:image:alt" content="The NH Downloader downloads screen showing files in several states.">
+  <meta property="og:image:width" content="3360">
+  <meta property="og:image:height" content="2100">
+  <meta property="og:image:alt" content="The NH Downloader downloads screen showing six files in downloading, paused, queued, and done states.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NH Downloader — a quieter way to download">
-  <meta name="twitter:description" content="A native Windows download manager that stays out of the way. No browser engine, no account, no telemetry.">
+  <meta name="twitter:description" content="A native Windows download manager that stays out of the way. Multi-connection downloads, resume, browser handover, no account, no telemetry.">
   <meta name="twitter:image" content="https://prantosmss.github.io/NH-Downloader/screenshots/01-downloads-dark.png">
 
   <link rel="icon" href="assets/favicon.ico" sizes="any">
@@ -111,7 +111,7 @@
         <div class="hero-grid">
           <h1 id="hero-title">A quieter way<br>to download.</h1>
           <div class="hero-intro">
-            <p class="hero-sub">A native Windows download manager that keeps files moving, remembers what you paused, and stays out of the way. No browser engine. No account. No telemetry.</p>
+            <p class="hero-sub">A native Windows download manager that keeps files moving, remembers what you paused, and stays out of the way. No account, no telemetry, and nothing to set up before your first file.</p>
             <div class="hero-actions">
               <a class="btn btn-primary btn-lg" href="https://github.com/prantosmss/NH-Downloader/releases/latest">Get the alpha</a>
               <a class="btn btn-secondary btn-lg" href="https://github.com/prantosmss/NH-Downloader">View source</a>
@@ -121,24 +121,14 @@
         </div>
 
         <figure class="hero-figure">
-          <div class="window hero-window">
-            <div class="window-bar">
-              <span class="window-title">
-                <img src="assets/mark-dark.svg" width="18" height="18" alt="" aria-hidden="true">
-                <span>NH Downloader</span>
-                <span class="window-tag">Alpha</span>
-              </span>
-              <span class="window-controls" aria-hidden="true">
-                <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
-                <svg viewBox="0 0 12 12" width="12" height="12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
-                <svg viewBox="0 0 12 12" width="12" height="12"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
-              </span>
-            </div>
-            <a class="window-body" href="screenshots/01-downloads-dark.png" target="_blank" rel="noopener" aria-label="Open the full downloads screenshot">
-              <img src="screenshots/01-downloads-dark.png" width="1120" height="656" alt="NH Downloader downloads screen with six files in downloading, paused, queued, failed, retrying, and done states, including a Bengali file name." fetchpriority="high" decoding="async">
-            </a>
-          </div>
-          <figcaption>Downloads at a glance. Live speed and time left, a continuous progress bar, and colour only where it carries state.</figcaption>
+          <a class="hero-shot" href="screenshots/01-downloads-dark.png" target="_blank" rel="noopener" aria-label="Open the full downloads screenshot" data-shot-link data-dark="screenshots/01-downloads-dark.png" data-light="screenshots/01-downloads-light.png">
+            <picture data-shot>
+              <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/01-downloads-dark.webp" data-dark="screenshots/01-downloads-dark.webp" data-light="screenshots/01-downloads-light.webp">
+              <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/01-downloads-light.webp" data-dark="screenshots/01-downloads-dark.webp" data-light="screenshots/01-downloads-light.webp">
+              <img src="screenshots/01-downloads-dark.png" data-dark="screenshots/01-downloads-dark.png" data-light="screenshots/01-downloads-light.png" width="1120" height="700" alt="The downloads screen showing six files in downloading, paused, queued, and done states, including a Bengali file name." fetchpriority="high" decoding="async">
+            </picture>
+          </a>
+          <figcaption>Live speed, time left, and one clear status.</figcaption>
         </figure>
 
         <dl class="stats" aria-label="Project facts">
@@ -150,10 +140,10 @@
             </dd>
           </div>
           <div>
-            <dt>Settings</dt>
+            <dt>Browsers</dt>
             <dd>
-              <span class="stat-value">173</span>
-              <span class="stat-copy">Searchable, with plain names</span>
+              <span class="stat-value">4</span>
+              <span class="stat-copy">Chrome, Edge, Brave, Firefox</span>
             </dd>
           </div>
           <div>
@@ -180,7 +170,7 @@
         <div class="section-head" data-reveal>
           <p class="eyebrow">01 / Why NH</p>
           <h2 id="features-title">Small app.<br>Considered choices.</h2>
-          <p>Every screen is native, every label is plain English, and every download state has a shape you can read at a glance.</p>
+          <p>Every label is plain English, and every download state has a shape you can read at a glance.</p>
         </div>
 
         <div class="feature-grid">
@@ -191,19 +181,19 @@
               </span>
               <span class="feature-index">01</span>
             </div>
-            <h3>Light on purpose</h3>
-            <p>One native UI built with Rust and Slint. No browser engine, no bundled runtime, no waiting for a web view to boot.</p>
+            <h3>See every download at a glance</h3>
+            <p>One clear status, a live progress bar, speed, and time left for every file. The tray keeps the same view one click away.</p>
           </article>
 
           <article class="feature" data-reveal>
             <div class="feature-top">
               <span class="feature-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7M12 8v4.5l3 1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.6l2 2H19a1.5 1.5 0 0 1 1.5 1.5V18A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3.5 11h17" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
               </span>
               <span class="feature-index">02</span>
             </div>
-            <h3>Pick up where you stopped</h3>
-            <p>Pause, resume, queue, or restart the app entirely. Unfinished files continue instead of beginning again.</p>
+            <h3>Files land where they belong</h3>
+            <p>Documents, Music, Video, Programs, and Other each have their own folder. The queue keeps everything moving in order.</p>
           </article>
 
           <article class="feature" data-reveal>
@@ -213,8 +203,8 @@
               </span>
               <span class="feature-index">03</span>
             </div>
-            <h3>Room to finish</h3>
-            <p>Free space is checked before a download starts and while it runs. Unfinished bytes wait in a hidden folder beside the final file, and finishing shows its own progress.</p>
+            <h3>Your drive never fills up by surprise</h3>
+            <p>Free space is checked before a download starts and while it runs. Work stops safely before a drive runs out.</p>
           </article>
 
           <article class="feature" data-reveal>
@@ -224,30 +214,19 @@
               </span>
               <span class="feature-index">04</span>
             </div>
-            <h3>Signed-in links just work</h3>
-            <p>The browser add-on hands over the link, cookies, referrer, user agent, and headers, so gated downloads arrive intact.</p>
+            <h3>Signed-in downloads still work</h3>
+            <p>The browser add-on hands over the link, cookies, and headers, so files behind a login arrive intact. Nothing starts until you press Add.</p>
           </article>
 
           <article class="feature" data-reveal>
             <div class="feature-top">
               <span class="feature-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M7 12h10M10 17h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="7" r="1.8" style="fill: var(--bg)" stroke="currentColor" stroke-width="1.5"/><circle cx="17" cy="12" r="1.8" style="fill: var(--bg)" stroke="currentColor" stroke-width="1.5"/><circle cx="14" cy="17" r="1.8" style="fill: var(--bg)" stroke="currentColor" stroke-width="1.5"/></svg>
+                <svg viewBox="0 0 24 24" width="22" height="22"><rect x="3.5" y="4" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20h8M12 7v5M9.5 10 12 12.5 14.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </span>
               <span class="feature-index">05</span>
             </div>
-            <h3>Settings without the manual</h3>
-            <p>Search 176 options by what they do. Everyday choices get plain names; technical names stay under Advanced.</p>
-          </article>
-
-          <article class="feature" data-reveal>
-            <div class="feature-top">
-              <span class="feature-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.5 8.5 0 1 0 10.2 10.2Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16.5 5.5v3M15 7h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-              </span>
-              <span class="feature-index">06</span>
-            </div>
-            <h3>Calm in either theme</h3>
-            <p>Monochrome chrome, colour only for state, light and dark themes, reduced motion, and Bengali file names that render correctly.</p>
+            <h3>Close the window, keep downloading</h3>
+            <p>The app steps back to the tray and keeps going. A compact status list is always one click away.</p>
           </article>
         </div>
       </div>
@@ -258,77 +237,86 @@
         <div class="section-head" data-reveal>
           <p class="eyebrow">02 / A look inside</p>
           <h2 id="screenshots-title">Real screens.<br>No mockups.</h2>
-          <p>Captured from the running Windows build, with representative download states. Open any shot at full size.</p>
+          <p>Captured from the running Windows build in both themes. Open any shot at full size.</p>
         </div>
 
-        <div class="showcase" data-reveal>
-          <div class="tabs" role="tablist" aria-label="Product screenshots">
-            <button class="tab" id="tab-downloads" type="button" role="tab" aria-selected="true" aria-controls="panel-downloads" tabindex="0"><span class="tab-index">01</span>Downloads</button>
-            <button class="tab" id="tab-settings" type="button" role="tab" aria-selected="false" aria-controls="panel-settings" tabindex="-1"><span class="tab-index">02</span>Settings</button>
-            <button class="tab" id="tab-add" type="button" role="tab" aria-selected="false" aria-controls="panel-add" tabindex="-1"><span class="tab-index">03</span>Add a link</button>
-            <button class="tab" id="tab-popup" type="button" role="tab" aria-selected="false" aria-controls="panel-popup" tabindex="-1"><span class="tab-index">04</span>Compact popup</button>
-            <button class="tab" id="tab-browser" type="button" role="tab" aria-selected="false" aria-controls="panel-browser" tabindex="-1"><span class="tab-index">05</span>Browser setup</button>
-          </div>
+        <div class="shots">
+          <figure class="shot-block shot-block-wide" data-reveal>
+            <a class="shot-media" href="screenshots/01-downloads-dark.png" target="_blank" rel="noopener" aria-label="Open the full downloads screenshot" data-shot-link data-dark="screenshots/01-downloads-dark.png" data-light="screenshots/01-downloads-light.png">
+              <picture data-shot>
+                <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/01-downloads-dark.webp" data-dark="screenshots/01-downloads-dark.webp" data-light="screenshots/01-downloads-light.webp">
+                <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/01-downloads-light.webp" data-dark="screenshots/01-downloads-dark.webp" data-light="screenshots/01-downloads-light.webp">
+                <img src="screenshots/01-downloads-dark.png" data-dark="screenshots/01-downloads-dark.png" data-light="screenshots/01-downloads-light.png" width="1120" height="700" alt="The downloads screen with six files in downloading, paused, queued, and done states, including a Bengali file name." loading="lazy" decoding="async">
+              </picture>
+            </a>
+            <figcaption class="shot-caption"><span class="shot-index">01</span>Every file, one clear status at a glance.</figcaption>
+          </figure>
 
-          <div class="tab-panel" id="panel-downloads" role="tabpanel" aria-labelledby="tab-downloads" tabindex="0">
-            <figure class="shot">
-              <div class="window">
-                <div class="window-bar"><span class="window-title"><img src="assets/mark-dark.svg" width="18" height="18" alt="" aria-hidden="true"><span>NH Downloader</span><span class="window-tag">Downloads</span></span><span class="window-controls" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></span></div>
-                <a class="window-body" href="screenshots/01-downloads-dark.png" target="_blank" rel="noopener" aria-label="Open the full Downloads screenshot">
-                  <img src="screenshots/01-downloads-dark.png" width="1120" height="656" alt="NH Downloader downloads screen with six files in downloading, paused, queued, failed, retrying, and done states." loading="lazy" decoding="async">
-                </a>
-              </div>
-              <figcaption>Downloading, paused, queued, failed, retrying, done. The bar is one continuous line, never segmented or striped. The theme can follow Windows or be set by hand.</figcaption>
-            </figure>
-          </div>
+          <figure class="shot-block shot-block-wide" data-reveal>
+            <a class="shot-media" href="screenshots/02-add-link-dark.png" target="_blank" rel="noopener" aria-label="Open the full Add a download screenshot" data-shot-link data-dark="screenshots/02-add-link-dark.png" data-light="screenshots/02-add-link-light.png">
+              <picture data-shot>
+                <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/02-add-link-dark.webp" data-dark="screenshots/02-add-link-dark.webp" data-light="screenshots/02-add-link-light.webp">
+                <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/02-add-link-light.webp" data-dark="screenshots/02-add-link-dark.webp" data-light="screenshots/02-add-link-light.webp">
+                <img src="screenshots/02-add-link-dark.png" data-dark="screenshots/02-add-link-dark.png" data-light="screenshots/02-add-link-light.png" width="1120" height="700" alt="The Add a download dialog with a pasted link and the Automatic folder choice selected." loading="lazy" decoding="async">
+              </picture>
+            </a>
+            <figcaption class="shot-caption"><span class="shot-index">02</span>Paste a link; nothing starts until Add.</figcaption>
+          </figure>
 
-          <div class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
-            <figure class="shot">
-              <div class="window">
-                <div class="window-bar"><span class="window-title"><img src="assets/mark-dark.svg" width="18" height="18" alt="" aria-hidden="true"><span>NH Downloader</span><span class="window-tag">Settings</span></span><span class="window-controls" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></span></div>
-                <a class="window-body" href="screenshots/02-settings-dark.png" target="_blank" rel="noopener" aria-label="Open the full Settings screenshot">
-                  <img src="screenshots/02-settings-dark.png" width="1120" height="656" alt="NH Downloader settings screen with search, groups, a Changed filter, and settings written in plain English." loading="lazy" decoding="async">
-                </a>
-              </div>
-              <figcaption>Search, groups, a Changed filter, and per-row Reset. Defaults appear in the same sentence as the setting, and technical names stay behind one switch.</figcaption>
-            </figure>
-          </div>
+          <figure class="shot-block shot-block-dialog" data-reveal>
+            <a class="shot-media shot-media-plain" href="screenshots/03-disk-space-dark.png" target="_blank" rel="noopener" aria-label="Open the full disk-space warning screenshot" data-shot-link data-dark="screenshots/03-disk-space-dark.png" data-light="screenshots/03-disk-space-light.png">
+              <picture data-shot>
+                <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/03-disk-space-dark.webp" data-dark="screenshots/03-disk-space-dark.webp" data-light="screenshots/03-disk-space-light.webp">
+                <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/03-disk-space-light.webp" data-dark="screenshots/03-disk-space-dark.webp" data-light="screenshots/03-disk-space-light.webp">
+                <img src="screenshots/03-disk-space-dark.png" data-dark="screenshots/03-disk-space-dark.png" data-light="screenshots/03-disk-space-light.png" width="1120" height="660" alt="A warning dialog saying the download needs more space than C: has free, with Choose folder and Cancel actions." loading="lazy" decoding="async">
+              </picture>
+            </a>
+            <figcaption class="shot-caption"><span class="shot-index">03</span>The shortfall, and a way to choose another folder.</figcaption>
+          </figure>
 
-          <div class="tab-panel" id="panel-add" role="tabpanel" aria-labelledby="tab-add" tabindex="0" hidden>
-            <figure class="shot">
-              <div class="window">
-                <div class="window-bar"><span class="window-title"><img src="assets/mark-dark.svg" width="18" height="18" alt="" aria-hidden="true"><span>NH Downloader</span><span class="window-tag">Add</span></span><span class="window-controls" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></span></div>
-                <a class="window-body" href="screenshots/04-add-dialog-dark.png" target="_blank" rel="noopener" aria-label="Open the full Add a download screenshot">
-                  <img src="screenshots/04-add-dialog-dark.png" width="1120" height="656" alt="Add a download dialog with a link field, five category choices, an Automatic folder option, and Cancel and Add buttons." loading="lazy" decoding="async">
-                </a>
-              </div>
-              <figcaption>Paste a link, choose a category, press Add. Nothing starts until you say so, and the file lands in the folder for its type.</figcaption>
-            </figure>
-          </div>
+          <figure class="shot-block shot-block-dialog" data-reveal>
+            <a class="shot-media shot-media-plain" href="screenshots/04-browser-dark.png" target="_blank" rel="noopener" aria-label="Open the full browser setup screenshot" data-shot-link data-dark="screenshots/04-browser-dark.png" data-light="screenshots/04-browser-light.png">
+              <picture data-shot>
+                <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/04-browser-dark.webp" data-dark="screenshots/04-browser-dark.webp" data-light="screenshots/04-browser-light.webp">
+                <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/04-browser-light.webp" data-dark="screenshots/04-browser-dark.webp" data-light="screenshots/04-browser-light.webp">
+                <img src="screenshots/04-browser-dark.png" data-dark="screenshots/04-browser-dark.png" data-light="screenshots/04-browser-light.png" width="1120" height="920" alt="The browser setup dialog showing the add-on folder, the setup steps, and a Connected confirmation." loading="lazy" decoding="async">
+              </picture>
+            </a>
+            <figcaption class="shot-caption"><span class="shot-index">04</span>One guided setup, then the dialog says Connected.</figcaption>
+          </figure>
 
-          <div class="tab-panel" id="panel-popup" role="tabpanel" aria-labelledby="tab-popup" tabindex="0" hidden>
-            <figure class="shot shot-compact">
-              <div class="window window-compact">
-                <div class="window-bar"><span class="window-title"><img src="assets/mark-dark.svg" width="18" height="18" alt="" aria-hidden="true"><span>NH Downloader</span><span class="window-tag">Popup</span></span><span class="window-controls" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></span></div>
-                <a class="window-body" href="screenshots/03-quick-popup-dark.png" target="_blank" rel="noopener" aria-label="Open the full compact popup screenshot">
-                  <img src="screenshots/03-quick-popup-dark.png" width="460" height="600" alt="Compact NH Downloader popup listing six downloads with status pills and progress bars." loading="lazy" decoding="async">
-                </a>
-              </div>
-              <figcaption>The tray popup keeps progress one click away. Close the main window and the downloads keep going; open this from the tray whenever you want a glance.</figcaption>
-            </figure>
-          </div>
+          <figure class="shot-block shot-block-popup" data-reveal>
+            <a class="shot-media" href="screenshots/05-tray-dark.png" target="_blank" rel="noopener" aria-label="Open the full tray popup screenshot" data-shot-link data-dark="screenshots/05-tray-dark.png" data-light="screenshots/05-tray-light.png">
+              <picture data-shot>
+                <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/05-tray-dark.webp" data-dark="screenshots/05-tray-dark.webp" data-light="screenshots/05-tray-light.webp">
+                <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/05-tray-light.webp" data-dark="screenshots/05-tray-dark.webp" data-light="screenshots/05-tray-light.webp">
+                <img src="screenshots/05-tray-dark.png" data-dark="screenshots/05-tray-dark.png" data-light="screenshots/05-tray-light.png" width="920" height="1200" alt="The compact tray popup listing four downloads with progress bars and a note that downloads keep running." loading="lazy" decoding="async">
+              </picture>
+            </a>
+            <figcaption class="shot-caption"><span class="shot-index">05</span>Close the window; downloads keep running.</figcaption>
+          </figure>
 
-          <div class="tab-panel" id="panel-browser" role="tabpanel" aria-labelledby="tab-browser" tabindex="0" hidden>
-            <figure class="shot">
-              <div class="window">
-                <div class="window-bar"><span class="window-title"><img src="assets/mark-dark.svg" width="18" height="18" alt="" aria-hidden="true"><span>NH Downloader</span><span class="window-tag">Browser</span></span><span class="window-controls" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg viewBox="0 0 12 12" width="12" height="12"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></span></div>
-                <a class="window-body" href="screenshots/06-browser-setup-dark.png" target="_blank" rel="noopener" aria-label="Open the full browser setup screenshot">
-                  <img src="screenshots/06-browser-setup-dark.png" width="1120" height="656" alt="Browser setup dialog with the add-on folder path, three steps, a Connected confirmation, and a Done button." loading="lazy" decoding="async">
-                </a>
-              </div>
-              <figcaption>The app owns the one-time setup: open the browser's extension page, load the add-on folder, and wait for the connected signal. No copied IDs, no ports.</figcaption>
-            </figure>
-          </div>
+          <figure class="shot-block shot-block-wide" data-reveal>
+            <a class="shot-media" href="screenshots/06-settings-dark.png" target="_blank" rel="noopener" aria-label="Open the full settings screenshot" data-shot-link data-dark="screenshots/06-settings-dark.png" data-light="screenshots/06-settings-light.png">
+              <picture data-shot>
+                <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/06-settings-dark.webp" data-dark="screenshots/06-settings-dark.webp" data-light="screenshots/06-settings-light.webp">
+                <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/06-settings-light.webp" data-dark="screenshots/06-settings-dark.webp" data-light="screenshots/06-settings-light.webp">
+                <img src="screenshots/06-settings-dark.png" data-dark="screenshots/06-settings-dark.png" data-light="screenshots/06-settings-light.png" width="1120" height="700" alt="The Downloads settings group with a search field, the group list, and friendly labels such as Connections per download." loading="lazy" decoding="async">
+              </picture>
+            </a>
+            <figcaption class="shot-caption"><span class="shot-index">06</span>Everyday settings, searchable by what they do.</figcaption>
+          </figure>
+
+          <figure class="shot-block shot-block-pair" data-reveal>
+            <a class="shot-media shot-media-plain" href="screenshots/07-theme-pair.png" target="_blank" rel="noopener" aria-label="Open the full dark and light comparison" data-shot-link data-dark="screenshots/07-theme-pair.png" data-light="screenshots/07-theme-pair.png">
+              <picture data-shot>
+                <source type="image/webp" media="(prefers-color-scheme: dark)" srcset="screenshots/07-theme-pair.webp" data-dark="screenshots/07-theme-pair.webp" data-light="screenshots/07-theme-pair.webp">
+                <source type="image/webp" media="(prefers-color-scheme: light)" srcset="screenshots/07-theme-pair.webp" data-dark="screenshots/07-theme-pair.webp" data-light="screenshots/07-theme-pair.webp">
+                <img src="screenshots/07-theme-pair.png" data-dark="screenshots/07-theme-pair.png" data-light="screenshots/07-theme-pair.png" width="2256" height="700" alt="The downloads screen side by side in dark and light themes." loading="lazy" decoding="async">
+              </picture>
+            </a>
+            <figcaption class="shot-caption"><span class="shot-index">07</span>The same calm, dark or light.</figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -382,9 +370,9 @@ cargo run -p nh-app</code></pre>
     <section class="section section-raised" id="platform" aria-labelledby="platform-title">
       <div class="container">
         <div class="section-head" data-reveal>
-          <p class="eyebrow">04 / Platform &amp; stack</p>
-          <h2 id="platform-title">Native all the way down.</h2>
-          <p>No webview, no cloud account, and no background service you did not ask for.</p>
+          <p class="eyebrow">04 / Platform</p>
+          <h2 id="platform-title">Made for Windows.</h2>
+          <p>Runs on Windows 11, keeps everything on this PC, and asks for nothing you did not choose.</p>
         </div>
 
         <div class="platform-grid" data-reveal>

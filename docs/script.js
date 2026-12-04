@@ -1,4 +1,4 @@
-/* NH Downloader landing page: theme, mobile nav, screenshot tabs, copy, reveal. */
+/* NH Downloader landing page: theme, mobile nav, screenshots, copy, reveal. */
 
 (function () {
   "use strict";
@@ -26,6 +26,7 @@
 
   function setTheme(theme, persist) {
     root.dataset.theme = theme;
+    syncShotTheme();
     if (themeButton) {
       var next = theme === "dark" ? "light" : "dark";
       themeButton.setAttribute("aria-label", "Switch to " + next + " theme");
@@ -125,51 +126,30 @@
     }
   }
 
-  /* ---------- Screenshot tabs ---------- */
+  /* ---------- Screenshots follow the theme ---------- */
 
-  var tabList = document.querySelector('[role="tablist"]');
-  if (tabList) {
-    var tabs = Array.prototype.slice.call(tabList.querySelectorAll('[role="tab"]'));
-
-    var selectTab = function (tab, focusTab) {
-      tabs.forEach(function (item) {
-        var selected = item === tab;
-        item.setAttribute("aria-selected", selected ? "true" : "false");
-        item.tabIndex = selected ? 0 : -1;
-        var panel = document.getElementById(item.getAttribute("aria-controls"));
-        if (panel) {
-          panel.hidden = !selected;
+  function syncShotTheme() {
+    var theme = root.dataset.theme === "light" ? "light" : "dark";
+    document.querySelectorAll("picture[data-shot]").forEach(function (picture) {
+      picture.querySelectorAll("source").forEach(function (source) {
+        var value = source.getAttribute("data-" + theme);
+        if (value) {
+          source.srcset = value;
         }
       });
-      if (focusTab) {
-        tab.focus();
-        if (tab.scrollIntoView) {
-          tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+      var image = picture.querySelector("img");
+      if (image) {
+        var src = image.getAttribute("data-" + theme);
+        if (src) {
+          image.src = src;
         }
       }
-    };
-
-    tabs.forEach(function (tab, index) {
-      tab.addEventListener("click", function () {
-        selectTab(tab, false);
-      });
-
-      tab.addEventListener("keydown", function (event) {
-        var target = null;
-        if (event.key === "ArrowRight") {
-          target = tabs[(index + 1) % tabs.length];
-        } else if (event.key === "ArrowLeft") {
-          target = tabs[(index - 1 + tabs.length) % tabs.length];
-        } else if (event.key === "Home") {
-          target = tabs[0];
-        } else if (event.key === "End") {
-          target = tabs[tabs.length - 1];
-        }
-        if (target) {
-          event.preventDefault();
-          selectTab(target, true);
-        }
-      });
+    });
+    document.querySelectorAll("[data-shot-link]").forEach(function (link) {
+      var href = link.getAttribute("data-" + theme);
+      if (href) {
+        link.setAttribute("href", href);
+      }
     });
   }
 
