@@ -1968,6 +1968,31 @@ fn resolve_target(settings: &Settings, request: &AddRequest) -> Target {
     }
 }
 
+/// Pick the name the component will write and say whether the app can prepare
+/// that exact file itself. A requested rename gets the app's own numbered
+/// name, so a sparse staging file can be created before the component opens
+/// it. When every numbered name is taken, the component still gets to choose
+/// its own suffix.
+fn prepare_output_name(
+    write_folder: &Path,
+    filename: String,
+    existing: Option<ExistingFile>,
+) -> (String, bool) {
+    if existing == Some(ExistingFile::Rename) {
+        let target = write_folder.join(&filename);
+        if target.exists() {
+            let unique = platform::unique_target(&target);
+            if unique == target {
+                return (filename, false);
+            }
+            if let Some(name) = unique.file_name().and_then(|name| name.to_str()) {
+                return (name.to_owned(), true);
+            }
+        }
+    }
+    (filename, true)
+}
+
 /// Add a download, after checking that its drive can hold it. Nothing is
 /// written before the check passes.
 async fn add(
@@ -1995,6 +2020,11 @@ async fn add(
     {
         platform::hide_folder(&write_folder);
     }
+
+    // Resolve a requested rename before the file is handed over, so the
+    // staging file we mark sparse is the one the component will write.
+    let (filename, prepared_output) =
+        prepare_output_name(&write_folder, filename, request.existing);
 
     let client = host.client()?;
     let total = match request.size {
@@ -2099,23 +2129,60 @@ async fn add(
         }
     }
 
+    let mode = allocation::mode_for(plan);
+    // A multi-connection download writes the first bytes of every part at
+    // once. On an ordinary file NTFS allocates and zero-fills the whole range
+    // up to the furthest part, which can consume gigabytes before the data
+    // arrives. Mark the staging file sparse before the component opens it; the
+    // file still grows as bytes arrive, but the holes cost no disk space.
+    let output = write_folder.join(&filename);
+    let created = prepared_output && mode == allocation::MODE_NONE && !output.exists();
+    let mark_staging = prepared_output
+        && mode == allocation::MODE_NONE
+        && (created
+            || request.existing == Some(ExistingFile::Replace)
+            || request.replace_gid.is_some());
+    if mark_staging {
+        if let Err(error) = platform::mark_sparse(&output) {
+            debug!(
+                %error,
+                path = %output.display(),
+                "could not keep the unfinished file sparse"
+            );
+        }
+    }
+
     let options = download_options(
         settings,
         schema,
         request,
         &write_folder,
         &filename,
-        allocation::mode_for(plan),
+        mode,
         false,
     );
-    let gid = client
+    let gid = match client
         .call_timeout(
             "aria2.addUri",
             vec![json!([request.url]), Value::Object(options)],
             SHORT_CALL,
         )
         .await
-        .context("the component refused the link")?;
+    {
+        Ok(gid) => gid,
+        Err(error) => {
+            // A failed add leaves an empty file we created. Remove only the
+            // empty file; a partial download keeps its bytes for a retry.
+            if created
+                && std::fs::metadata(&output)
+                    .map(|metadata| metadata.len() == 0)
+                    .unwrap_or(false)
+            {
+                let _ = std::fs::remove_file(&output);
+            }
+            return Err(error).context("the component refused the link");
+        }
+    };
     let Some(gid) = gid.as_str() else {
         bail!("the component returned no identifier");
     };
@@ -5193,5 +5260,32 @@ mod tests {
             options.get("allow-overwrite").and_then(Value::as_str),
             saved_overwrite
         );
+    }
+
+    #[test]
+    fn a_rename_is_resolved_before_the_staging_file_is_prepared() {
+        let folder = std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join(format!("prepare-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(folder.join("clip.mp4"), b"old").expect("old file");
+
+        let (name, prepared) =
+            prepare_output_name(&folder, "clip.mp4".to_owned(), Some(ExistingFile::Rename));
+        assert_eq!(name, "clip (1).mp4");
+        assert!(prepared);
+        assert!(!folder.join(&name).exists());
+
+        let (name, prepared) =
+            prepare_output_name(&folder, "clip.mp4".to_owned(), Some(ExistingFile::Replace));
+        assert_eq!(name, "clip.mp4");
+        assert!(prepared);
+
+        let (name, prepared) = prepare_output_name(&folder, "new.mp4".to_owned(), None);
+        assert_eq!(name, "new.mp4");
+        assert!(prepared);
+
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

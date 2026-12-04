@@ -12,7 +12,7 @@ mod clipboard;
 pub use clipboard::copy_text;
 
 mod filesystem;
-pub use filesystem::{copy_verified, drive_facts, hide_folder};
+pub use filesystem::{copy_verified, drive_facts, hide_folder, mark_sparse};
 
 mod folder;
 pub use folder::pick_folder;
@@ -27,6 +27,7 @@ mod notify;
 pub use notify::tray_notice;
 
 mod process;
+pub(crate) use process::unique_target;
 pub use process::{kill_leftover, move_file, write_pid};
 
 mod system;

@@ -185,6 +185,67 @@ pub fn hide_folder(path: &Path) {
 #[cfg(not(windows))]
 pub fn hide_folder(_path: &Path) {}
 
+/// Create the file when needed and ask Windows to treat unwritten ranges as
+/// holes.  A multi-connection download writes the first bytes of every part of
+/// the file in a different order; without the sparse flag NTFS allocates and
+/// zero-fills every byte up to the furthest part, which can consume gigabytes
+/// before the data arrives.  The flag is harmless when the filesystem does not
+/// support it: the caller keeps downloading normally.
+#[cfg(windows)]
+pub fn mark_sparse(path: &Path) -> Result<()> {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS,
+    };
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+
+    let name = wide(path);
+    // SAFETY: the path is nul-terminated, the handle is checked, and it is
+    // closed on every path below. The ioctl only reads its (empty) input.
+    unsafe {
+        let handle = CreateFileW(
+            name.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(),
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
+        );
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("opening {} as a sparse file", path.display()));
+        }
+        let mut returned = 0u32;
+        let marked = DeviceIoControl(
+            handle,
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        );
+        let error = (marked == 0).then(std::io::Error::last_os_error);
+        CloseHandle(handle);
+        match error {
+            Some(error) => {
+                Err(error).with_context(|| format!("marking {} as sparse", path.display()))
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn mark_sparse(_path: &Path) -> Result<()> {
+    Ok(())
+}
+
 /// Copy a finished file to another drive, reporting progress as bytes are
 /// written.  The destination is checked for its full length before the source
 /// is removed.  Returns the path actually written.
@@ -335,6 +396,30 @@ mod tests {
         assert_eq!(moved, target);
         assert_eq!(std::fs::read(&target).expect("target"), b"new contents");
         assert!(!dir.join("target.bin.nhpart").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn marking_a_staging_file_sparse_creates_it_and_sets_the_flag() {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SPARSE_FILE;
+
+        let dir = std::env::temp_dir()
+            .join("nh-downloader-tests")
+            .join(format!("sparse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("folder");
+        if !is_ntfs(&dir) {
+            return;
+        }
+        let path = dir.join("download.bin");
+        mark_sparse(&path).expect("mark sparse");
+        assert!(path.is_file());
+        let attributes = std::fs::metadata(&path)
+            .expect("metadata")
+            .file_attributes();
+        assert_ne!(attributes & FILE_ATTRIBUTE_SPARSE_FILE, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -61,8 +61,20 @@ which blocks whole aria2 execution. Run aria2 as an administrator ...
 whole file. The engine starts with `--file-allocation=none` and every download
 states its mode explicitly; a unit test rejects `prealloc` and any unknown mode.
 An opt-in Advanced fast-reservation choice may use `falloc` only after the
-guarded checks described below, and `trunc` stays behind the unsafe switch. The
-default policy:
+guarded checks described below, and `trunc` stays behind the unsafe switch.
+
+A multi-connection download writes the first bytes of every part at once. On an
+ordinary Windows file that makes NTFS extend and zero-fill the whole range up
+to the furthest part, even with `--file-allocation=none`; the guarded mode alone
+does not prevent it. A 5 GB browser test left a 3.1 GB file after 8 MB arrived,
+fully allocated. The staging file is now created and marked with
+`FSCTL_SET_SPARSE` before the engine opens it. A 1 GiB local test with 16
+connections showed a 960 MiB logical file after 1.5 MB arrived, with only the
+written clusters allocated; the same test on an ordinary file allocated the
+whole 960 MiB. The file still grows as bytes arrive, and a finished file is
+fully written, so the flag has no effect on the saved result.
+
+The default policy:
 
 - Before every add, resolve the drive and the folder where bytes will be
   written, read free space off the UI thread, and require the bytes still
