@@ -579,6 +579,12 @@ Popup status pass (0.2.0-alpha):
   `NH-Downloader-Setup.exe` (9,875,701 bytes) and `NH-Downloader.zip`
   (10,458,975 bytes). `docs/latest.json` matches those assets, and the live
   stable links return HTTP 200.
+- `0.6.0-alpha` was published on 2026-12-04 as the latest release with
+  `NH-Downloader-Setup.exe` (9,860,572 bytes) and `NH-Downloader.zip`
+  (10,428,058 bytes). It is the first release with the sparse staging fix, so
+  a multi-connection download no longer allocates the whole range up to the
+  furthest part. The tag-triggered workflow completed successfully, and
+  `docs/latest.json` matches the published assets.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
