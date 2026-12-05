@@ -64,9 +64,6 @@ foreach ($file in @("night-downloader.exe", "night-host.exe")) {
 }
 Copy-Into (Join-Path $root "crates\night-app\resources\aria2c.exe") $stage
 Copy-Into (Join-Path $root "crates\night-app\resources\COPYING") (Join-Path $stage "aria2-COPYING.txt")
-# The setup uses this shared script for the one-time Chrome offer. The app
-# embeds the same file, so the two paths cannot drift apart.
-Copy-Into (Join-Path $root "tools\install-extension.ps1") $stage
 
 foreach ($file in @("Install.cmd", "install.vbs", "install.ps1", "uninstall.ps1", "progress.ps1", "README.txt")) {
     Copy-Into (Join-Path $PSScriptRoot $file) $stage

@@ -109,6 +109,35 @@ pub(crate) fn show_main_window(ui: &AppWindow) {
     platform::set_window_theme(ui.get_dark());
 }
 
+/// A tray click opens a hidden window and restores a minimized one. Only a
+/// normal, on-screen window is hidden by the click.
+fn tray_click_opens_main(visible: bool, minimized: bool) -> bool {
+    !visible || minimized
+}
+
+/// Left-clicking the tray icon toggles the main window. A minimized window is
+/// restored rather than hidden, and the compact list closes either way.
+fn toggle_main_window(ui: &AppWindow, quick: &QuickWindow, handle: Option<&BackendHandle>) {
+    let _ = quick.hide();
+    let visible = ui.window().is_visible();
+    let minimized = ui.window().is_minimized();
+    if tray_click_opens_main(visible, minimized) {
+        if minimized {
+            ui.window().set_minimized(false);
+        }
+        show_main_window(ui);
+        if let Some(handle) = handle {
+            handle.set_visible(true);
+        }
+        return;
+    }
+    platform::save_main_window(ui.window());
+    let _ = ui.hide();
+    if let Some(handle) = handle {
+        handle.set_visible(false);
+    }
+}
+
 /// Show the popup near the notification area unless it is already open.
 fn show_quick_window(quick: &QuickWindow) {
     if quick.window().is_visible() {
@@ -485,6 +514,7 @@ fn main() -> Result<()> {
     ui.set_confirm_name("".into());
     ui.set_confirm_note("".into());
     ui.set_confirm_can_delete(false);
+    ui.set_extension_prompt_open(false);
     ui.set_browser_open(false);
     ui.set_browser_names(ModelRc::new(VecModel::from(
         Vec::<slint::SharedString>::new(),
@@ -601,6 +631,7 @@ fn main() -> Result<()> {
     let restart_requested = Rc::new(std::cell::Cell::new(false));
     wire_settings_callbacks(&ui, &core, handle.as_ref(), &restart_requested);
     wire_browser_callbacks(&ui, &core);
+    wire_extension_prompt_callbacks(&ui, &core);
     wire_quick_callbacks(&ui, &quick, handle.as_ref(), &pending_add);
     let tray = AppTray::new()?;
     wire_tray(&ui, &quick, &tray, handle.as_ref(), &pending_add);
@@ -638,6 +669,9 @@ fn main() -> Result<()> {
     } else {
         show_main_window(&ui);
         info!("window ready");
+        if preview_spec.is_none() {
+            maybe_offer_browser_setup(&ui, &core);
+        }
     }
 
     // A quiet version check after the window is up. It never blocks startup
@@ -859,6 +893,10 @@ fn main() -> Result<()> {
         ui.set_confirm_can_delete(finished);
         ui.set_confirm_discard(discard);
         ui.set_confirm_open(true);
+    }
+    #[cfg(debug_assertions)]
+    if std::env::var("NIGHT_PREVIEW_EXTENSION_PROMPT").is_ok() {
+        ui.set_extension_prompt_open(true);
     }
     #[cfg(debug_assertions)]
     if std::env::var("NIGHT_PREVIEW_SPACE").is_ok() {
@@ -1808,6 +1846,33 @@ fn wire_settings_callbacks(
     });
 }
 
+/// Offer the browser add-on once, and only when it can actually help: Chrome
+/// is present and the add-on is not already in its profile.
+fn should_offer_browser_setup(seen: bool, chrome_available: bool, addon_installed: bool) -> bool {
+    !seen && chrome_available && !addon_installed
+}
+
+fn maybe_offer_browser_setup(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
+    let seen = core.borrow().view.settings.browser_prompt_seen;
+    if seen {
+        return;
+    }
+    let addon_installed = platform::addon_status().installed;
+    if should_offer_browser_setup(seen, ui.get_browser_chrome_available(), addon_installed) {
+        ui.set_extension_prompt_open(true);
+    }
+}
+
+fn mark_browser_prompt_seen(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
+    let mut core = core.borrow_mut();
+    core.view.settings.browser_prompt_seen = true;
+    if let Err(error) = core.save() {
+        warn!(%error, "the browser prompt state could not be saved");
+        drop(core);
+        show_notice(ui, SAVE_FAILED, 2);
+    }
+}
+
 fn open_browser_dialog(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
     let browsers = platform::browsers();
     let names: Vec<slint::SharedString> =
@@ -1992,6 +2057,60 @@ fn open_browser_folder(ui: &AppWindow) {
     }
 }
 
+/// Show the guided steps and open the browser on the same last-used Chrome
+/// profile the automatic path uses.
+fn start_browser_manual(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
+    if BROWSER_SETUP_RUNNING.load(Ordering::SeqCst) {
+        return;
+    }
+    let index = ui.get_browser_selected().max(0) as usize;
+    let browser = core.borrow().browsers.get(index).cloned();
+    let Some(browser) = browser else {
+        ui.set_browser_error(
+            "No supported browser was found. You can still add the extension from the folder."
+                .into(),
+        );
+        return;
+    };
+    if browser.family == platform::Family::Chrome {
+        // Manual setup still uses the last-used Chrome profile. The same
+        // automation that powers the automatic path resolves the profile and
+        // opens the extensions page in a new tab.
+        ui.set_browser_step(1);
+        set_browser_folder(ui, false);
+        open_browser_folder(ui);
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            if let Err(error) = platform::open_chrome_extensions(&browser) {
+                warn!(%error, "Chrome could not be opened with the last profile");
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_browser_error(
+                            "Chrome couldn't be opened. Open Chrome yourself and try the steps below."
+                                .into(),
+                        );
+                    }
+                });
+            }
+        });
+        return;
+    }
+
+    match platform::open_extensions(&browser) {
+        Ok(()) => {
+            ui.set_browser_step(1);
+            set_browser_folder(ui, browser.is_firefox());
+            open_browser_folder(ui);
+        }
+        Err(error) => {
+            warn!(%error, "the browser extension page could not be opened");
+            ui.set_browser_error(
+                "The browser page couldn't be opened. Open your browser and try again.".into(),
+            );
+        }
+    }
+}
+
 fn wire_browser_callbacks(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
     ui.on_browser_cancel({
         let ui = ui.as_weak();
@@ -2037,56 +2156,7 @@ fn wire_browser_callbacks(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
         let core = core.clone();
         move || {
             let Some(ui) = ui.upgrade() else { return };
-            if BROWSER_SETUP_RUNNING.load(Ordering::SeqCst) {
-                return;
-            }
-            let index = ui.get_browser_selected().max(0) as usize;
-            let browser = core.borrow().browsers.get(index).cloned();
-            let Some(browser) = browser else {
-                ui.set_browser_error(
-                    "No supported browser was found. You can still add the extension from the folder."
-                        .into(),
-                );
-                return;
-            };
-            if browser.family == platform::Family::Chrome {
-                // Manual setup still uses the last-used Chrome profile. The
-                // same automation that powers the automatic path resolves the
-                // profile and opens the extensions page in a new tab.
-                ui.set_browser_step(1);
-                set_browser_folder(&ui, false);
-                open_browser_folder(&ui);
-                let weak = ui.as_weak();
-                std::thread::spawn(move || {
-                    if let Err(error) = platform::open_chrome_extensions(&browser) {
-                        warn!(%error, "Chrome could not be opened with the last profile");
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = weak.upgrade() {
-                                ui.set_browser_error(
-                                    "Chrome couldn't be opened. Open Chrome yourself and try the steps below."
-                                        .into(),
-                                );
-                            }
-                        });
-                    }
-                });
-                return;
-            }
-
-            match platform::open_extensions(&browser) {
-                Ok(()) => {
-                    ui.set_browser_step(1);
-                    set_browser_folder(&ui, browser.is_firefox());
-                    open_browser_folder(&ui);
-                }
-                Err(error) => {
-                    warn!(%error, "the browser extension page could not be opened");
-                    ui.set_browser_error(
-                        "The browser page couldn't be opened. Open your browser and try again."
-                            .into(),
-                    );
-                }
-            }
+            start_browser_manual(&ui, &core);
         }
     });
 
@@ -2131,6 +2201,42 @@ fn wire_browser_callbacks(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
         move || {
             let Some(ui) = ui.upgrade() else { return };
             start_auto_install(&ui, &core);
+        }
+    });
+}
+
+fn wire_extension_prompt_callbacks(ui: &AppWindow, core: &Rc<RefCell<AppCore>>) {
+    ui.on_extension_prompt_setup({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            ui.set_extension_prompt_open(false);
+            mark_browser_prompt_seen(&ui, &core);
+            open_browser_dialog(&ui, &core);
+            start_auto_install(&ui, &core);
+        }
+    });
+
+    ui.on_extension_prompt_manual({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            ui.set_extension_prompt_open(false);
+            mark_browser_prompt_seen(&ui, &core);
+            open_browser_dialog(&ui, &core);
+            start_browser_manual(&ui, &core);
+        }
+    });
+
+    ui.on_extension_prompt_dismiss({
+        let ui = ui.as_weak();
+        let core = core.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            ui.set_extension_prompt_open(false);
+            mark_browser_prompt_seen(&ui, &core);
         }
     });
 }
@@ -2306,6 +2412,17 @@ fn wire_tray(
     pending_add: &app::PendingAdd,
 ) {
     let handle = handle.cloned();
+    tray.on_toggle_app({
+        let ui = ui.as_weak();
+        let quick = quick.as_weak();
+        let handle = handle.clone();
+        move || {
+            if let (Some(ui), Some(quick)) = (ui.upgrade(), quick.upgrade()) {
+                toggle_main_window(&ui, &quick, handle.as_ref());
+            }
+        }
+    });
+
     tray.on_open_app({
         let ui = ui.as_weak();
         let quick = quick.as_weak();
@@ -2335,7 +2452,7 @@ fn wire_tray(
         }
     });
 
-    tray.on_quick_status({
+    tray.on_quick_view({
         let ui = ui.as_weak();
         let quick = quick.as_weak();
         let handle = handle.clone();
@@ -2436,6 +2553,31 @@ fn fallback_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
         .try_init()
         .ok()?;
     None
+}
+
+#[cfg(test)]
+mod tray_toggle {
+    use super::tray_click_opens_main;
+
+    #[test]
+    fn a_tray_click_opens_or_restores_but_only_hides_a_normal_window() {
+        assert!(tray_click_opens_main(false, false));
+        assert!(tray_click_opens_main(true, true));
+        assert!(!tray_click_opens_main(true, false));
+    }
+}
+
+#[cfg(test)]
+mod browser_prompt {
+    use super::should_offer_browser_setup;
+
+    #[test]
+    fn offers_only_once_when_chrome_can_use_it() {
+        assert!(should_offer_browser_setup(false, true, false));
+        assert!(!should_offer_browser_setup(true, true, false));
+        assert!(!should_offer_browser_setup(false, false, false));
+        assert!(!should_offer_browser_setup(false, true, true));
+    }
 }
 
 #[cfg(test)]

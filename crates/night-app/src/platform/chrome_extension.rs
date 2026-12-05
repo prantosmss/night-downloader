@@ -1,6 +1,6 @@
 //! Reads Chrome's own record of the add-on and runs the opt-in automatic
-//! setup. The automation script is shared with the installer; this module only
-//! launches it with the add-on folder and reads its plain result.
+//! setup. The embedded automation script is launched with the add-on folder,
+//! and its plain result is read back here.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

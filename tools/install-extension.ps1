@@ -1,11 +1,10 @@
 # Loads the Night Downloader add-on into the current user's Chrome profile.
 #
-# This is the one automation script shared by the installer and the app. It
-# drives Chrome's own "Load unpacked" flow, so the add-on keeps the fixed ID
-# from extension/manifest.json and survives browser restarts.
+# This is the one automation script the app runs. It drives Chrome's own
+# "Load unpacked" flow, so the add-on keeps the fixed ID from
+# extension/manifest.json and survives browser restarts.
 #
-# The product only runs this after the user chooses automatic setup. It never
-# runs during a silent install.
+# The app only runs this after the user chooses automatic setup.
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/install-extension.ps1 `

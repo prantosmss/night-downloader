@@ -188,6 +188,9 @@ pub struct Settings {
     /// Look for a newer version when the app starts. The prompt is always the
     /// user's choice; nothing installs without it.
     pub check_for_updates: bool,
+    /// The one-time browser add-on offer was answered or dismissed. It never
+    /// appears again after this is set.
+    pub browser_prompt_seen: bool,
     /// Only values that differ from the schema default.
     pub values: BTreeMap<String, String>,
 }
@@ -209,6 +212,7 @@ impl Default for Settings {
             show_progress_window: true,
             show_done_window: true,
             check_for_updates: true,
+            browser_prompt_seen: false,
             values: BTreeMap::new(),
         }
     }
@@ -827,6 +831,7 @@ mod tests {
         assert!(loaded.show_progress_window);
         assert!(loaded.show_done_window);
         assert!(loaded.check_for_updates);
+        assert!(!loaded.browser_prompt_seen);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -848,6 +853,21 @@ mod tests {
         assert!(loaded.show_progress_window);
         assert!(!loaded.show_done_window);
         assert!(!loaded.check_for_updates);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_browser_prompt_is_remembered() {
+        let schema = schema();
+        let path = temp_path("browser-prompt");
+        let _ = std::fs::remove_file(&path);
+        let settings = Settings {
+            browser_prompt_seen: true,
+            ..Settings::default()
+        };
+        settings.save(&path).expect("save should work");
+        let loaded = Settings::load(&path, &schema);
+        assert!(loaded.browser_prompt_seen);
         let _ = std::fs::remove_file(&path);
     }
 
