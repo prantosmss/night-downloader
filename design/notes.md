@@ -619,6 +619,14 @@ Popup status pass (0.2.0-alpha):
   return HTTP 200. The main-push CI run started before the release existed, so
   its live-links job failed; the metadata commit that follows runs CI again
   against the published release.
+- `0.8.0-alpha` was published on 2026-12-05 as the latest release with the
+  stable setup (9,911,494 bytes) and ZIP (10,507,883 bytes). It pauses Chrome's
+  own copy before the app answers, removes a copy that finished during the
+  handover, registers the older helper name for upgrades, compares the add-on
+  folder during Chrome setup, and makes the settings list scroll and take the
+  arrow keys. The tag-triggered workflow completed successfully,
+  `docs/latest.json` matches the published assets, and the live stable links
+  return HTTP 200.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
