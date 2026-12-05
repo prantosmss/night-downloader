@@ -635,6 +635,10 @@ Popup status pass (0.2.0-alpha):
   `/AUTOUPDATE=1`. The check can be turned off under Browser & pop-ups. The
   tag-triggered workflow completed successfully, and `docs/latest.json`
   matches the published assets.
+- `0.10.0-alpha` was withdrawn after the relink change caused regressions.
+  `main` was reset to the `0.9.0-alpha` release commit, and the 0.9.0 release
+  was marked latest again. The `v0.10.0-alpha` tag and release remain for
+  reference, but the landing page and update check offer 0.9.0.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
