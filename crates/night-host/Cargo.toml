@@ -1,0 +1,12 @@
+[package]
+name = "night-host"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "night-host"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"

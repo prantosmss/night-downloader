@@ -1,8 +1,8 @@
 # A small, calm progress window shared by the installer and uninstaller.
 # It uses the same monochrome surface as the app and one continuous bar.
-# Set NH_NO_UI=1 to run without a window (used by automated checks).
+# Set NIGHT_NO_UI=1 to run without a window (used by automated checks).
 
-function New-NHRoundedRegion([int]$Width, [int]$Height) {
+function New-NightRoundedRegion([int]$Width, [int]$Height) {
     if ($Width -le 0 -or $Height -le 0) { return $null }
     $radius = [Math]::Min([int]($Height / 2), [int]($Width / 2))
     $path = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -17,8 +17,8 @@ function New-NHRoundedRegion([int]$Width, [int]$Height) {
     return $region
 }
 
-function Start-NHProgress([string]$Title, [string]$Message) {
-    if ($env:NH_NO_UI -eq "1") { return }
+function Start-NightProgress([string]$Title, [string]$Message) {
+    if ($env:NIGHT_NO_UI -eq "1") { return }
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
@@ -55,7 +55,7 @@ function Start-NHProgress([string]$Title, [string]$Message) {
         $track.Location = New-Object System.Drawing.Point(24, 104)
         $track.Size = New-Object System.Drawing.Size(372, 6)
         $track.BackColor = [System.Drawing.Color]::FromArgb(48, 48, 48)
-        $track.Region = New-NHRoundedRegion 372 6
+        $track.Region = New-NightRoundedRegion 372 6
         $form.Controls.Add($track)
 
         $fill = New-Object System.Windows.Forms.Panel
@@ -92,7 +92,7 @@ function Start-NHProgress([string]$Title, [string]$Message) {
                 $pen.Dispose()
             })
 
-        $script:NHProgress = @{
+        $script:NightProgress = @{
             Form    = $form
             Status  = $status
             Fill    = $fill
@@ -103,38 +103,38 @@ function Start-NHProgress([string]$Title, [string]$Message) {
         [System.Windows.Forms.Application]::DoEvents()
     } catch {
         # A progress window must never stop the install.
-        $script:NHProgress = $null
+        $script:NightProgress = $null
     }
 }
 
-function Set-NHProgress([string]$Message, [int]$Percent) {
-    if ($null -eq $script:NHProgress) { return }
+function Set-NightProgress([string]$Message, [int]$Percent) {
+    if ($null -eq $script:NightProgress) { return }
     try {
         $value = [Math]::Max(0, [Math]::Min(100, $Percent))
-        $script:NHProgress.Status.Text = $Message
+        $script:NightProgress.Status.Text = $Message
         $width = if ($value -le 0) {
             0
         } else {
-            [Math]::Max(6, [int]($script:NHProgress.Track.Width * $value / 100))
+            [Math]::Max(6, [int]($script:NightProgress.Track.Width * $value / 100))
         }
-        $script:NHProgress.Fill.Width = $width
-        $oldRegion = $script:NHProgress.Fill.Region
-        $script:NHProgress.Fill.Region = New-NHRoundedRegion $width 6
+        $script:NightProgress.Fill.Width = $width
+        $oldRegion = $script:NightProgress.Fill.Region
+        $script:NightProgress.Fill.Region = New-NightRoundedRegion $width 6
         if ($null -ne $oldRegion) { $oldRegion.Dispose() }
-        $script:NHProgress.Percent.Text = "$value%"
+        $script:NightProgress.Percent.Text = "$value%"
         [System.Windows.Forms.Application]::DoEvents()
     } catch {
         # A progress window must never stop the install.
     }
 }
 
-function Close-NHProgress {
-    if ($null -eq $script:NHProgress) { return }
+function Close-NightProgress {
+    if ($null -eq $script:NightProgress) { return }
     try {
-        $script:NHProgress.Form.Close()
-        $script:NHProgress.Form.Dispose()
+        $script:NightProgress.Form.Close()
+        $script:NightProgress.Form.Dispose()
     } catch {
         # Nothing to clean up.
     }
-    $script:NHProgress = $null
+    $script:NightProgress = $null
 }

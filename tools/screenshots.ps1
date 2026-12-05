@@ -32,7 +32,7 @@ $Only = @(
         ForEach-Object { if ($_ -match '^\d+$') { '{0:D2}' -f [int]$_ } else { $_ } }
 )
 if (-not $OutDir) { $OutDir = Join-Path $root 'docs\screenshots' }
-$exe = Join-Path $root 'target\debug\nh-downloader.exe'
+$exe = Join-Path $root 'target\debug\night-downloader.exe'
 $ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
 if (-not $ffmpeg) {
     throw 'ffmpeg is required. Install it with: winget install Gyan.FFmpeg'
@@ -40,12 +40,12 @@ if (-not $ffmpeg) {
 
 if (-not $SkipBuild) {
     Write-Host 'Building the app with the screenshot hook...'
-    & cargo build -p nh-app --features screenshots
+    & cargo build -p night-app --features screenshots
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 }
 if (-not (Test-Path $exe)) { throw "Missing $exe" }
 
-$work = Join-Path $env:TEMP 'nh-screenshots'
+$work = Join-Path $env:TEMP 'night-screenshots'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory -Force $work | Out-Null
 New-Item -ItemType Directory -Force $OutDir | Out-Null
@@ -56,18 +56,18 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $shots = @(
     @{ Name = '01-downloads'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 3; Themes = @('dark', 'light'); Extra = @{} },
     @{ Name = '02-add-link'; Preview = 'add'; Width = 560; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{} },
-    @{ Name = '03-disk-space'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NH_PREVIEW_SPACE = '1' }; Crop = @{ X = 280; Y = 185; W = 560; H = 330 }; Round = 12 },
-    @{ Name = '04-browser'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NH_SPIKE_BROWSER = 'connected' }; Crop = @{ X = 280; Y = 120; W = 560; H = 460 }; Round = 12 },
+    @{ Name = '03-disk-space'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NIGHT_PREVIEW_SPACE = '1' }; Crop = @{ X = 280; Y = 185; W = 560; H = 330 }; Round = 12 },
+    @{ Name = '04-browser'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NIGHT_SPIKE_BROWSER = 'connected' }; Crop = @{ X = 280; Y = 120; W = 560; H = 460 }; Round = 12 },
     @{ Name = '05-tray'; Preview = 'quick:tray'; Width = 460; Height = 600; Scale = 2; Themes = @('dark', 'light'); Extra = @{} },
-    @{ Name = '06-settings'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NH_SPIKE_SCREEN = 'settings'; NH_SPIKE_GROUP = 'Downloads' } }
+    @{ Name = '06-settings'; Preview = 'hero'; Width = 1120; Height = 700; Scale = 2; Themes = @('dark', 'light'); Extra = @{ NIGHT_SPIKE_SCREEN = 'settings'; NIGHT_SPIKE_GROUP = 'Downloads' } }
 )
 
 $clear = @(
-    'NH_PREVIEW', 'NH_PREVIEW_SIZE', 'NH_PREVIEW_SNAPSHOT', 'NH_PREVIEW_SPACE',
-    'NH_PREVIEW_BANNER', 'NH_PREVIEW_CONFIRM', 'NH_SPIKE_BROWSER', 'NH_SPIKE_SCREEN',
-    'NH_SPIKE_GROUP', 'NH_SPIKE_SEARCH', 'NH_SPIKE_ADVANCED', 'NH_SPIKE_SET',
-    'NH_SPIKE_CHANGED', 'NH_SPIKE_ADD_OPEN', 'NH_SPIKE_ADD_URL', 'NH_SPIKE_BROWSER_ADD',
-    'NH_QUICK_START', 'NH_SPIKE_THEME', 'SLINT_SCALE_FACTOR', 'NH_INSTANCE'
+    'NIGHT_PREVIEW', 'NIGHT_PREVIEW_SIZE', 'NIGHT_PREVIEW_SNAPSHOT', 'NIGHT_PREVIEW_SPACE',
+    'NIGHT_PREVIEW_BANNER', 'NIGHT_PREVIEW_CONFIRM', 'NIGHT_SPIKE_BROWSER', 'NIGHT_SPIKE_BROWSER_ACTION', 'NIGHT_SPIKE_SCREEN',
+    'NIGHT_SPIKE_GROUP', 'NIGHT_SPIKE_SEARCH', 'NIGHT_SPIKE_ADVANCED', 'NIGHT_SPIKE_SET',
+    'NIGHT_SPIKE_CHANGED', 'NIGHT_SPIKE_ADD_OPEN', 'NIGHT_SPIKE_ADD_URL', 'NIGHT_SPIKE_BROWSER_ADD',
+    'NIGHT_QUICK_START', 'NIGHT_SPIKE_THEME', 'SLINT_SCALE_FACTOR', 'NIGHT_INSTANCE'
 )
 
 function Set-ShotEnvironment {
@@ -75,12 +75,12 @@ function Set-ShotEnvironment {
     foreach ($name in $clear) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
     $env:LOCALAPPDATA = Join-Path $work ("profile-" + $Shot.Name + '-' + $Theme)
     New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
-    $env:NH_INSTANCE = 'NH Screenshot ' + $Shot.Name + ' ' + $Theme
+    $env:NIGHT_INSTANCE = 'Night Screenshot ' + $Shot.Name + ' ' + $Theme
     $env:SLINT_SCALE_FACTOR = [string]$Shot.Scale
-    $env:NH_SPIKE_THEME = $Theme
-    $env:NH_PREVIEW = $Shot.Preview
-    $env:NH_PREVIEW_SIZE = "$($Shot.Width)x$($Shot.Height)"
-    $env:NH_PREVIEW_SNAPSHOT = $RawPath
+    $env:NIGHT_SPIKE_THEME = $Theme
+    $env:NIGHT_PREVIEW = $Shot.Preview
+    $env:NIGHT_PREVIEW_SIZE = "$($Shot.Width)x$($Shot.Height)"
+    $env:NIGHT_PREVIEW_SNAPSHOT = $RawPath
     foreach ($key in $Shot.Extra.Keys) { Set-Item "Env:$key" $Shot.Extra[$key] }
 }
 
@@ -89,7 +89,7 @@ function Convert-Raw {
     $bytes = [System.IO.File]::ReadAllBytes($RawPath)
     if ($bytes.Length -lt 16) { throw "Short raw frame: $RawPath" }
     $magic = [System.Text.Encoding]::ASCII.GetString($bytes, 0, 8)
-    if ($magic -ne "NHRAW1`0`0") { throw "Bad raw header in $RawPath" }
+    if ($magic -ne "NightRW1") { throw "Bad raw header in $RawPath" }
     $w = [BitConverter]::ToUInt32($bytes, 8)
     $h = [BitConverter]::ToUInt32($bytes, 12)
     $expected = 16 + [int64]$w * $h * 4

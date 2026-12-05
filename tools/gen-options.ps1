@@ -5,7 +5,7 @@
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path $PSScriptRoot -Parent
-$engine = Join-Path $root "crates\nh-app\resources\aria2c.exe"
+$engine = Join-Path $root "crates\night-app\resources\aria2c.exe"
 $friendlyPath = Join-Path $root "data\option-friendly.json"
 $outPath = Join-Path $root "data\aria2-options.json"
 

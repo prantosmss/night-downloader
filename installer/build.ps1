@@ -9,15 +9,15 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-# Windows file versions are numeric, so 0.6.0-alpha becomes 0.6.0.0. The
+# Windows file versions are numeric, so 0.7.0-alpha becomes 0.7.0.0. The
 # setup keeps the alpha label in AppVersion; this number is for Explorer.
 $numbers = @((($version -split '[-+]')[0]).Split('.') | ForEach-Object { [int]$_ })
 while ($numbers.Count -lt 4) { $numbers += 0 }
 $fileVersion = (($numbers[0..3] | ForEach-Object { [Math]::Min(65535, [Math]::Max(0, $_)) }) -join '.')
 $dist = Join-Path $root "dist"
-$stage = Join-Path $dist "NH-Downloader-$version"
-$stableSetup = Join-Path $dist "NH-Downloader-Setup.exe"
-$stableZip = Join-Path $dist "NH-Downloader.zip"
+$stage = Join-Path $dist "Night-Downloader-$version"
+$stableSetup = Join-Path $dist "Night-Downloader-Setup.exe"
+$stableZip = Join-Path $dist "Night-Downloader.zip"
 $hashFile = Join-Path $dist "SHA256SUMS.txt"
 $sevenZip = Get-Command 7z -ErrorAction SilentlyContinue
 
@@ -42,7 +42,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
     }
     Step "Building release"
-    cmd /c "cargo build --release -p nh-app -p nh-host 2>&1"
+    cmd /c "cargo build --release -p night-app -p night-host 2>&1"
     if ($LASTEXITCODE -ne 0) { throw "Build failed." }
 } finally {
     Pop-Location
@@ -59,11 +59,14 @@ foreach ($stale in @($stableSetup, $stableZip, $hashFile)) {
 }
 
 $release = Join-Path $root "target\release"
-foreach ($file in @("nh-downloader.exe", "nh-host.exe")) {
+foreach ($file in @("night-downloader.exe", "night-host.exe")) {
     Copy-Into (Join-Path $release $file) $stage
 }
-Copy-Into (Join-Path $root "crates\nh-app\resources\aria2c.exe") $stage
-Copy-Into (Join-Path $root "crates\nh-app\resources\COPYING") (Join-Path $stage "aria2-COPYING.txt")
+Copy-Into (Join-Path $root "crates\night-app\resources\aria2c.exe") $stage
+Copy-Into (Join-Path $root "crates\night-app\resources\COPYING") (Join-Path $stage "aria2-COPYING.txt")
+# The setup uses this shared script for the one-time Chrome offer. The app
+# embeds the same file, so the two paths cannot drift apart.
+Copy-Into (Join-Path $root "tools\install-extension.ps1") $stage
 
 foreach ($file in @("Install.cmd", "install.vbs", "install.ps1", "uninstall.ps1", "progress.ps1", "README.txt")) {
     Copy-Into (Join-Path $PSScriptRoot $file) $stage
@@ -85,12 +88,12 @@ Copy-Item (Join-Path $browser "manifest.firefox.json") (Join-Path $firefox "mani
 Remove-Item (Join-Path $firefox "manifest.firefox.json") -ErrorAction SilentlyContinue
 
 Step "Packing ZIP"
-$zip = Join-Path $dist "NH-Downloader-$version.zip"
+$zip = Join-Path $dist "Night-Downloader-$version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 if ($sevenZip) {
     Push-Location $dist
     try {
-        & $sevenZip.Source a -tzip -mx=9 $zip "NH-Downloader-$version\*" | Out-Null
+        & $sevenZip.Source a -tzip -mx=9 $zip "Night-Downloader-$version\*" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "ZIP packing failed." }
     } finally {
         Pop-Location
@@ -102,7 +105,7 @@ Copy-Item $zip $stableZip -Force
 
 if (-not $SkipSetup) {
     Step "Packing setup"
-    $setup = Join-Path $dist "NH-Downloader-$version-Setup.exe"
+    $setup = Join-Path $dist "Night-Downloader-$version-Setup.exe"
     if (Test-Path $setup) { Remove-Item $setup -Force }
 
     if (-not $ISCC) {
@@ -121,7 +124,7 @@ if (-not $SkipSetup) {
         throw "Inno Setup 6 is required to build the setup. Install it, or pass -ISCC with the path to ISCC.exe."
     }
 
-    & $ISCC "/DAppVersion=$version" "/DVersionInfoVersion=$fileVersion" "/DStageDir=$stage" (Join-Path $PSScriptRoot "nh-downloader.iss")
+    & $ISCC "/DAppVersion=$version" "/DVersionInfoVersion=$fileVersion" "/DStageDir=$stage" (Join-Path $PSScriptRoot "night-downloader.iss")
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setup)) {
         throw "Setup packing failed. The ZIP is still available."
     }
@@ -132,7 +135,7 @@ Step "Results"
 $results = @()
 $results += Get-Item $zip
 $results += Get-Item $stableZip
-$versionedSetup = Join-Path $dist "NH-Downloader-$version-Setup.exe"
+$versionedSetup = Join-Path $dist "Night-Downloader-$version-Setup.exe"
 if (Test-Path $versionedSetup) { $results += Get-Item $versionedSetup }
 if (Test-Path $stableSetup) { $results += Get-Item $stableSetup }
 $results = @($results | Sort-Object Name -Unique)

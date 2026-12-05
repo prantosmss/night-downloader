@@ -1,31 +1,31 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/nh-downloader-mark-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/nh-downloader-mark-light.svg">
-  <img src="assets/nh-downloader-mark-dark.svg" width="88" height="88" alt="NH Downloader logo">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/night-downloader-mark-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/night-downloader-mark-light.svg">
+  <img src="assets/night-downloader-mark-dark.svg" width="88" height="88" alt="Night Downloader logo">
 </picture>
 
-# NH Downloader
+# Night Downloader
 
 **A download manager that cares about you**
 
 A lightweight Windows download manager with pause and resume, tidy folders, browser handover, and plain-English settings. No account, no telemetry, and nothing to configure before your first file.
 
-[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fprantosmss.github.io%2FNH-Downloader%2Flatest.json&query=%24.version&label=version&style=flat-square&color=303030)](https://github.com/prantosmss/NH-Downloader/releases)
-[![Installer](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fprantosmss.github.io%2FNH-Downloader%2Flatest.json&query=%24.installer.sizeLabel&label=installer&style=flat-square&color=303030)](https://github.com/prantosmss/NH-Downloader/releases/latest)
+[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fprantosmss.github.io%2Fnight-downloader%2Flatest.json&query=%24.version&label=version&style=flat-square&color=303030)](https://github.com/prantosmss/night-downloader/releases)
+[![Installer](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fprantosmss.github.io%2Fnight-downloader%2Flatest.json&query=%24.installer.sizeLabel&label=installer&style=flat-square&color=303030)](https://github.com/prantosmss/night-downloader/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-303030?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-Apache--2.0-303030?style=flat-square)](LICENSE)
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%2011%20setup-303030?style=flat-square&labelColor=080808)](https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%2011%20setup-303030?style=flat-square&labelColor=080808)](https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe)
 
-[Live site](https://prantosmss.github.io/NH-Downloader/) · [Download](https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe) · [Release notes](https://github.com/prantosmss/NH-Downloader/releases) · [Report a bug](https://github.com/prantosmss/NH-Downloader/issues/new)
+[Live site](https://prantosmss.github.io/night-downloader/) · [Download](https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe) · [Release notes](https://github.com/prantosmss/night-downloader/releases) · [Report a bug](https://github.com/prantosmss/night-downloader/issues/new)
 
-<a href="docs/screenshots/01-downloads-dark.png"><img src="docs/screenshots/01-downloads-dark.png" alt="NH Downloader's downloads screen, showing six files in different states, including a Bengali file name." width="100%"></a>
+<a href="docs/screenshots/01-downloads-dark.png"><img src="docs/screenshots/01-downloads-dark.png" alt="Night Downloader's downloads screen, showing six files in different states, including a Bengali file name." width="100%"></a>
 
 </div>
 
-## Why NH Downloader
+## Why Night Downloader
 
 - **See what is happening at a glance.** Every download shows one clear status, a live progress bar, speed, and time left — in the window or from the tray.
 - **Files land where they belong.** Documents, Music, Video, Programs, and Other each have their own folder, and the queue keeps everything moving in order.
@@ -45,11 +45,11 @@ A lightweight Windows download manager with pause and resume, tidy folders, brow
   <sub>Progress stays one click away in the tray.</sub>
 </p>
 
-<p align="center"><a href="https://prantosmss.github.io/NH-Downloader/#screenshots">See the screens, dark and light, on the website</a></p>
+<p align="center"><a href="https://prantosmss.github.io/night-downloader/#screenshots">See the screens, dark and light, on the website</a></p>
 
 ## Website
 
-The landing page lives in [`docs/`](docs/) and is published at **[prantosmss.github.io/NH-Downloader](https://prantosmss.github.io/NH-Downloader/)**. It is plain HTML, CSS, and a small amount of JavaScript, with no framework and no runtime build.
+The landing page lives in [`docs/`](docs/) and is published at **[prantosmss.github.io/night-downloader](https://prantosmss.github.io/night-downloader/)**. It is plain HTML, CSS, and a small amount of JavaScript, with no framework and no runtime build.
 
 The current version, installer size, release date, checksum, and release-notes link come from [`docs/latest.json`](docs/latest.json). The release workflow regenerates that file, and a separate Pages workflow deploys the site on every push to `main`. The committed copy is a bootstrap snapshot, so edit it through the generator rather than by hand:
 
@@ -71,7 +71,7 @@ To preview locally, serve the folder and open the printed address. Any static fi
 node tools/serve-docs.mjs
 ```
 
-The 404 page is available at `/NH-Downloader/404.html`, which mirrors the path GitHub Pages uses for the project site.
+The 404 page is available at `/night-downloader/404.html`, which mirrors the path GitHub Pages uses for the project site.
 
 ## Installation
 
@@ -81,8 +81,8 @@ Windows 11 x64. Windows 10 x64 has not been tested yet. macOS and Linux are not 
 
 ### Download for Windows
 
-1. Open the [latest release](https://github.com/prantosmss/NH-Downloader/releases/latest).
-2. Download `NH-Downloader-Setup.exe` for a per-user install (no administrator prompt), or `NH-Downloader.zip` for the portable build.
+1. Open the [latest release](https://github.com/prantosmss/night-downloader/releases/latest).
+2. Download `Night-Downloader-Setup.exe` for a per-user install (no administrator prompt), or `Night-Downloader.zip` for the portable build.
 3. Run the setup, or extract the ZIP and run `Install.cmd`.
 
 The build is not code-signed yet, so Windows SmartScreen may ask for confirmation. Choose **More info** > **Run anyway** only when the file came from the official release. `SHA256SUMS.txt` covers every asset, and the website shows the current installer checksum.
@@ -93,16 +93,16 @@ You need Windows 11 x64, Rust stable, and PowerShell. The download component is 
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/fetch-engine.ps1
-cargo run -p nh-app
+cargo run -p night-app
 ```
 
 For an optimized build:
 
 ```powershell
-cargo build --release -p nh-app
+cargo build --release -p night-app
 ```
 
-The release binary is `target\release\nh-downloader.exe`. Put `aria2c.exe` beside it, or leave it in `crates\nh-app\resources\` during development. Set `NH_ENGINE_PATH` to override the location.
+The release binary is `target\release\night-downloader.exe`. Put `aria2c.exe` beside it, or leave it in `crates\night-app\resources\` during development. Set `NIGHT_ENGINE_PATH` to override the location.
 
 To build the installer and portable ZIP:
 
@@ -127,15 +127,15 @@ Verified with Rust 1.100.0 on Windows 11. This checkout uses the `x86_64-pc-wind
 1. **Add a link.** Press **Add link**, paste a URL, choose a category, and press **Add**. Nothing starts until you confirm.
 2. **Let it run.** Pause, resume, retry, or remove rows from the list. Close the window and the app keeps running in the tray.
 3. **Check progress from the tray.** Left-click the tray icon for the compact status popup, or right-click for the menu.
-4. **Hand over browser downloads (optional).** Open **Settings > Browser > Set up**, open a new tab in your browser, then load the add-on folder once. Chrome, Edge, and Brave use **Load unpacked**; Firefox uses **Load Temporary Add-on**. The dialog shows **Connected** when the add-on is ready.
+4. **Hand over browser downloads (optional).** Open **Settings > Browser > Set up**. On Chrome, choose **Set it up for me** and the app opens Chrome, turns on Developer mode, and adds the add-on for you. You can also do this during setup. Edge, Brave, and Firefox keep the few manual steps: the app opens the browser's add-on page and folder; use **Load unpacked** on Edge or Brave, and **Load Temporary Add-on** on Firefox. The dialog shows **Ready** or **Connected** when the add-on is working.
 
-The add-on is not in the browser stores yet. The one-time **Load unpacked** step is the browser's own security requirement, not a missing installer feature.
+The add-on is not in the browser stores yet. Chrome can add it for you; other browsers still need their own one-time step. That step is a browser security requirement, not a missing installer feature.
 
 ## Project structure
 
 ```text
-crates/nh-app/        Native app: UI, download model, engine supervisor, settings
-crates/nh-host/       Native messaging host used by the browser add-on
+crates/night-app/        Native app: UI, download model, engine supervisor, settings
+crates/night-host/       Native messaging host used by the browser add-on
 data/                 Generated option schema and reviewed friendly labels
 docs/                 Static landing page, release metadata, and screenshots
 extension/            Manifest V3 add-on for Chrome, Edge, Brave, and Firefox
@@ -151,7 +151,7 @@ assets/               Logo files
 | --- | --- |
 | App | Rust + Slint. One native UI process, no browser engine. |
 | Downloads | aria2 1.37.0, bundled and controlled over localhost JSON-RPC with a per-run secret. |
-| Browser add-on | Manifest V3 and native messaging through `nh-host`. |
+| Browser add-on | Manifest V3 and native messaging through `night-host`. |
 | Installer | Inno Setup 6, per-user, no administrator prompt. |
 | Fonts | Inter and JetBrains Mono, embedded under the SIL Open Font License. |
 | Website | Plain HTML, CSS, and JavaScript; release metadata generated into `docs/latest.json`. |
@@ -161,7 +161,7 @@ assets/               Logo files
 - [x] Native Slint shell, engine supervision, and a real download
 - [x] Download list, queue, categories, tray, close-to-tray, pause and resume
 - [x] Generated settings for every engine option, with search, Changed filter, reset, and restart banner
-- [x] Browser handover, native host, and guided add-on setup for Chrome, Edge, Brave, and Firefox
+- [x] Browser handover, native host, opt-in automatic Chrome add-on setup, and guided setup for Edge, Brave, and Firefox
 - [x] Per-user installer and portable ZIP
 - [x] Light theme, reduced motion, and the compact tray popup
 - [x] Plain-HTML landing page with generated release metadata and stable download links
@@ -187,11 +187,11 @@ The source code in this repository is released under the [Apache License 2.0](LI
 
 Bundled and third-party components keep their own licenses:
 
-- **aria2** is licensed under GPLv2. Its license ships as `aria2-COPYING.txt` in the installer and lives at [`crates/nh-app/resources/COPYING`](crates/nh-app/resources/COPYING).
+- **aria2** is licensed under GPLv2. Its license ships as `aria2-COPYING.txt` in the installer and lives at [`crates/night-app/resources/COPYING`](crates/night-app/resources/COPYING).
 - **Slint** is used under its own license. Slint's license choice for the first stable release is still being confirmed; see the [Slint pricing and license options](https://slint.dev/pricing).
-- **Inter** and **JetBrains Mono** are used under the SIL Open Font License. The license texts are in [`crates/nh-app/ui/fonts/`](crates/nh-app/ui/fonts/).
+- **Inter** and **JetBrains Mono** are used under the SIL Open Font License. The license texts are in [`crates/night-app/ui/fonts/`](crates/night-app/ui/fonts/).
 
-NH Downloader is not affiliated with aria2, Slint, or the browser vendors.
+Night Downloader is not affiliated with aria2, Slint, or the browser vendors.
 
 ## Acknowledgements
 

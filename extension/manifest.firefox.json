@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "NH Downloader",
+  "name": "Night Downloader",
   "version": "0.1.0",
-  "description": "Send downloads to NH Downloader.",
+  "description": "Send downloads to Night Downloader.",
   "browser_specific_settings": {
     "gecko": {
-      "id": "nh-downloader@nh.app",
+      "id": "app@night.downloader",
       "strict_min_version": "115.0"
     }
   },
@@ -13,7 +13,7 @@
   "host_permissions": ["<all_urls>"],
   "background": { "scripts": ["browser-api.js", "settings.js", "background.js"] },
   "action": {
-    "default_title": "NH Downloader",
+    "default_title": "Night Downloader",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

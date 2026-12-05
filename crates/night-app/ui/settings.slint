@@ -1,0 +1,930 @@
+// Generated settings screen. Six groups, one card, one row shape for every
+// option. Advanced wording only appears when the switch is on.
+import { Theme } from "tokens.slint";
+import {
+    SectionLabel, SecondaryButton, Chip, Toggle, TextField, Banner, EmptyState,
+    ListItem, Glyph, IconButton, StatusPill, Scrollbar, HScrollbar, TooltipBubble,
+    NumberField, PathField, SegmentedControl, ChoiceList
+} from "components.slint";
+import { SettingRow, GroupRow } from "types.slint";
+
+component BackLink inherits Rectangle {
+    in property <string> label: "← Downloads";
+    callback clicked;
+    height: Theme.height-compact;
+    width: back-text.preferred-width + Theme.space-3;
+    border-radius: Theme.radius-control;
+    background: touch.has-hover ? Theme.hover : transparent;
+
+    back-text := Text {
+        x: Theme.space-2;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.label;
+        color: touch.has-hover ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: "Back to downloads";
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Tag inherits Rectangle {
+    in property <string> label;
+    in property <string> tooltip: "";
+    height: 22px;
+    width: tag-text.preferred-width + Theme.space-2 + Theme.space-1;
+    border-radius: Theme.radius-control;
+    background: transparent;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    tag-text := Text {
+        x: Theme.space-1;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-micro;
+        font-weight: Theme.weight-medium;
+        vertical-alignment: center;
+    }
+    if root.tooltip != "" : Tooltip {
+        TooltipBubble { label: root.tooltip; }
+    }
+}
+
+component QuietLink inherits Rectangle {
+    in property <string> label;
+    in property <string> tooltip;
+    callback clicked;
+    height: 28px;
+    width: 52px;
+    border-radius: Theme.radius-control;
+    background: touch.has-hover ? Theme.hover : transparent;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: touch.has-hover ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: Theme.weight-medium;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Tooltip {
+        TooltipBubble { label: root.tooltip; }
+    }
+}
+
+component SettingControl inherits Rectangle {
+    in property <SettingRow> data;
+    callback change(string, string);
+    callback commit(string, string);
+    callback reset(string);
+    callback action(string);
+    callback browse(string);
+
+    height: control.preferred-height;
+    width: control.preferred-width;
+    background: transparent;
+
+    control := VerticalLayout {
+        spacing: Theme.space-1;
+
+        if data.kind == 0 : Toggle {
+            checked: data.value == "true";
+            label: data.label;
+            toggled(value) => { root.commit(data.name, value ? "true" : "false"); }
+        }
+
+        if data.kind == 1 : TextField {
+            width: 300px;
+            value: data.value;
+            placeholder: data.placeholder;
+            invalid: data.error != "";
+            edited(value) => { root.change(data.name, value); }
+            committed(value) => { root.commit(data.name, value); }
+        }
+
+        if data.kind == 2 && !data.advanced : SegmentedControl {
+            width: data.name == "app.if-file-exists" ? 360px : 300px;
+            choices: data.choices;
+            values: data.choice-values;
+            value: data.value;
+            changed(value) => { root.commit(data.name, value); }
+        }
+        if data.kind == 2 && data.advanced : ChoiceList {
+            choices: data.choices;
+            values: data.choice-values;
+            value: data.value;
+            changed(value) => { root.commit(data.name, value); }
+        }
+
+        if data.kind == 5 : NumberField {
+            width: 200px;
+            value: data.value;
+            placeholder: data.placeholder;
+            unit: data.unit;
+            min: data.min;
+            max: data.max;
+            step: data.step;
+            invalid: data.error != "";
+            edited(value) => { root.change(data.name, value); }
+            committed(value) => { root.commit(data.name, value); }
+        }
+
+        if data.kind == 6 : PathField {
+            width: 380px;
+            value: data.value;
+            full: data.full-value;
+            placeholder: data.placeholder;
+            invalid: data.error != "";
+            browse => { root.browse(data.name); }
+        }
+
+        if data.kind == 7 : HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: end;
+
+            Toggle {
+                checked: data.toggle;
+                label: data.label;
+                toggled(value) => {
+                    root.commit(data.toggle-name, value ? "true" : "false");
+                }
+            }
+            if data.toggle : NumberField {
+                width: 200px;
+                value: data.value;
+                unit: data.unit;
+                min: data.min;
+                max: data.max;
+                step: data.step;
+                invalid: data.error != "";
+                edited(value) => { root.change(data.name, value); }
+                committed(value) => { root.commit(data.name, value); }
+            }
+            if !data.toggle : Text {
+                text: "No limit";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+            }
+        }
+
+        if data.kind == 8 : HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: end;
+
+            NumberField {
+                width: 180px;
+                value: data.value;
+                unit: data.unit;
+                min: data.min;
+                max: data.max;
+                step: data.step;
+                invalid: data.error != "";
+                edited(value) => { root.change(data.name, value); }
+                committed(value) => { root.commit(data.name, value); }
+            }
+            Text {
+                text: data.toggle-label;
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+            }
+            Toggle {
+                checked: data.toggle;
+                label: data.toggle-label;
+                toggled(value) => { root.commit(data.toggle-name, value ? "true" : "false"); }
+            }
+        }
+
+        if data.kind == 4 : SecondaryButton {
+            width: max(96px, action-text.preferred-width + Theme.space-4 * 2);
+            label: data.action-label;
+            clicked => { root.action(data.name); }
+
+            action-text := Text {
+                text: data.action-label;
+                visible: false;
+            }
+        }
+    }
+}
+
+component SettingInfo inherits VerticalLayout {
+    in property <SettingRow> data;
+    callback reset();
+    callback copy(string);
+
+    spacing: Theme.space-1;
+    alignment: center;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: start;
+
+        Text {
+            horizontal-stretch: 1;
+            text: data.label;
+            color: Theme.text;
+            font-family: Theme.sans;
+            font-size: Theme.size-label;
+            font-weight: Theme.weight-semibold;
+            wrap: word-wrap;
+        }
+        if data.advanced : Tag { label: "Advanced"; }
+        if data.restart : Tag {
+            label: "Needs restart";
+            tooltip: "This change applies the next time you open Night Downloader.";
+        }
+        QuietLink {
+            label: "Reset";
+            tooltip: "Default: " + data.default;
+            visible: data.changed;
+            clicked => { root.reset(); }
+        }
+    }
+
+    Text {
+        text: data.description;
+        color: Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: Theme.weight-medium;
+        wrap: word-wrap;
+    }
+
+    if data.advanced && data.technical != "" : HorizontalLayout {
+        spacing: Theme.space-1;
+        alignment: start;
+
+        Text {
+            horizontal-stretch: 1;
+            text: data.technical;
+            color: Theme.text-3;
+            font-family: Theme.mono;
+            font-size: Theme.size-micro;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: "copy";
+            label: "Copy option name";
+            quiet: true;
+            clicked => { root.copy(data.technical); }
+        }
+    }
+
+    if data.hint != "" : Text {
+        text: data.hint;
+        color: Theme.text-3;
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: Theme.weight-medium;
+        wrap: word-wrap;
+    }
+
+    if data.error != "" : HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: start;
+
+        Glyph {
+            kind: "alert";
+            tint: Theme.danger;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: data.error;
+            color: Theme.danger;
+            font-family: Theme.sans;
+            font-size: Theme.size-small;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+        }
+    }
+
+    if data.caution : HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: start;
+
+        Glyph {
+            kind: "warning";
+            tint: Theme.warning;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: data.warning;
+            color: Theme.warning;
+            font-family: Theme.sans;
+            font-size: Theme.size-small;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component SettingItem inherits Rectangle {
+    in property <SettingRow> data;
+    callback change(string, string);
+    callback commit(string, string);
+    callback reset(string);
+    callback action(string);
+    callback browse(string);
+    callback copy(string);
+
+    height: data.kind == 3 ? 44px : max(64px, body.preferred-height);
+    background: transparent;
+
+    if data.kind == 3 : SectionLabel {
+        x: Theme.space-5;
+        width: parent.width - Theme.space-5 * 2;
+        height: parent.height;
+        text: data.label;
+        vertical-alignment: bottom;
+        y: -6px;
+    }
+
+    body := VerticalLayout {
+        visible: data.kind != 3;
+        width: parent.width;
+        padding-left: Theme.space-5;
+        padding-right: Theme.space-5;
+        padding-top: Theme.space-3;
+        padding-bottom: Theme.space-3;
+        spacing: Theme.space-1;
+
+        if root.width >= 620px : HorizontalLayout {
+            spacing: Theme.space-4;
+
+            SettingInfo {
+                horizontal-stretch: 1;
+                data: data;
+                reset => { root.reset(data.name); }
+                copy(name) => { root.copy(name); }
+            }
+
+            VerticalLayout {
+                width: control-wide.preferred-width;
+                alignment: center;
+                control-wide := SettingControl {
+                    data: data;
+                    change(name, value) => { root.change(name, value); }
+                    commit(name, value) => { root.commit(name, value); }
+                    reset(name) => { root.reset(name); }
+                    action(name) => { root.action(name); }
+                    browse(name) => { root.browse(name); }
+                }
+            }
+        }
+
+        if root.width < 620px : VerticalLayout {
+            SettingInfo {
+                data: data;
+                reset => { root.reset(data.name); }
+                copy(name) => { root.copy(name); }
+            }
+            HorizontalLayout {
+                padding-top: Theme.space-2;
+                alignment: end;
+                control-narrow := SettingControl {
+                    data: data;
+                    change(name, value) => { root.change(name, value); }
+                    commit(name, value) => { root.commit(name, value); }
+                    reset(name) => { root.reset(name); }
+                    action(name) => { root.action(name); }
+                    browse(name) => { root.browse(name); }
+                }
+            }
+        }
+    }
+
+    if data.kind != 3 : Rectangle {
+        x: Theme.space-5;
+        y: parent.height - 1px;
+        width: parent.width - Theme.space-5 * 2;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+component SettingsCard inherits Rectangle {
+    in property <[SettingRow]> rows;
+    in property <length> limit-height: 100000px;
+    callback change(string, string);
+    callback commit(string, string);
+    callback reset(string);
+    callback action(string);
+    callback browse(string);
+    callback copy(string);
+    callback clear-filters();
+
+    height: min(limit-height, root.rows.length == 0 ? 280px : list.preferred-height + 2px);
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    if root.rows.length == 0 : EmptyState {
+        icon: "search";
+        title: "No settings match";
+        message: "Try a different word or clear the filters.";
+        action-label: "Clear filters";
+        action => { root.clear-filters(); }
+    }
+
+    flick := Flickable {
+        visible: root.rows.length > 0;
+        width: parent.width - 8px;
+        height: parent.height;
+        content-width: self.width;
+        content-height: list.preferred-height;
+
+        list := VerticalLayout {
+            width: flick.content-width;
+            for row in root.rows : SettingItem {
+                data: row;
+                change(name, value) => { root.change(name, value); }
+                commit(name, value) => { root.commit(name, value); }
+                reset(name) => { root.reset(name); }
+                action(name) => { root.action(name); }
+                browse(name) => { root.browse(name); }
+                copy(name) => { root.copy(name); }
+            }
+        }
+    }
+
+    Scrollbar {
+        x: parent.width - 8px;
+        y: 4px;
+        height: parent.height - 8px;
+        content-height: flick.content-height;
+        view-height: flick.height;
+        content-y: flick.content-y;
+        visible: root.rows.length > 0;
+    }
+}
+
+component BrowserStatus inherits Rectangle {
+    // 0 = not set up, 1 = setting up, 2 = ready, 3 = not connected,
+    // 4 = couldn't set it up.
+    in property <int> state: 0;
+    property <bool> ready: root.state == 2;
+    property <bool> failed: root.state == 4;
+    property <bool> warning: root.state == 3 || root.state == 4;
+    width: 148px;
+    height: Theme.height-pill;
+    border-radius: Theme.radius-pill;
+    background: root.ready ? Theme.success-tint : (root.failed ? Theme.danger-tint : (root.state == 3 ? Theme.warning-tint : transparent));
+    border-width: 1px;
+    border-color: root.ready ? Theme.success-border : (root.failed ? Theme.danger-border : (root.state == 3 ? Theme.warning-border : Theme.border));
+
+    Glyph {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        kind: root.ready ? "check" : (root.failed ? "alert" : (root.state == 3 ? "warning" : (root.state == 1 ? "clock" : "info")));
+        tint: root.ready ? Theme.success : (root.failed ? Theme.danger : (root.state == 3 ? Theme.warning : Theme.text-2));
+    }
+    Text {
+        x: 32px;
+        width: parent.width - 40px;
+        height: parent.height;
+        text: root.state == 1 ? "Setting up\u{2026}" : (root.ready ? "Ready" : (root.failed ? "Couldn't set it up" : (root.state == 3 ? "Not connected" : "Not set up yet")));
+        color: root.ready ? Theme.success : (root.failed ? Theme.danger : (root.state == 3 ? Theme.warning : Theme.text-2));
+        font-family: Theme.sans;
+        font-size: Theme.size-small;
+        font-weight: Theme.weight-semibold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component BrowserCard inherits Rectangle {
+    in property <int> state: 0;
+    in property <bool> developer-mode: false;
+    callback setup;
+    property <string> detail: root.state == 2
+        ? (root.developer-mode ? "Developer mode: On \u{2014} needed for the Chrome add-on." : "")
+        : (root.state == 1
+            ? "Chrome will open for a few seconds."
+            : (root.state == 3
+                ? "Developer mode is off. Turn it on in Chrome to use the add-on."
+                : (root.state == 4
+                    ? "Try again, or follow the steps in Chrome."
+                    : "Set it up automatically in Chrome, or follow the steps yourself.")));
+    height: 112px;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding: Theme.space-5;
+        spacing: Theme.space-4;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: "Browser add-on";
+                color: Theme.text;
+                font-family: Theme.sans;
+                font-size: Theme.size-label;
+                font-weight: Theme.weight-semibold;
+            }
+            Text {
+                text: "Send downloads from Chrome straight to Night Downloader. Edge, Brave and Firefox work too.";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.detail;
+                color: Theme.text-3;
+                font-family: Theme.sans;
+                font-size: Theme.size-micro;
+                font-weight: Theme.weight-medium;
+                wrap: word-wrap;
+                visible: root.detail != "";
+            }
+        }
+        VerticalLayout {
+            width: 148px;
+            alignment: center;
+            BrowserStatus {
+                state: root.state;
+            }
+        }
+        VerticalLayout {
+            width: 96px;
+            alignment: center;
+            SecondaryButton {
+                label: root.state == 4 ? "Try again" : (root.state == 1 ? "Setting up\u{2026}" : "Set up");
+                active: root.state != 1;
+                clicked => { if (root.state != 1) { root.setup(); } }
+            }
+        }
+    }
+}
+
+component SettingsToolbar inherits Rectangle {
+    in property <int> changed-count: 0;
+    in property <bool> changed-only;
+    in property <bool> advanced;
+    callback changed-toggled(bool);
+    callback advanced-toggled(bool);
+    height: Theme.height-control;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Chip {
+            width: 136px;
+            label: "Changed";
+            count: root.changed-count;
+            selected: root.changed-only;
+            clicked => { root.changed-toggled(!root.changed-only); }
+        }
+        Rectangle { horizontal-stretch: 1; background: transparent; }
+        Text {
+            text: "Show advanced settings";
+            color: Theme.text-2;
+            font-family: Theme.sans;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+        }
+        Toggle {
+            checked: root.advanced;
+            label: "Show advanced settings";
+            toggled(value) => { root.advanced-toggled(value); }
+        }
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    in property <[SettingRow]> rows;
+    in property <[GroupRow]> groups;
+    in property <int> selected-group: 0;
+    in property <string> search;
+    in property <int> changed-count: 0;
+    in property <bool> changed-only;
+    in property <bool> advanced;
+    in property <bool> restart-needed;
+    in property <int> browser-state: 0;
+    in property <bool> browser-developer-mode: false;
+    in property <bool> show-browser-card;
+    in property <bool> advanced-view;
+    in property <bool> saved;
+    in property <bool> show-saved;
+
+    callback back-clicked();
+    callback group-clicked(int);
+    callback search-edited(string);
+    callback changed-toggled(bool);
+    callback advanced-toggled(bool);
+    callback setting-changed(string, string);
+    callback setting-committed(string, string);
+    callback setting-reset(string);
+    callback setting-action(string);
+    callback setting-browse(string);
+    callback setting-copy(string);
+    callback clear-filters();
+    callback restart-now();
+
+    background: transparent;
+
+    property <length> page-width: min(root.width - (root.width < 700px ? Theme.space-6 : Theme.space-6 * 2), 1040px);
+
+    screen-focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.back-clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+
+    page := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: root.page-width;
+        height: parent.height;
+        background: transparent;
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-top: Theme.space-5;
+            padding-bottom: Theme.space-5;
+            spacing: Theme.space-4;
+
+            HorizontalLayout {
+                alignment: space-between;
+
+                BackLink {
+                    clicked => { root.back-clicked(); }
+                }
+                saved-row := HorizontalLayout {
+                    spacing: Theme.space-1;
+                    alignment: end;
+                    opacity: root.saved && root.show-saved ? 1 : 0;
+                    animate opacity {
+                        duration: Theme.motion ? Theme.motion-fast : 0ms;
+                        easing: ease-out;
+                    }
+
+                    Glyph {
+                        kind: "check";
+                        tint: Theme.success;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: "Saved";
+                        color: Theme.text-2;
+                        font-family: Theme.sans;
+                        font-size: Theme.size-small;
+                        font-weight: Theme.weight-medium;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: Theme.space-4;
+
+                VerticalLayout {
+                    spacing: Theme.space-1;
+                    Text {
+                        text: "Settings";
+                        color: Theme.text;
+                        font-family: Theme.sans;
+                        font-size: Theme.size-hero;
+                        font-weight: Theme.weight-bold;
+                    }
+                    Text {
+                        text: "Changes save as you go.";
+                        color: Theme.text-2;
+                        font-family: Theme.sans;
+                        font-size: Theme.size-small;
+                        font-weight: Theme.weight-medium;
+                    }
+                }
+                VerticalLayout {
+                    width: 340px;
+                    alignment: center;
+                    TextField {
+                        value: root.search;
+                        placeholder: "Search settings";
+                        edited(value) => { root.search-edited(value); }
+                        committed(value) => { root.search-edited(value); }
+                    }
+                }
+            }
+
+            if root.restart-needed : Banner {
+                tone: 1;
+                message: "Some changes apply the next time you open Night Downloader.";
+                action-label: "Restart now";
+                action => { root.restart-now(); }
+            }
+
+            if root.width >= 900px : HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: Theme.space-6;
+
+                VerticalLayout {
+                    width: 220px;
+                    spacing: Theme.space-1;
+                    for group[i] in root.groups : ListItem {
+                        label: group.name;
+                        count: group.count;
+                        selected: root.selected-group == i;
+                        clicked => { root.group-clicked(i); }
+                    }
+                    Rectangle { vertical-stretch: 1; background: transparent; }
+                }
+
+                content := Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+
+                    VerticalLayout {
+                        width: min(parent.width, 760px);
+                        height: parent.height;
+                        spacing: Theme.space-3;
+
+                        SettingsToolbar {
+                            changed-count: root.changed-count;
+                            changed-only: root.changed-only;
+                            advanced: root.advanced;
+                            changed-toggled(value) => { root.changed-toggled(value); }
+                            advanced-toggled(value) => { root.advanced-toggled(value); }
+                        }
+
+                        if root.advanced-view : Banner {
+                            tone: 1;
+                            message: "For experts. Changing these can slow down or break downloads.";
+                        }
+
+                        if root.show-browser-card : BrowserCard {
+                            state: root.browser-state;
+                            developer-mode: root.browser-developer-mode;
+                            setup => { root.setting-action("app.browser-extension"); }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+
+                            SettingsCard {
+                                width: parent.width;
+                                y: 0;
+                                limit-height: parent.height;
+                                rows: root.rows;
+                                change(name, value) => { root.setting-changed(name, value); }
+                                commit(name, value) => { root.setting-committed(name, value); }
+                                reset(name) => { root.setting-reset(name); }
+                                action(name) => { root.setting-action(name); }
+                                browse(name) => { root.setting-browse(name); }
+                                copy(name) => { root.setting-copy(name); }
+                                clear-filters => { root.clear-filters(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.width < 900px : VerticalLayout {
+                vertical-stretch: 1;
+                spacing: Theme.space-2;
+
+                Rectangle {
+                    height: 44px;
+                    background: transparent;
+
+                    groups-flick := Flickable {
+                        width: parent.width;
+                        height: 36px;
+                        content-width: compact-groups.preferred-width;
+                        content-height: self.height;
+
+                        compact-groups := HorizontalLayout {
+                            spacing: Theme.space-2;
+                            for group[i] in root.groups : Chip {
+                                label: group.name;
+                                count: group.count;
+                                selected: root.selected-group == i;
+                                clicked => { root.group-clicked(i); }
+                            }
+                        }
+                    }
+                    HScrollbar {
+                        width: parent.width;
+                        y: 36px;
+                        content-width: groups-flick.content-width;
+                        view-width: groups-flick.width;
+                        content-x: groups-flick.content-x;
+                    }
+                }
+
+                SettingsToolbar {
+                    changed-count: root.changed-count;
+                    changed-only: root.changed-only;
+                    advanced: root.advanced;
+                    changed-toggled(value) => { root.changed-toggled(value); }
+                    advanced-toggled(value) => { root.advanced-toggled(value); }
+                }
+
+                if root.advanced-view : Banner {
+                    tone: 1;
+                    message: "For experts. Changing these can slow down or break downloads.";
+                }
+
+                if root.show-browser-card : BrowserCard {
+                    state: root.browser-state;
+                    developer-mode: root.browser-developer-mode;
+                    setup => { root.setting-action("app.browser-extension"); }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: transparent;
+
+                    SettingsCard {
+                        width: parent.width;
+                        y: 0;
+                        limit-height: parent.height;
+                        rows: root.rows;
+                        change(name, value) => { root.setting-changed(name, value); }
+                        commit(name, value) => { root.setting-committed(name, value); }
+                        reset(name) => { root.setting-reset(name); }
+                        action(name) => { root.setting-action(name); }
+                        browse(name) => { root.setting-browse(name); }
+                        copy(name) => { root.setting-copy(name); }
+                        clear-filters => { root.clear-filters(); }
+                    }
+                }
+            }
+        }
+    }
+}

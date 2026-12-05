@@ -1,4 +1,4 @@
-/* NH Downloader landing page.
+/* Night Downloader landing page.
    Colours, radii, spacing, control heights, type sizes, weights, motion and
    fonts come from assets/tokens.css, generated from the app's tokens.slint.
    Site-only measurements live here on the same 4px rhythm. */
@@ -50,9 +50,9 @@ body {
   margin: 0;
   min-width: 320px;
   overflow-x: clip;
-  background: var(--nh-bg);
-  color: var(--nh-text);
-  font-family: var(--nh-sans), "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--night-bg);
+  color: var(--night-text);
+  font-family: var(--night-sans), "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: var(--site-body);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -60,8 +60,8 @@ body {
 }
 
 ::selection {
-  background: var(--nh-text);
-  color: var(--nh-bg);
+  background: var(--night-text);
+  color: var(--night-bg);
 }
 
 img,
@@ -88,7 +88,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--nh-text);
+  outline: 2px solid var(--night-text);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -104,7 +104,7 @@ figure {
 h1,
 h2,
 h3 {
-  font-weight: var(--nh-weight-bold);
+  font-weight: var(--night-weight-bold);
   text-wrap: balance;
 }
 
@@ -137,11 +137,11 @@ p {
   left: 16px;
   z-index: 100;
   padding: 10px 14px;
-  border-radius: var(--nh-radius-control);
-  background: var(--nh-text);
-  color: var(--nh-bg);
+  border-radius: var(--night-radius-control);
+  background: var(--night-text);
+  color: var(--night-bg);
   font-size: var(--site-small);
-  font-weight: var(--nh-weight-semibold);
+  font-weight: var(--night-weight-semibold);
   text-decoration: none;
 }
 
@@ -154,10 +154,10 @@ p {
   align-items: center;
   gap: 8px;
   margin: 0 0 12px;
-  color: var(--nh-text-3);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-3);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
-  font-weight: var(--nh-weight-medium);
+  font-weight: var(--night-weight-medium);
   letter-spacing: 0.08em;
   line-height: 1.4;
   text-transform: uppercase;
@@ -169,8 +169,8 @@ p {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: var(--nh-bg);
-  border-bottom: 1px solid var(--nh-border);
+  background: var(--night-bg);
+  border-bottom: 1px solid var(--night-border);
 }
 
 .header-inner {
@@ -218,9 +218,9 @@ p {
 }
 
 .brand-name {
-  color: var(--nh-text);
-  font-size: var(--nh-size-label);
-  font-weight: var(--nh-weight-semibold);
+  color: var(--night-text);
+  font-size: var(--night-size-label);
+  font-weight: var(--night-weight-semibold);
   letter-spacing: -0.01em;
 }
 
@@ -234,20 +234,20 @@ p {
 .site-nav a {
   display: inline-flex;
   align-items: center;
-  min-height: var(--nh-height-control);
+  min-height: var(--night-height-control);
   padding: 0 12px;
-  border-radius: var(--nh-radius-control);
-  color: var(--nh-text-2);
+  border-radius: var(--night-radius-control);
+  color: var(--night-text-2);
   font-size: var(--site-small);
-  font-weight: var(--nh-weight-medium);
+  font-weight: var(--night-weight-medium);
   text-decoration: none;
-  transition: color var(--nh-motion-fast) var(--site-ease),
-    background-color var(--nh-motion-fast) var(--site-ease);
+  transition: color var(--night-motion-fast) var(--site-ease),
+    background-color var(--night-motion-fast) var(--site-ease);
 }
 
 .site-nav a:hover {
-  background: var(--nh-surface);
-  color: var(--nh-text);
+  background: var(--night-surface);
+  color: var(--night-text);
 }
 
 .header-actions {
@@ -261,44 +261,44 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: var(--nh-height-control);
+  min-height: var(--night-height-control);
   padding: 0 10px;
-  border-radius: var(--nh-radius-control);
-  color: var(--nh-text-2);
+  border-radius: var(--night-radius-control);
+  color: var(--night-text-2);
   font-size: var(--site-small);
-  font-weight: var(--nh-weight-medium);
+  font-weight: var(--night-weight-medium);
   text-decoration: none;
-  transition: color var(--nh-motion-fast) var(--site-ease),
-    background-color var(--nh-motion-fast) var(--site-ease);
+  transition: color var(--night-motion-fast) var(--site-ease),
+    background-color var(--night-motion-fast) var(--site-ease);
 }
 
 .header-github:hover {
-  background: var(--nh-surface);
-  color: var(--nh-text);
+  background: var(--night-surface);
+  color: var(--night-text);
 }
 
 .theme-toggle,
 .nav-toggle {
   display: grid;
   place-items: center;
-  width: var(--nh-height-control);
-  height: var(--nh-height-control);
+  width: var(--night-height-control);
+  height: var(--night-height-control);
   padding: 0;
-  border: 1px solid var(--nh-border);
-  border-radius: var(--nh-radius-control);
+  border: 1px solid var(--night-border);
+  border-radius: var(--night-radius-control);
   background: transparent;
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   cursor: pointer;
-  transition: color var(--nh-motion-fast) var(--site-ease),
-    border-color var(--nh-motion-fast) var(--site-ease),
-    background-color var(--nh-motion-fast) var(--site-ease);
+  transition: color var(--night-motion-fast) var(--site-ease),
+    border-color var(--night-motion-fast) var(--site-ease),
+    background-color var(--night-motion-fast) var(--site-ease);
 }
 
 .theme-toggle:hover,
 .nav-toggle:hover {
-  border-color: var(--nh-text-3);
-  background: var(--nh-surface);
-  color: var(--nh-text);
+  border-color: var(--night-text-3);
+  background: var(--night-surface);
+  color: var(--night-text);
 }
 
 .theme-sun {
@@ -355,21 +355,21 @@ html:not(.js) .nav-toggle {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: var(--nh-height-control);
+  min-height: var(--night-height-control);
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: var(--nh-radius-control);
+  border-radius: var(--night-radius-control);
   font-size: var(--site-small);
-  font-weight: var(--nh-weight-semibold);
+  font-weight: var(--night-weight-semibold);
   line-height: 1;
   text-align: center;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--nh-motion-fast) var(--site-ease),
-    border-color var(--nh-motion-fast) var(--site-ease),
-    color var(--nh-motion-fast) var(--site-ease),
-    opacity var(--nh-motion-fast) var(--site-ease);
+  transition: background-color var(--night-motion-fast) var(--site-ease),
+    border-color var(--night-motion-fast) var(--site-ease),
+    color var(--night-motion-fast) var(--site-ease),
+    opacity var(--night-motion-fast) var(--site-ease);
 }
 
 .btn-lg {
@@ -377,9 +377,9 @@ html:not(.js) .nav-toggle {
 }
 
 .btn-primary {
-  border-color: var(--nh-primary-bg);
-  background: var(--nh-primary-bg);
-  color: var(--nh-primary-fg);
+  border-color: var(--night-primary-bg);
+  background: var(--night-primary-bg);
+  color: var(--night-primary-fg);
 }
 
 .btn-primary:hover {
@@ -391,14 +391,14 @@ html:not(.js) .nav-toggle {
 }
 
 .btn-secondary {
-  border-color: var(--nh-border);
+  border-color: var(--night-border);
   background: transparent;
-  color: var(--nh-text);
+  color: var(--night-text);
 }
 
 .btn-secondary:hover {
-  border-color: var(--nh-text-3);
-  background: var(--nh-surface);
+  border-color: var(--night-text-3);
+  background: var(--night-surface);
 }
 
 .header-download {
@@ -410,9 +410,9 @@ html:not(.js) .nav-toggle {
   align-items: center;
   gap: 6px;
   min-height: 32px;
-  color: var(--nh-text);
+  color: var(--night-text);
   font-size: var(--site-small);
-  font-weight: var(--nh-weight-semibold);
+  font-weight: var(--night-weight-semibold);
   text-underline-offset: 4px;
 }
 
@@ -424,7 +424,7 @@ html:not(.js) .nav-toggle {
 
 .hero {
   padding: clamp(48px, 6vw, 80px) 0 clamp(48px, 6vw, 72px);
-  border-bottom: 1px solid var(--nh-border);
+  border-bottom: 1px solid var(--night-border);
 }
 
 .hero-grid {
@@ -444,7 +444,7 @@ html:not(.js) .nav-toggle {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--nh-warning);
+  background: var(--night-warning);
 }
 
 .status-dot::after {
@@ -452,13 +452,13 @@ html:not(.js) .nav-toggle {
   position: absolute;
   inset: -4px;
   border-radius: 50%;
-  background: var(--nh-warning-tint);
+  background: var(--night-warning-tint);
 }
 
 .hero h1 {
-  color: var(--nh-text);
+  color: var(--night-text);
   font-size: var(--site-h1);
-  font-weight: var(--nh-weight-bold);
+  font-weight: var(--night-weight-bold);
   letter-spacing: -0.045em;
   line-height: 1.02;
 }
@@ -470,7 +470,7 @@ html:not(.js) .nav-toggle {
 .hero-lede {
   max-width: 52ch;
   margin: 24px 0 28px;
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   font-size: var(--site-lede);
   line-height: 1.66;
 }
@@ -484,18 +484,18 @@ html:not(.js) .nav-toggle {
 
 .hero-meta {
   margin: 16px 0 0;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-small);
   line-height: 1.6;
 }
 
 .hero-meta a {
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   text-underline-offset: 3px;
 }
 
 .hero-meta a:hover {
-  color: var(--nh-text);
+  color: var(--night-text);
 }
 
 .hero-figure {
@@ -504,29 +504,29 @@ html:not(.js) .nav-toggle {
 
 .shot-frame {
   display: block;
-  border: 1px solid var(--nh-border);
-  border-radius: var(--nh-radius-card);
-  background: var(--nh-bg);
+  border: 1px solid var(--night-border);
+  border-radius: var(--night-radius-card);
+  background: var(--night-bg);
   overflow: hidden;
-  transition: border-color var(--nh-motion-fast) var(--site-ease);
+  transition: border-color var(--night-motion-fast) var(--site-ease);
 }
 
 .shot-frame:hover {
-  border-color: var(--nh-text-3);
+  border-color: var(--night-text-3);
 }
 
 .shot-frame img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: calc(var(--nh-radius-card) - 1px);
+  border-radius: calc(var(--night-radius-card) - 1px);
 }
 
 .hero-figure figcaption,
 .benefit-figure figcaption,
 .showcase figcaption {
   margin-top: 12px;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-small);
   line-height: 1.55;
 }
@@ -534,7 +534,7 @@ html:not(.js) .nav-toggle {
 /* ---------- Trust strip ---------- */
 
 .trust {
-  border-bottom: 1px solid var(--nh-border);
+  border-bottom: 1px solid var(--night-border);
 }
 
 .trust-list {
@@ -551,10 +551,10 @@ html:not(.js) .nav-toggle {
   gap: 8px;
   min-height: 56px;
   padding: 0 16px;
-  border-left: 1px solid var(--nh-border);
-  color: var(--nh-text-2);
+  border-left: 1px solid var(--night-border);
+  color: var(--night-text-2);
   font-size: var(--site-small);
-  font-weight: var(--nh-weight-medium);
+  font-weight: var(--night-weight-medium);
 }
 
 .trust-list li:first-child {
@@ -564,18 +564,18 @@ html:not(.js) .nav-toggle {
 
 .trust-list svg {
   flex: 0 0 auto;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
 }
 
 /* ---------- Sections ---------- */
 
 .section {
   padding: var(--site-section) 0;
-  border-bottom: 1px solid var(--nh-border);
+  border-bottom: 1px solid var(--night-border);
 }
 
 .section-tint {
-  background: var(--nh-surface);
+  background: var(--night-surface);
 }
 
 .section-head {
@@ -593,9 +593,9 @@ html:not(.js) .nav-toggle {
 
 .section-head h2 {
   max-width: 17ch;
-  color: var(--nh-text);
+  color: var(--night-text);
   font-size: var(--site-h2);
-  font-weight: var(--nh-weight-bold);
+  font-weight: var(--night-weight-bold);
   letter-spacing: -0.04em;
   line-height: 1.06;
 }
@@ -604,7 +604,7 @@ html:not(.js) .nav-toggle {
   justify-self: end;
   max-width: 46ch;
   margin: 0 0 4px;
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   font-size: var(--site-lede);
   line-height: 1.65;
 }
@@ -642,18 +642,18 @@ html:not(.js) .nav-toggle {
 
 .benefit-index {
   margin: 0 0 12px;
-  color: var(--nh-text-3);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-3);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
-  font-weight: var(--nh-weight-medium);
+  font-weight: var(--night-weight-medium);
   letter-spacing: 0.06em;
 }
 
 .benefit h3 {
   margin: 0 0 12px;
-  color: var(--nh-text);
+  color: var(--night-text);
   font-size: var(--site-h3);
-  font-weight: var(--nh-weight-semibold);
+  font-weight: var(--night-weight-semibold);
   letter-spacing: -0.025em;
   line-height: 1.2;
 }
@@ -661,7 +661,7 @@ html:not(.js) .nav-toggle {
 .benefit-copy p:not(.benefit-index) {
   max-width: 52ch;
   margin: 0 0 16px;
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   font-size: var(--site-body);
   line-height: 1.68;
 }
@@ -693,7 +693,7 @@ html:not(.js) .nav-toggle {
 
 .showcase-note {
   margin-top: 20px;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-small);
   text-align: center;
 }
@@ -702,11 +702,11 @@ html:not(.js) .nav-toggle {
 
 .faq-list {
   max-width: 760px;
-  border-top: 1px solid var(--nh-border);
+  border-top: 1px solid var(--night-border);
 }
 
 .faq-list details {
-  border-bottom: 1px solid var(--nh-border);
+  border-bottom: 1px solid var(--night-border);
 }
 
 .faq-list summary {
@@ -716,9 +716,9 @@ html:not(.js) .nav-toggle {
   gap: 24px;
   min-height: 64px;
   padding: 20px 0;
-  color: var(--nh-text);
+  color: var(--night-text);
   font-size: 1.0625rem;
-  font-weight: var(--nh-weight-semibold);
+  font-weight: var(--night-weight-semibold);
   letter-spacing: -0.01em;
   line-height: 1.4;
   list-style: none;
@@ -732,8 +732,8 @@ html:not(.js) .nav-toggle {
 .faq-list summary::after {
   content: "+";
   flex: 0 0 auto;
-  color: var(--nh-text-3);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-3);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: 18px;
   font-weight: 400;
   line-height: 1;
@@ -744,14 +744,14 @@ html:not(.js) .nav-toggle {
 }
 
 .faq-list summary:hover {
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
 }
 
 .faq-list details p {
   max-width: 68ch;
   margin: 0 0 24px;
-  color: var(--nh-text-2);
-  font-size: var(--nh-size-label);
+  color: var(--night-text-2);
+  font-size: var(--night-size-label);
   line-height: 1.7;
 }
 
@@ -768,9 +768,9 @@ html:not(.js) .nav-toggle {
   max-width: 1000px;
   margin-inline: auto;
   padding: clamp(40px, 6vw, 64px) clamp(24px, 5vw, 56px);
-  border: 1px solid var(--nh-border);
-  border-radius: var(--nh-radius-dialog);
-  background: var(--nh-surface);
+  border: 1px solid var(--night-border);
+  border-radius: var(--night-radius-dialog);
+  background: var(--night-surface);
   text-align: center;
 }
 
@@ -789,7 +789,7 @@ html:not(.js) .nav-toggle {
 .cta-lede {
   max-width: 52ch;
   margin: 0 0 28px;
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   font-size: var(--site-lede);
   line-height: 1.65;
 }
@@ -801,7 +801,7 @@ html:not(.js) .nav-toggle {
 .release-fallback,
 .release-details {
   margin-top: 24px;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-small);
   line-height: 1.7;
 }
@@ -809,14 +809,14 @@ html:not(.js) .nav-toggle {
 .release-fallback a,
 .release-line a,
 .portable a {
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   text-underline-offset: 3px;
 }
 
 .release-fallback a:hover,
 .release-line a:hover,
 .portable a:hover {
-  color: var(--nh-text);
+  color: var(--night-text);
 }
 
 .release-line {
@@ -828,17 +828,17 @@ html:not(.js) .nav-toggle {
 }
 
 .release-line strong {
-  color: var(--nh-text-2);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-2);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
-  font-weight: var(--nh-weight-medium);
+  font-weight: var(--night-weight-medium);
 }
 
 .checksum {
   width: min(100%, 640px);
   margin: 12px auto 0;
   padding-top: 12px;
-  border-top: 1px solid var(--nh-border);
+  border-top: 1px solid var(--night-border);
   text-align: left;
 }
 
@@ -846,8 +846,8 @@ html:not(.js) .nav-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--nh-text-3);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-3);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
   letter-spacing: 0.04em;
   list-style: none;
@@ -880,43 +880,43 @@ html:not(.js) .nav-toggle {
 .checksum code {
   flex: 1 1 240px;
   min-width: 0;
-  color: var(--nh-text-2);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-2);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
   line-height: 1.6;
   word-break: break-all;
 }
 
 .copy-button {
-  min-height: var(--nh-height-compact);
+  min-height: var(--night-height-compact);
   padding: 0 10px;
-  border: 1px solid var(--nh-border);
-  border-radius: var(--nh-radius-control);
+  border: 1px solid var(--night-border);
+  border-radius: var(--night-radius-control);
   background: transparent;
-  color: var(--nh-text-2);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-2);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
   cursor: pointer;
-  transition: color var(--nh-motion-fast) var(--site-ease),
-    border-color var(--nh-motion-fast) var(--site-ease),
-    background-color var(--nh-motion-fast) var(--site-ease);
+  transition: color var(--night-motion-fast) var(--site-ease),
+    border-color var(--night-motion-fast) var(--site-ease),
+    background-color var(--night-motion-fast) var(--site-ease);
 }
 
 .copy-button:hover {
-  border-color: var(--nh-text-3);
-  background: var(--nh-bg);
-  color: var(--nh-text);
+  border-color: var(--night-text-3);
+  background: var(--night-bg);
+  color: var(--night-text);
 }
 
 .checksum p {
   margin: 8px 0 0;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-micro);
 }
 
 .portable {
   margin-top: 20px;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-small);
 }
 
@@ -924,7 +924,7 @@ html:not(.js) .nav-toggle {
 
 .site-footer {
   padding: clamp(48px, 6vw, 64px) 0 32px;
-  border-top: 1px solid var(--nh-border);
+  border-top: 1px solid var(--night-border);
 }
 
 .footer-main {
@@ -932,23 +932,23 @@ html:not(.js) .nav-toggle {
   grid-template-columns: minmax(220px, 1.6fr) repeat(3, minmax(120px, 0.7fr));
   gap: 32px;
   padding-bottom: 48px;
-  border-bottom: 1px solid var(--nh-border);
+  border-bottom: 1px solid var(--night-border);
 }
 
 .footer-brand p {
   max-width: 32ch;
   margin-top: 14px;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-small);
   line-height: 1.65;
 }
 
 .footer-col h2 {
   margin: 0 0 10px;
-  color: var(--nh-text-3);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-3);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
-  font-weight: var(--nh-weight-medium);
+  font-weight: var(--night-weight-medium);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -958,13 +958,13 @@ html:not(.js) .nav-toggle {
   align-items: center;
   width: fit-content;
   min-height: 36px;
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   font-size: var(--site-small);
   text-decoration: none;
 }
 
 .footer-col a:hover {
-  color: var(--nh-text);
+  color: var(--night-text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -975,7 +975,7 @@ html:not(.js) .nav-toggle {
   justify-content: space-between;
   gap: 24px;
   padding-top: 24px;
-  color: var(--nh-text-3);
+  color: var(--night-text-3);
   font-size: var(--site-micro);
   line-height: 1.6;
 }
@@ -988,7 +988,7 @@ html:not(.js) .nav-toggle {
 
 .not-found {
   padding: clamp(80px, 12vw, 160px) 0;
-  border-bottom: 1px solid var(--nh-border);
+  border-bottom: 1px solid var(--night-border);
 }
 
 .not-found-inner {
@@ -997,15 +997,15 @@ html:not(.js) .nav-toggle {
 
 .not-found-code {
   margin: 0 0 16px;
-  color: var(--nh-text-3);
-  font-family: var(--nh-mono), ui-monospace, Consolas, monospace;
+  color: var(--night-text-3);
+  font-family: var(--night-mono), ui-monospace, Consolas, monospace;
   font-size: var(--site-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .not-found h1 {
-  color: var(--nh-text);
+  color: var(--night-text);
   font-size: clamp(2.25rem, 5vw, 3.5rem);
   letter-spacing: -0.045em;
   line-height: 1.04;
@@ -1014,7 +1014,7 @@ html:not(.js) .nav-toggle {
 .not-found p {
   max-width: 52ch;
   margin: 16px 0 28px;
-  color: var(--nh-text-2);
+  color: var(--night-text-2);
   font-size: var(--site-lede);
   line-height: 1.65;
 }
@@ -1110,8 +1110,8 @@ html:not(.js) .nav-toggle {
     left: 0;
     z-index: 40;
     padding: 16px var(--site-gutter) 24px;
-    border-bottom: 1px solid var(--nh-border);
-    background: var(--nh-bg);
+    border-bottom: 1px solid var(--night-border);
+    background: var(--night-bg);
   }
 
   .mobile-menu.is-open {
@@ -1129,16 +1129,16 @@ html:not(.js) .nav-toggle {
     align-items: center;
     min-height: 44px;
     padding: 0 12px;
-    border-radius: var(--nh-radius-control);
-    color: var(--nh-text-2);
-    font-size: var(--nh-size-label);
-    font-weight: var(--nh-weight-medium);
+    border-radius: var(--night-radius-control);
+    color: var(--night-text-2);
+    font-size: var(--night-size-label);
+    font-weight: var(--night-weight-medium);
     text-decoration: none;
   }
 
   .mobile-menu nav a:hover {
-    background: var(--nh-surface);
-    color: var(--nh-text);
+    background: var(--night-surface);
+    color: var(--night-text);
   }
 
   .mobile-github {
@@ -1148,20 +1148,20 @@ html:not(.js) .nav-toggle {
     min-height: 44px;
     margin-top: 12px;
     padding: 16px 12px 0;
-    border-top: 1px solid var(--nh-border);
-    color: var(--nh-text-2);
+    border-top: 1px solid var(--night-border);
+    color: var(--night-text-2);
     font-size: var(--site-small);
     text-decoration: none;
   }
 
   .mobile-github:hover {
-    color: var(--nh-text);
+    color: var(--night-text);
   }
 
   html:not(.js) .mobile-menu {
     display: block;
     position: static;
-    border-top: 1px solid var(--nh-border);
+    border-top: 1px solid var(--night-border);
   }
 
   html:not(.js) .site-header {
@@ -1205,7 +1205,7 @@ html:not(.js) .nav-toggle {
   .trust-list li {
     min-height: 52px;
     padding: 0 12px;
-    border-left: 1px solid var(--nh-border);
+    border-left: 1px solid var(--night-border);
   }
 
   .trust-list li:nth-child(odd) {
@@ -1214,7 +1214,7 @@ html:not(.js) .nav-toggle {
   }
 
   .trust-list li:nth-child(-n + 2) {
-    border-bottom: 1px solid var(--nh-border);
+    border-bottom: 1px solid var(--night-border);
   }
 
   .section {
@@ -1246,7 +1246,7 @@ html:not(.js) .nav-toggle {
 
   .cta-card {
     padding: 32px 20px;
-    border-radius: var(--nh-radius-card);
+    border-radius: var(--night-radius-card);
   }
 
   .cta-actions {
@@ -1276,7 +1276,7 @@ html:not(.js) .nav-toggle {
 
 @media (max-width: 480px) {
   .header-download {
-    width: var(--nh-height-control);
+    width: var(--night-height-control);
     padding: 0;
   }
 

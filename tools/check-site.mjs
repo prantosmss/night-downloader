@@ -118,8 +118,8 @@ function resolveReference(ref, baseDir) {
   clean = decodeURIComponent(clean);
 
   let relative = clean;
-  if (relative.startsWith("/NH-Downloader/")) {
-    relative = relative.slice("/NH-Downloader/".length);
+  if (relative.startsWith("/night-downloader/")) {
+    relative = relative.slice("/night-downloader/".length);
   } else if (relative.startsWith("/")) {
     relative = relative.slice(1);
   }
@@ -159,8 +159,8 @@ function checkLatest(data, label) {
   check(`${label} published date`, !Number.isNaN(new Date(data.publishedAt).getTime()), String(data.publishedAt));
 
   for (const [name, expectedName] of [
-    ["installer", "NH-Downloader-Setup.exe"],
-    ["portable", "NH-Downloader.zip"],
+    ["installer", "Night-Downloader-Setup.exe"],
+    ["portable", "Night-Downloader.zip"],
   ]) {
     const asset = data[name] || {};
     check(`${label} ${name} name`, asset.name === expectedName, String(asset.name));
@@ -178,7 +178,7 @@ function checkLatest(data, label) {
     check(
       `${label} ${name} release path`,
       parsed?.hostname === "github.com" &&
-        parsed?.pathname === `/prantosmss/NH-Downloader/releases/latest/download/${expectedName}`,
+        parsed?.pathname === `/prantosmss/night-downloader/releases/latest/download/${expectedName}`,
       String(asset.url)
     );
   }
@@ -228,7 +228,7 @@ function checkLocal() {
   check(
     "page title",
     titleMatch &&
-      normalise(titleMatch[1]) === "NH Downloader: A download manager that cares about you",
+      normalise(titleMatch[1]) === "Night Downloader: A download manager that cares about you",
     titleMatch ? normalise(titleMatch[1]) : "missing"
   );
 
@@ -241,14 +241,14 @@ function checkLocal() {
 
   const description = meta(index, "name", "description");
   check("meta description length", description.length >= 60 && description.length <= 180, `${description.length} chars`);
-  check("canonical", meta(index, "rel", "canonical") === "" && /rel="canonical" href="https:\/\/prantosmss\.github\.io\/NH-Downloader\/"/i.test(index));
+  check("canonical", meta(index, "rel", "canonical") === "" && /rel="canonical" href="https:\/\/prantosmss\.github\.io\/night-downloader\/"/i.test(index));
   check("robots index", /name="robots" content="index,follow"/i.test(index));
   check("og type", meta(index, "property", "og:type") === "website");
-  check("og title", meta(index, "property", "og:title") === "NH Downloader: A download manager that cares about you");
-  check("og image", meta(index, "property", "og:image") === "https://prantosmss.github.io/NH-Downloader/assets/og-card.png");
+  check("og title", meta(index, "property", "og:title") === "Night Downloader: A download manager that cares about you");
+  check("og image", meta(index, "property", "og:image") === "https://prantosmss.github.io/night-downloader/assets/og-card.png");
   check("og image dimensions", meta(index, "property", "og:image:width") === "1200" && meta(index, "property", "og:image:height") === "630");
   check("twitter card", meta(index, "name", "twitter:card") === "summary_large_image");
-  check("twitter image", meta(index, "name", "twitter:image") === "https://prantosmss.github.io/NH-Downloader/assets/og-card.png");
+  check("twitter image", meta(index, "name", "twitter:image") === "https://prantosmss.github.io/night-downloader/assets/og-card.png");
   check("og card exists", fs.existsSync(path.join(docs, "assets", "og-card.png")));
 
   const ld = jsonLd(index);
@@ -256,7 +256,7 @@ function checkLocal() {
   const application = Array.isArray(ld) ? ld.find((item) => item["@type"] === "SoftwareApplication") : ld;
   check("SoftwareApplication JSON-LD", Boolean(application && application["@type"] === "SoftwareApplication"));
   check("JSON-LD has no source version", !application?.softwareVersion);
-  check("JSON-LD download url", application?.downloadUrl === "https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe");
+  check("JSON-LD download url", application?.downloadUrl === "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe");
   check("JSON-LD price", application?.offers?.price === "0");
 
   for (const id of ["features", "screenshots", "faq"]) {
@@ -265,10 +265,10 @@ function checkLocal() {
   for (const href of ["#features", "#screenshots", "#faq"]) {
     check(`nav link ${href}`, new RegExp(`href="${href}"`, "i").test(index));
   }
-  check("GitHub header link", index.includes("https://github.com/prantosmss/NH-Downloader"));
+  check("GitHub header link", index.includes("https://github.com/prantosmss/night-downloader"));
   check(
     "stable installer link in HTML",
-    index.includes("https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe")
+    index.includes("https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe")
   );
   check("trust strip", /class="trust"/i.test(index));
   const benefits = (index.match(/class="benefit(?:\s[^"]*)?"/g) || []).length;
@@ -341,22 +341,22 @@ function checkLocal() {
     check("latest.json version absent from index", !index.includes(latest.version));
     check("latest.json base version absent from index", !index.includes(latest.version.split("-")[0]));
     check("latest.json version absent from README", !readme.includes(latest.version));
-    check("versioned setup name absent from README", !readme.includes(`NH-Downloader-${latest.version}-Setup.exe`));
+    check("versioned setup name absent from README", !readme.includes(`Night-Downloader-${latest.version}-Setup.exe`));
   }
 
-  check("README stable installer link", readme.includes("https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe"));
+  check("README stable installer link", readme.includes("https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe"));
   check("README dynamic version badge", readme.includes("img.shields.io/badge/dynamic/json") && readme.includes("%24.version"));
   check("README dynamic size badge", readme.includes("%24.installer.sizeLabel"));
   check("README tagline", readme.includes("A download manager that cares about you"));
 
   check("404 noindex", /name="robots" content="noindex/i.test(notFound));
   check("404 has one h1", (notFound.match(/<h1\b/gi) || []).length === 1);
-  check("404 links home", notFound.includes('href="/NH-Downloader/"'));
-  check("404 shares stylesheet", notFound.includes('href="/NH-Downloader/style.css"'));
+  check("404 links home", notFound.includes('href="/night-downloader/"'));
+  check("404 shares stylesheet", notFound.includes('href="/night-downloader/style.css"'));
   check("404 has no canonical", !/rel="canonical"/i.test(notFound));
 
-  check("robots sitemap", robots.includes("Sitemap: https://prantosmss.github.io/NH-Downloader/sitemap.xml"));
-  check("sitemap homepage", sitemap.includes("<loc>https://prantosmss.github.io/NH-Downloader/</loc>"));
+  check("robots sitemap", robots.includes("Sitemap: https://prantosmss.github.io/night-downloader/sitemap.xml"));
+  check("sitemap homepage", sitemap.includes("<loc>https://prantosmss.github.io/night-downloader/</loc>"));
   check("sitemap lastmod", /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(sitemap));
   check(".nojekyll", fs.existsSync(path.join(docs, ".nojekyll")));
   check("self-hosted fonts", fs.existsSync(path.join(docs, "assets", "fonts", "inter-latin.woff2")) && fs.existsSync(path.join(docs, "assets", "fonts", "jetbrains-mono-latin.woff2")));
@@ -366,7 +366,7 @@ function checkLocal() {
   check("no gradients", !/gradient\s*\(/i.test(style));
   check("no glow", !/box-shadow/i.test(style));
   check("no raw hex colours in style.css", !/#[0-9a-f]{3,8}\b/i.test(style));
-  check("design token usage", (style.match(/var\(--nh-/g) || []).length >= 40);
+  check("design token usage", (style.match(/var\(--night-/g) || []).length >= 40);
 
   const tokensCheck = spawnSync(process.execPath, [path.join(here, "gen-site-tokens.mjs"), "--check"], {
     cwd: root,
@@ -392,7 +392,7 @@ function checkBuilt() {
   check("built softwareVersion", application?.softwareVersion === latest.version, String(application?.softwareVersion));
   check("built datePublished", application?.datePublished === latest.publishedAt.slice(0, 10));
   check("built downloadUrl", application?.downloadUrl === latest.installer.url);
-  check("built no placeholder", !html.includes("__NH_VERSION__"));
+  check("built no placeholder", !html.includes("__NIGHT_VERSION__"));
   checkReferences(html, builtDir, "built index.html");
   checkReferences(read(path.join(builtDir, "404.html")), builtDir, "built 404.html");
 
@@ -408,7 +408,7 @@ async function remote(url, expectedSize) {
     redirect: "follow",
     headers: {
       Range: "bytes=0-0",
-      "User-Agent": "NH-Downloader-Site-Check",
+      "User-Agent": "Night-Downloader-Site-Check",
     },
     signal: AbortSignal.timeout(30000),
   });

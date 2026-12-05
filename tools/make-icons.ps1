@@ -5,7 +5,7 @@ Add-Type -AssemblyName System.Drawing
 
 $root = Split-Path $PSScriptRoot -Parent
 $assets = Join-Path $root "assets"
-$source = Join-Path $assets "nh-downloader-mark-dark-512.png"
+$source = Join-Path $assets "night-downloader-mark-dark-512.png"
 
 function New-RoundedRectanglePath([float]$x, [float]$y, [float]$w, [float]$h, [float]$r) {
     $path = New-Object System.Drawing.Drawing2D.GraphicsPath

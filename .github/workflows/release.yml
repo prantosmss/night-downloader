@@ -43,7 +43,7 @@ jobs:
       - name: Cache build output
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: nh-windows
+          shared-key: night-windows
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
@@ -83,10 +83,10 @@ jobs:
         run: |
           $version = "${{ steps.meta.outputs.version }}"
           $files = @(
-            "dist\NH-Downloader-$version-Setup.exe",
-            "dist\NH-Downloader-$version.zip",
-            "dist\NH-Downloader-Setup.exe",
-            "dist\NH-Downloader.zip",
+            "dist\Night-Downloader-$version-Setup.exe",
+            "dist\Night-Downloader-$version.zip",
+            "dist\Night-Downloader-Setup.exe",
+            "dist\Night-Downloader.zip",
             "dist\SHA256SUMS.txt"
           )
           foreach ($file in $files) {
@@ -102,12 +102,12 @@ jobs:
         run: |
           $version = "${{ steps.meta.outputs.version }}"
           $tag = "${{ steps.meta.outputs.tag }}"
-          $name = "NH Downloader $version"
+          $name = "Night Downloader $version"
           $assets = @(
-            "dist\NH-Downloader-$version-Setup.exe",
-            "dist\NH-Downloader-$version.zip",
-            "dist\NH-Downloader-Setup.exe",
-            "dist\NH-Downloader.zip",
+            "dist\Night-Downloader-$version-Setup.exe",
+            "dist\Night-Downloader-$version.zip",
+            "dist\Night-Downloader-Setup.exe",
+            "dist\Night-Downloader.zip",
             "dist\SHA256SUMS.txt"
           )
 
@@ -170,7 +170,7 @@ jobs:
         if: steps.meta.outputs.dry_run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: nh-release-dry-run
+          name: night-release-dry-run
           path: |
             dist
             _site

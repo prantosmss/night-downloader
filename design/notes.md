@@ -175,7 +175,7 @@ download row and in the saved file name, with no missing glyphs or broken joins
 (`design/screenshots/live-download.png`).
 
 Fonts: Inter and JetBrains Mono (both OFL) are embedded in the executable from
-`crates/nh-app/ui/fonts/` with `import "fonts/*.ttf";` in `app-window.slint`.
+`crates/night-app/ui/fonts/` with `import "fonts/*.ttf";` in `app-window.slint`.
 Bengali falls back to Nirmala UI. Appearance no longer depends on which fonts
 are installed on the machine.
 
@@ -233,7 +233,7 @@ Browser add-on (milestone 4):
 - A 100 MB browser download was cancelled in Chrome and completed in the app
   (`milestone4-extension-handover.png`).
 - Against a local server that required a signed-in cookie, the app request
-  carried `Cookie: nh_session=yes`, the page as `Referer`, and the browser's
+  carried `Cookie: night_session=yes`, the page as `Referer`, and the browser's
   user agent.
 - The native helper accepted framed `activate` and `add` messages and returned
   only `{"ok":true}`. Chrome, Edge, Brave and Firefox registrations are written
@@ -243,7 +243,7 @@ Browser add-on (milestone 4):
   `milestone4-extension-popup*.png` and `milestone4-extension-options.png`.
 - The Chromium build uses a fixed extension ID
   (`koemigncogohaicglclenpkldhlcbomk`); Firefox uses
-  `nh-downloader@nh.app`. Only the bundled fonts and a tiny shared API layer are
+  `app@night.downloader`. Only the bundled fonts and a tiny shared API layer are
   included.
 
 Installer (milestone 6):
@@ -351,7 +351,7 @@ Design-system pass (Parts A to E, after milestone 6):
   options plus 8 app rows, 23 with friendly first-class labels.
 - Extension: `ui.css` now uses the same semantic tokens, 14px body, 12px minimum,
   flat outlined choice pills and a warning banner. The popup keeps one primary
-  button ("Open NH Downloader"); Settings stays outlined. A failure status uses
+  button ("Open Night Downloader"); Settings stays outlined. A failure status uses
   the danger dot and danger text instead of a black/white dot.
 - Installer progress is a 420x148 WinForms window with the dark surface, a 6px
   rounded track and a rounded fill that also keeps a 6px sliver above zero. It
@@ -390,25 +390,50 @@ Browser setup in the app (after milestone 6):
   data folder set by policy or a registry entry: the app launches the browser's
   own executable, so that folder is used, and the new-tab step only selects the
   profile before the page opens.
-- Chrome, Edge and Brave block silent local add-on installs. The dialog is a
-  guide, not automation: it opens the browser page and the add-on folder, and
-  the user completes the browser's own Load unpacked step. No enterprise policy
-  is written, so the browser never looks managed.
+- Chrome, Edge and Brave block silent local add-on installs. Chrome therefore
+  has an opt-in automatic setup. One shared script
+  (`tools/install-extension.ps1`) drives Chrome's own "Load unpacked" flow with
+  the installed `browser` folder. It opens Chrome on the last-used profile,
+  opens the extensions page, turns on Developer mode, adds the folder, and
+  leaves Developer mode on because turning it off disables the add-on. Chrome
+  may show a developer-mode notice. No enterprise policy is written, so the
+  browser never looks managed. Edge, Brave and Firefox stay manual for now.
+- The installer asks "Add the Chrome add-on?" on interactive installs when
+  Chrome is found. "I'll do it myself" is the default; only "Set it up for me"
+  runs the script. Silent installs skip the page and never run it. The setup
+  runs after the files and native-host registrations are in place and treats a
+  failure as non-fatal, with "Try again" and the manual steps.
+- Settings > Browser always offers the same automatic setup and still shows the
+  manual steps. Manual Chrome setup opens Chrome through the same script, so it
+  uses the last-used profile, and opens the add-on folder. The card shows "Not
+  set up yet", "Setting up...", "Ready", "Not connected" or "Couldn't set it
+  up", plus "Developer mode: On - needed for the Chrome add-on" when ready.
+  Turning Developer mode off in Chrome changes the card to "Not connected".
 - The add-on sends a `hello` message through the native host after it loads.
   The dialog changes from "Waiting for the extension" to "Connected". The
   message only updates the setup state; the add-on does not start the app on
-  browser startup.
-- The setup installs the add-on files and native-host registrations, then
-  launches the app. It no longer has a browser page of its own.
+  browser startup. Settings > Browser also reads Chrome's Local State,
+  Preferences and Secure Preferences to detect the installed folder and
+  Developer mode, so the card is right before a hello arrives.
+- The setup installs the add-on files and native-host registrations, offers the
+  Chrome step during installation, then launches the app.
 - The installed app was opened through Settings > Browser > Set up. It detected
   Chrome, opened `chrome://extensions` and the installed
-  `%LOCALAPPDATA%\Programs\NH Downloader\browser` folder, and showed that folder
+  `%LOCALAPPDATA%\Programs\Night Downloader\browser` folder, and showed that folder
   in the dialog rather than the repository copy.
-- A framed `hello` message through `nh-host` returned `{"ok":true}` and changed
+- A framed `hello` message through `night-host` returned `{"ok":true}` and changed
   the live dialog to "Connected" (`browser-connected-live.png`). A fresh
   `--load-extension` run with branded Chrome 158 was blocked, so loading the
   unpacked add-on and its own install-time hello still needs a manual browser
   check (see Verification gaps).
+- The automatic path was exercised through `NIGHT_SPIKE_BROWSER=step0` with
+  `NIGHT_SPIKE_BROWSER_ACTION=auto`: Chrome opened on `Default`, Developer mode was
+  turned on, the add-on was added, and the dialog showed "You're all set" and
+  "Developer mode: On". The manual path
+  (`NIGHT_SPIKE_BROWSER_ACTION=manual`) opened Chrome on the last-used profile at
+  `chrome://extensions` and showed the manual steps. The owner checked the
+  installer consent page after it was added. The installer failure/retry path
+  was not exercised.
 - Screenshots: `browser-settings-dark.png`, `browser-step0-dark/light.png`,
   `browser-step1-dark/light.png`, `browser-connected-dark/light.png`,
   `browser-step0-dark-700.png`, `browser-step1-dark-700.png`,
@@ -425,15 +450,16 @@ Browser handoff fixes (after milestone 6):
   headers) and opens an Add form with the link filled in. The host replies as
   soon as the form is queued, so the browser does not wait. The request
   details are used only when the user presses Add; Cancel discards the
-  handoff. This also applies to the right-click "Download with NH" menu item.
+  handoff. This also applies to the right-click "Download with Night Downloader"
+  menu item.
   (The form moved out of the main window later; see the popup section below.)
-- A live handoff through `nh-host` from the tray replied `{"ok":true}` in under
+- A live handoff through `night-host` from the tray replied `{"ok":true}` in under
   150 ms, reopened the window, showed the Add dialog with the URL, logged
   "browser download is waiting for confirmation", and logged no "download
   added" until Add was pressed. Pressing Add with a local signed-in test server
-  downloaded the file; the server received `Cookie: nh_session=yes`,
-  `Referer: https://example.com/page`, `User-Agent: NH-Test-Agent` and the
-  custom `X-NH-Test: 1` header.
+  downloaded the file; the server received `Cookie: night_session=yes`,
+  `Referer: https://example.com/page`, `User-Agent: Night-Test-Agent` and the
+  custom `X-Night-Test: 1` header.
 - The same handoff with the window already closed to the tray reopened the
   window and the same dialog (`browser-add-handoff.png`).
 - In Chromium browsers the add-on now decides and cancels in
@@ -461,19 +487,19 @@ Standalone download popup (after milestone 6):
   (link, save category, Add) and switches in place to a compact list of the
   newest 8 downloads after Add, so a browser download can be followed,
   paused, retried, opened or shown in its folder without the full app.
-- `nh-host` now starts a cold app with `NH_QUICK_START=1` for `add` messages
+- `night-host` now starts a cold app with `NIGHT_QUICK_START=1` for `add` messages
   only, so only the popup appears. A message to a running copy leaves its
   windows as they are. Tray menus gained "Add a download" (blank popup form)
   and "Download status" (reopen the progress list); closing the popup while
   the main window is hidden leaves the app running in the tray.
-- Verified end to end through `nh-host` with an isolated profile: the host
+- Verified end to end through `night-host` with an isolated profile: the host
   started the app, the log said "started hidden for a browser handoff", the
   window list showed only the popup, Add downloaded a 1.4 MB file with the
   handed-over headers, and closing the popup left the app running for the
   tray. A throttled 10 MB download showed speed and time left, paused into the
   warning colour with a play button, and resumed from the bytes it had already
   saved. A second handoff while the app was already running replaced the link
-  in the open form, and the popup's "Open NH Downloader" hid it and showed the
+  in the open form, and the popup's "Open Night Downloader" hid it and showed the
   main window. The popup reuses the shared progress, chip, banner and toast
   components.
 - Screenshots: `quick-popup-add.png`, `quick-popup-progress.png`,
@@ -565,8 +591,8 @@ Popup status pass (0.2.0-alpha):
   buttons keep the stable GitHub URLs and the page shows a link to the release
   page instead of stale details.
 - Stable links are
-  `https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe`
-  and `.../NH-Downloader.zip`. They only work when the newest release is a
+  `https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe`
+  and `.../Night-Downloader.zip`. They only work when the newest release is a
   normal release, not a pre-release, and carries those two stable names.
   Alpha builds are therefore published as normal releases. The release
   workflow passes `--latest` explicitly and also uploads versioned copies plus
@@ -576,12 +602,12 @@ Popup status pass (0.2.0-alpha):
   four assets. Earlier alpha releases were pre-releases with versioned asset
   names, so `releases/latest` used to return 404 before this release.
 - `0.5.0-alpha` was published on 2026-12-04 as the latest release with
-  `NH-Downloader-Setup.exe` (9,875,701 bytes) and `NH-Downloader.zip`
-  (10,458,975 bytes). `docs/latest.json` matches those assets, and the live
-  stable links return HTTP 200.
-- `0.6.0-alpha` was published on 2026-12-04 as the latest release with
-  `NH-Downloader-Setup.exe` (9,860,572 bytes) and `NH-Downloader.zip`
-  (10,428,058 bytes). It is the first release with the sparse staging fix, so
+  the stable setup (9,875,701 bytes) and ZIP (10,458,975 bytes).
+  `docs/latest.json` matches those assets, and the live stable links return
+  HTTP 200.
+- `0.6.0-alpha` was published on 2026-12-04 as the latest release with the
+  stable setup (9,860,572 bytes) and ZIP (10,428,058 bytes). It is the first
+  release with the sparse staging fix, so
   a multi-connection download no longer allocates the whole range up to the
   furthest part. The tag-triggered workflow completed successfully, and
   `docs/latest.json` matches the published assets.
@@ -616,17 +642,19 @@ Popup status pass (0.2.0-alpha):
   2. Set the repository description to "A download manager that cares about
      you."
   3. Run **Actions > Release > Run workflow** with `dry_run` on, then inspect
-     the `nh-release-dry-run` artifact.
-- The product is named "NH Downloader" everywhere. Only the version carries
-  the alpha marker (`0.6.0-alpha`), and the site, installer and app no longer
-  add an "Alpha" tag to the name. The installer creates `NH Downloader.lnk`
-  and deletes the old `NH Downloader Alpha.lnk` from the Start menu and the
-  desktop, so upgrading leaves one shortcut per place. The PowerShell
-  uninstaller removes both names, and the setup keeps the same `AppId`, so
-  Apps & Features upgrades the existing copy in place.
+     the `night-release-dry-run` artifact.
+- Branding: the user-facing name is "Night Downloader". Every label, window
+  title, tray text, installer page, browser add-on screen and website heading
+  uses the new name. Only the version carries the alpha marker (`0.7.0-alpha`),
+  and the site, installer and app do not add an "Alpha" tag to the name.
+- The executable names, install and data folders, native-host registration,
+  crate names and release asset filenames use the `night` identifiers.
+  0.7.0-alpha is a clean break: settings and downloads from earlier builds are
+  not migrated or removed. The setup keeps the same `AppId`, so Apps & Features
+  updates the existing entry.
 - Release checklist:
   1. Bump the workspace version in `Cargo.toml` (and `Cargo.lock`). Alpha
-     versions step one minor at a time (`0.5.0-alpha`, `0.6.0-alpha`) and
+     versions step one minor at a time (`0.6.0-alpha`, `0.7.0-alpha`) and
      never add `.1`.
   2. Run `cargo fmt --all -- --check`, `cargo clippy --workspace
      --all-targets -- -D warnings`, `cargo test --workspace`,
@@ -663,9 +691,8 @@ Popup status pass (0.2.0-alpha):
 - Local release packaging rehearsal: with the pinned download component fetched,
   `installer/build.ps1` ran the full checks (182 app tests and 7 host tests
   passed, rustfmt and clippy clean), built the release profile, and produced
-  `dist/NH-Downloader-Setup.exe` (9,975,717 bytes),
-  `dist/NH-Downloader.zip` (10,679,803 bytes), the versioned copies, and
-  `SHA256SUMS.txt`. Each stable copy is byte-identical to its versioned copy,
+  the stable setup (9,975,717 bytes), the stable ZIP (10,679,803 bytes), the
+  versioned copies, and `SHA256SUMS.txt`. Each stable copy is byte-identical to its versioned copy,
   and the checksums match. `tools/make-latest-json.mjs --dist dist` produced a
   complete, schema-valid file from those assets. Its hashes differ from
   GitHub's build because a fresh build is not byte-for-byte reproducible.
@@ -686,9 +713,9 @@ Popup status pass (0.2.0-alpha):
   the same Chromium manifest. Final store-install behavior still needs a check.
 - The add-on's install-time `hello` was observed with Chrome for Testing 158.
   Branded Chrome cannot load an unpacked add-on from the command line here, so
-  a manual Load unpacked run in Chrome, Edge and Brave should still confirm the
-  same call. The app's handling was verified with a framed `hello` through
-  `nh-host`.
+  the opt-in automatic path and the app's manual path were checked by opening
+  Chrome normally. Edge, Brave and Firefox still need the same manual check.
+  The app's handling was verified with a framed `hello` through `night-host`.
 - FAT32, exFAT and SMB disk-space checks, and post-reboot cold start remain
   untested. Internet Download Manager is not installed here, so no direct
   comparison was possible; run both on the same machine before treating the
@@ -708,7 +735,7 @@ Popup status pass (0.2.0-alpha):
   its child process before retrying. This covers the small race between picking
   a free port and the component binding it, plus a stale process holding a port.
 - Startup failure is surfaced as a plain notice in the window; raw details go to
-  `%LOCALAPPDATA%\NH Downloader\engine.log` and `nh-downloader.log`.
+  `%LOCALAPPDATA%\Night Downloader\engine.log` and `night-downloader.log`.
 
 ## Open questions
 

@@ -5,7 +5,7 @@
 //   node tools/make-latest-json.mjs --dist dist --published-at 2026-12-04T08:52:12Z
 //
 // Usage with explicit values:
-//   node tools/make-latest-json.mjs --version 0.6.0-alpha --tag v0.6.0-alpha \
+//   node tools/make-latest-json.mjs --version 0.7.0-alpha --tag v0.7.0-alpha \
 //     --published-at 2026-12-04T08:52:12Z \
 //     --installer-size 9876035 --installer-sha256 02a9... \
 //     --portable-size 10458359 --portable-sha256 d0b5...
@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
-const repo = "https://github.com/prantosmss/NH-Downloader";
+const repo = "https://github.com/prantosmss/night-downloader";
 const releases = `${repo}/releases`;
 
 function usage() {
@@ -148,11 +148,11 @@ let portable = {
 
 if (args.dist) {
   const dist = path.resolve(root, args.dist);
-  setup = readStableAsset(dist, "NH-Downloader-Setup.exe");
-  portable = readStableAsset(dist, "NH-Downloader.zip");
+  setup = readStableAsset(dist, "Night-Downloader-Setup.exe");
+  portable = readStableAsset(dist, "Night-Downloader.zip");
   verifyChecksums(dist, {
-    "NH-Downloader-Setup.exe": setup,
-    "NH-Downloader.zip": portable,
+    "Night-Downloader-Setup.exe": setup,
+    "Night-Downloader.zip": portable,
   });
 }
 
@@ -176,15 +176,15 @@ const data = {
   releaseUrl: args["release-url"] || `${releases}/tag/${tag}`,
   notesUrl: args["notes-url"] || `${releases}/tag/${tag}`,
   installer: {
-    name: "NH-Downloader-Setup.exe",
-    url: `${releases}/latest/download/NH-Downloader-Setup.exe`,
+    name: "Night-Downloader-Setup.exe",
+    url: `${releases}/latest/download/Night-Downloader-Setup.exe`,
     size: setup.size,
     sizeLabel: sizeLabel(setup.size),
     sha256: setup.sha256,
   },
   portable: {
-    name: "NH-Downloader.zip",
-    url: `${releases}/latest/download/NH-Downloader.zip`,
+    name: "Night-Downloader.zip",
+    url: `${releases}/latest/download/Night-Downloader.zip`,
     size: portable.size,
     sizeLabel: sizeLabel(portable.size),
     sha256: portable.sha256,

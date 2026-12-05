@@ -1,23 +1,23 @@
 {
   "schemaVersion": 1,
-  "version": "0.6.0-alpha",
-  "tag": "v0.6.0-alpha",
-  "publishedAt": "2026-12-04T19:12:34.000Z",
-  "releaseUrl": "https://github.com/prantosmss/NH-Downloader/releases/tag/v0.6.0-alpha",
-  "notesUrl": "https://github.com/prantosmss/NH-Downloader/releases/tag/v0.6.0-alpha",
+  "version": "0.7.0-alpha",
+  "tag": "v0.7.0-alpha",
+  "publishedAt": "2026-12-05T08:54:48.000Z",
+  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.7.0-alpha",
+  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.7.0-alpha",
   "installer": {
-    "name": "NH-Downloader-Setup.exe",
-    "url": "https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader-Setup.exe",
-    "size": 9860572,
-    "sizeLabel": "9.4 MB",
-    "sha256": "846036fd7488f2fd3183cedc771689a2217543a313dc40f11245795970d302fb"
+    "name": "Night-Downloader-Setup.exe",
+    "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe",
+    "size": 10009361,
+    "sizeLabel": "9.5 MB",
+    "sha256": "4dbe591c032033e569f61bd16d3e439c27646419419077ec0d0ccf2da55dcc9c"
   },
   "portable": {
-    "name": "NH-Downloader.zip",
-    "url": "https://github.com/prantosmss/NH-Downloader/releases/latest/download/NH-Downloader.zip",
-    "size": 10428058,
-    "sizeLabel": "9.9 MB",
-    "sha256": "33c01b8379d571eaf36ad76966c784d2b5d1e31c769ea2083a3a528415bed6e5"
+    "name": "Night-Downloader.zip",
+    "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader.zip",
+    "size": 10726469,
+    "sizeLabel": "10.2 MB",
+    "sha256": "414b70e8c1b5fea547843b608642ce5cb4dc03417db40c057c95eb02ea38eddc"
   },
-  "checksumsUrl": "https://github.com/prantosmss/NH-Downloader/releases/latest/download/SHA256SUMS.txt"
+  "checksumsUrl": "https://github.com/prantosmss/night-downloader/releases/latest/download/SHA256SUMS.txt"
 }

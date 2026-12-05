@@ -1,0 +1,160 @@
+// One window per finished download. It replaces that download's progress
+// window and offers the three things people want next.
+import { Theme } from "tokens.slint";
+import {
+    PrimaryButton, SecondaryButton, LinkButton, Glyph, Toggle
+} from "components.slint";
+
+import "fonts/Inter-Variable.ttf";
+import "fonts/JetBrainsMono-Variable.ttf";
+
+export component DoneWindow inherits Window {
+    title: "Download complete · Night Downloader";
+    preferred-width: 460px;
+    preferred-height: 440px;
+    // Keep the minimum at the preferred width. Slint gives the native window
+    // the content's preferred size, and a narrower minimum lets the layout
+    // settle at 420 even though the design and placement size are 460.
+    min-width: 460px;
+    min-height: 400px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+    icon: @image-url("../../../assets/night-downloader-mark-dark-512.png");
+
+    in property <bool> dark: true;
+    in property <bool> motion: true;
+
+    in property <string> name;
+    in property <string> size-text;
+    in property <string> folder;
+    in-out property <bool> dont-show: false;
+
+    callback open();
+    callback open-folder();
+    callback close-window();
+    callback dont-show-changed(bool);
+
+    init => {
+        Theme.dark = root.dark;
+        Theme.motion = root.motion;
+    }
+    changed dark => { Theme.dark = root.dark; }
+    changed motion => { Theme.motion = root.motion; }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+
+        VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-4;
+
+            VerticalLayout {
+                spacing: Theme.space-3;
+                alignment: start;
+
+                Rectangle {
+                    width: 52px;
+                    height: 52px;
+                    border-radius: Theme.radius-pill;
+                    background: Theme.success-tint;
+                    border-width: 1px;
+                    border-color: Theme.success-border;
+                    Glyph {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        kind: "check";
+                        tint: Theme.success;
+                    }
+                }
+                Text {
+                    height: 32px;
+                    text: "Download complete";
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-title;
+                    font-weight: Theme.weight-bold;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                spacing: Theme.space-1;
+                Text {
+                    height: 44px;
+                    text: root.name;
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-file;
+                    font-weight: Theme.weight-semibold;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+                Text {
+                    height: 18px;
+                    text: root.size-text;
+                    color: Theme.text-2;
+                    font-family: Theme.mono;
+                    font-size: Theme.size-small;
+                    font-weight: Theme.weight-medium;
+                    vertical-alignment: center;
+                }
+                Text {
+                    height: 18px;
+                    text: root.folder;
+                    color: Theme.text-3;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: Theme.weight-medium;
+                    overflow: elide;
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; background: transparent; }
+
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                alignment: start;
+                Toggle {
+                    checked: root.dont-show;
+                    label: "Don't show this again";
+                    toggled(value) => {
+                        root.dont-show = value;
+                        root.dont-show-changed(value);
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    height: Theme.height-compact;
+                    text: "Don't show this again";
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: Theme.weight-medium;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                alignment: end;
+                LinkButton {
+                    width: 72px;
+                    label: "Close";
+                    clicked => { root.close-window(); }
+                }
+                SecondaryButton {
+                    width: 128px;
+                    label: "Open folder";
+                    clicked => { root.open-folder(); }
+                }
+                PrimaryButton {
+                    width: 120px;
+                    label: "Open";
+                    clicked => { root.open(); }
+                }
+            }
+        }
+    }
+}

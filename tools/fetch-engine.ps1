@@ -4,7 +4,7 @@
 # The binary is intentionally not committed. Run this once after cloning:
 #   powershell -ExecutionPolicy Bypass -File tools/fetch-engine.ps1
 param(
-    [string]$Destination = (Join-Path $PSScriptRoot "..\crates\nh-app\resources")
+    [string]$Destination = (Join-Path $PSScriptRoot "..\crates\night-app\resources")
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,7 +13,7 @@ $asset = "aria2-1.37.0-win-64bit-build1.zip"
 $url = "https://github.com/aria2/aria2/releases/download/release-$version/$asset"
 $expectedSha256 = "67D015301EEF0B612191212D564C5BB0A14B5B9C4796B76454276A4D28D9B288"
 
-$work = Join-Path $env:TEMP "nh-fetch-engine-$version"
+$work = Join-Path $env:TEMP "night-fetch-engine-$version"
 $zip = Join-Path $work $asset
 New-Item -ItemType Directory -Force -Path $work, $Destination | Out-Null
 

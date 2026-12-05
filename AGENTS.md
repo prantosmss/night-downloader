@@ -1,10 +1,12 @@
-# AGENTS.md: NH Downloader
+# AGENTS.md: Night Downloader
 
 Read this file fully before changing anything. It is the source of truth for product rules, architecture, design and workflow. If code and this file disagree, ask the owner or fix whichever is wrong in the same change.
 
 ## 1. What this is
 
-NH Downloader is a fast, very lightweight download manager for Windows (first target), in the spirit of Internet Download Manager but modern and beautiful. It uses aria2 as its download engine, with a native Rust + Slint UI (no browser engine), a disk-space guard that never zero-fills the whole file, and a browser extension that works without setup.
+Night Downloader is a fast, very lightweight download manager for Windows (first target), in the spirit of Internet Download Manager but modern and beautiful. It uses aria2 as its download engine, with a native Rust + Slint UI (no browser engine), a disk-space guard that never zero-fills the whole file, and a browser extension that works without setup.
+
+The user-facing name is Night Downloader. The `night-downloader.exe` and `night-host.exe` names, the install and data folders, the native-host registration and the release filenames all use the `night` identifiers. These are internal identifiers, not branding. Builds before 0.7.0-alpha used the former identifiers; 0.7.0-alpha is a clean break and does not carry their data forward.
 
 The owner's priorities, in order:
 1. Lightweight like IDM: small installer, small idle memory, fast start.
@@ -34,14 +36,14 @@ When adding any UI text, ask: would my non-technical relative understand this? I
 - Engine: `aria2c` as a child process (bundled binary), controlled over JSON-RPC on WebSocket, bound to `127.0.0.1` only, with a random secret per session. Only the Rust core talks to it. The UI and the browser extension never touch it directly.
 - Use aria2's push notifications (download started, paused, completed, error) plus throttled `tellActive` polling. Do not poll when the window is hidden.
 - Close to tray destroys the window. When the window is closed only the small core and the engine stay alive.
-- Extension: Manifest V3 plus Native Messaging, talking to a tiny `nh-host` binary that forwards to the running app (starting it if needed). The setup registers the host for Chrome, Edge, Brave and Firefox so users never copy IDs or set ports. Chrome, Edge and Brave do not let a setup program add a local extension silently, so the app's Settings > Browser flow opens the browser's own page and the add-on folder for the one-time "Load unpacked" step; a store listing removes that step.
+- Extension: Manifest V3 plus Native Messaging, talking to a tiny `night-host` binary that forwards to the running app (starting it if needed). The setup registers the host for Chrome, Edge, Brave and Firefox so users never copy IDs or set ports. Chrome, Edge and Brave do not let a setup program add a local extension silently. Chrome gets an opt-in automatic setup that drives Chrome's own "Load unpacked" flow through one local script; the same offer is always available in Settings > Browser, and other browsers stay manual. A store listing removes the one-time step.
 - Windows first. Keep OS-specific code behind small modules (`platform/`) so macOS/Linux can follow, but do not spend time on them yet.
 
 ### 3.1 Workspace layout
 
 ```
 Cargo.toml                  workspace
-crates/nh-app/              the application (UI, core, engine supervisor)
+crates/night-app/           the application (UI, core, engine supervisor)
   build.rs                  compiles Slint
   ui/                       .slint files (tokens.slint is the design tokens)
   src/main.rs               startup, tray, window lifecycle
@@ -52,12 +54,12 @@ crates/nh-app/              the application (UI, core, engine supervisor)
   src/ui_state.rs           settings screen state (search, groups, reset)
   src/ipc.rs                local pipe used by the browser helper
   src/platform/             Windows helpers (theme, disk checks, instance, browsers)
-crates/nh-host/             tiny native messaging host for the extension
+crates/night-host/          tiny native messaging host for the extension
 data/aria2-options.json     option schema (friendly names, scope, defaults)
 data/option-friendly.json   reviewed labels and descriptions for everyday options
 extension/                  MV3 browser extension (Chrome/Edge/Brave, Firefox)
 installer/                  per-user Inno Setup script, portable ZIP installer, release packaging
-tools/                      schema generator and asset helpers
+tools/                      schema generator, Chrome add-on setup script, asset helpers
 .github/workflows/          CI checks, site deployment and tag-driven GitHub releases
 assets/                     logo files (dark and light)
 design/                     design notes and link to the UI mock
@@ -95,9 +97,11 @@ A general entry never carries a technical caption, and its label, description, c
 The settings UI is generated from this file: six-group nav, search (technical names included when Advanced is on), "Changed" filter, per-row Reset with the default in its tooltip, a "Needs restart" tag and the restart banner. Defaults are not printed as a permanent line under a row. Generate the full file from the aria2 manual with `tools/gen-options.ps1`, then review labels by hand. Never hand-build one screen per option.
 
 ### 4.4 Extension
-Intercept browser downloads, cancel the browser's own, and hand over URL, referrer, cookies, user agent and headers so signed and logged-in links work. Right-click "Download with NH". Rules by file type, minimum size, and site allow/ignore lists. If the app is not running, start it through the host. If that fails, let the browser download normally. A handover opens the Add dialog with the link filled in; nothing starts until the user presses Add. Cancel the browser's own copy in its filename phase so its save-location prompt never appears for a handed-over download; where the browser has no such phase, cancel as soon as the download is created.
+Intercept browser downloads, cancel the browser's own, and hand over URL, referrer, cookies, user agent and headers so signed and logged-in links work. Right-click "Download with Night Downloader". Rules by file type, minimum size, and site allow/ignore lists. If the app is not running, start it through the host. If that fails, let the browser download normally. A handover opens the Add dialog with the link filled in; nothing starts until the user presses Add. Cancel the browser's own copy in its filename phase so its save-location prompt never appears for a handed-over download; where the browser has no such phase, cancel as soon as the download is created.
 
-The setup installs the add-on files and registers the native host. The app owns the guided connection flow: Settings > Browser > Set up. The dialog first asks the user to open a new tab in their browser, so the browser is already running on the right profile; otherwise Chrome can show its profile picker. Then it opens that browser's extension page and the add-on folder. The user completes the browser's own "Load unpacked" step. When the add-on loads, it sends a small "hello" through the host and the dialog shows "Connected". Do not fake this with UI automation or enterprise policy: Chrome and Edge block silent local extension installs, and a policy would make the app look managed. The manual step goes away when the add-on is in each store.
+The setup installs the add-on files and registers the native host. Chrome automatic setup is opt-in. The installer asks “Add the Chrome add-on?” only on interactive installs and only when Chrome is found; silent installs never run it and the manual choice stays the default. Settings > Browser > Set up always offers the same automatic setup for Chrome, and the manual flow for every browser. Automatic setup opens Chrome with the last-used profile, opens its extensions page, turns on Developer mode, adds the installed `browser` folder through Chrome's own "Load unpacked" step, and leaves Developer mode on because turning it off disables the add-on. Chrome may show a developer-mode notice; everything stays local, and no enterprise policy is written.
+
+The card shows "Not set up yet", "Setting up…", "Ready", "Not connected" or "Couldn't set it up", plus "Developer mode: On — needed for the Chrome add-on." "Ready" means Chrome has the add-on and Developer mode is on; turning Developer mode off later makes it "Not connected". A failure is non-fatal: the dialog offers "Try again" and the manual steps, and the rest of the setup finishes normally. For manual setup, open the browser on the last-used Chrome profile through the same script, show the add-on folder, and let the user complete Chrome's own step. When the add-on loads, it sends a small "hello" through the host; Settings > Browser also reads Chrome's profile files so the status is right even before a hello arrives. The one-time step goes away when the add-on is in each store.
 
 ### 4.5 Download windows
 One window per download, NOT a shared list and NOT a mini copy of the main window. Three windows keyed by download id (gid):
@@ -113,7 +117,7 @@ Implementation: each window is its own Slint component instance in a `HashMap<gi
 
 ## 5. Design system
 
-The UI mock lives in the design canvas linked in `design/README.md`. Match it. Tokens (also in `crates/nh-app/ui/tokens.slint`):
+The UI mock lives in the design canvas linked in `design/README.md`. Match it. Tokens (also in `crates/night-app/ui/tokens.slint`):
 
 | Token | Dark | Light |
 |---|---|---|
@@ -187,7 +191,7 @@ Compare against IDM on the same machine. If a budget is missed, say so plainly a
 1. Spike: Slint window with the dark tokens and a Bengali filename row; start the engine; add one download and watch it progress; verify the disk-space preflight on NTFS; measure memory.
 2. Core: download list, Add dialog, queue, categories, tray and close-to-tray, pause/resume.
 3. Settings: schema generator, generated settings screens, Reset, Changed filter, restart banner.
-4. Extension: host binary, per-browser registration in the setup, a guided add-on step, Chrome and Edge first, then Firefox.
+4. Extension: host binary, per-browser registration in the setup, opt-in automatic Chrome add-on setup with a manual fallback, Chrome and Edge first, then Firefox.
 5. Polish: light theme, motion, reduced motion, performance pass against the budgets.
 6. Release: installer, auto-update, store submissions.
 

@@ -3,7 +3,7 @@
 (function (global) {
   "use strict";
 
-  const STORAGE_KEY = "nh-settings";
+  const STORAGE_KEY = "night-settings";
   const DEFAULTS = Object.freeze({
     capture: true,
     minSizeMb: 0,
@@ -70,13 +70,13 @@
   }
 
   async function load() {
-    const data = await NHBrowser.storageGet(STORAGE_KEY);
+    const data = await NightBrowser.storageGet(STORAGE_KEY);
     return normalize(data[STORAGE_KEY]);
   }
 
   async function save(settings) {
     const clean = normalize(settings);
-    await NHBrowser.storageSet({ [STORAGE_KEY]: clean });
+    await NightBrowser.storageSet({ [STORAGE_KEY]: clean });
     return clean;
   }
 
@@ -168,7 +168,7 @@
     return true;
   }
 
-  global.NHSettings = {
+  global.NightSettings = {
     STORAGE_KEY,
     DEFAULTS,
     load,

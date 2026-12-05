@@ -29,10 +29,10 @@ const server = http.createServer(async (request, response) => {
   const url = new URL(request.url || "/", `http://127.0.0.1:${port}`);
   let pathname = decodeURIComponent(url.pathname);
   // Match the project Pages URL locally so /404.html and its absolute
-  // /NH-Downloader/ links can be checked the way GitHub serves them.
-  if (pathname === "/NH-Downloader") pathname = "/NH-Downloader/";
-  if (pathname.startsWith("/NH-Downloader/")) {
-    pathname = pathname.slice("/NH-Downloader".length);
+  // /night-downloader/ links can be checked the way GitHub serves them.
+  if (pathname === "/night-downloader") pathname = "/night-downloader/";
+  if (pathname.startsWith("/night-downloader/")) {
+    pathname = pathname.slice("/night-downloader".length);
   }
   if (pathname.endsWith("/")) pathname += "index.html";
 
@@ -54,7 +54,7 @@ const server = http.createServer(async (request, response) => {
     response.end(request.method === "HEAD" ? undefined : data);
   } catch {
     // GitHub Pages serves 404.html for an unknown path. Mirror that here so
-    // the site's absolute /NH-Downloader/ links are exercised in preview.
+    // the site's absolute /night-downloader/ links are exercised in preview.
     try {
       const page = await fs.readFile(path.join(root, "404.html"));
       response.writeHead(404, {

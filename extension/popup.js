@@ -1,6 +1,6 @@
 // Popup: a calm status line, the capture switch, and a per-site rule.
-const HOST = "com.nhdownloader.host";
-const LAST_KEY = "nh-last";
+const HOST = "night.downloader.host";
+const LAST_KEY = "night-last";
 
 const $ = (id) => document.getElementById(id);
 let settings = null;
@@ -18,7 +18,7 @@ function paintCapture() {
 }
 
 function paintSite() {
-  const rule = siteHost ? NHSettings.siteRule(settings, siteHost) : "auto";
+  const rule = siteHost ? NightSettings.siteRule(settings, siteHost) : "auto";
   for (const button of $("site-rule").querySelectorAll("button")) {
     button.setAttribute("aria-pressed", button.dataset.rule === rule ? "true" : "false");
     button.disabled = !siteHost;
@@ -37,7 +37,7 @@ async function openApp() {
   $("open").textContent = "Opening…";
   let ok = false;
   try {
-    const reply = await NHBrowser.sendNativeMessage(HOST, { type: "activate" });
+    const reply = await NightBrowser.sendNativeMessage(HOST, { type: "activate" });
     ok = Boolean(reply && reply.ok);
   } catch {
     ok = false;
@@ -47,40 +47,40 @@ async function openApp() {
     return;
   }
   $("open").disabled = false;
-  $("open").textContent = "Open NH Downloader";
+  $("open").textContent = "Open Night Downloader";
   $("notice").hidden = false;
   $("notice").textContent =
-    "The app couldn't be opened. Run the installer again, or open NH Downloader from the Start menu.";
+    "The app couldn't be opened. Run the installer again, or open Night Downloader from the Start menu.";
 }
 
 async function init() {
-  settings = await NHSettings.load();
+  settings = await NightSettings.load();
   paintCapture();
 
-  const [tab] = await NHBrowser.tabsQuery({ active: true, currentWindow: true });
-  siteHost = NHSettings.hostOf((tab && tab.url) || "");
+  const [tab] = await NightBrowser.tabsQuery({ active: true, currentWindow: true });
+  siteHost = NightSettings.hostOf((tab && tab.url) || "");
   $("site-host").textContent = siteHost || "This page";
   paintSite();
 
-  const stored = await NHBrowser.storageGet(LAST_KEY);
+  const stored = await NightBrowser.storageGet(LAST_KEY);
   paintLast(stored[LAST_KEY]);
   // Seeing the popup counts as reading the warning.
-  NHBrowser.setBadgeText({ text: "" }).catch(() => {});
+  NightBrowser.setBadgeText({ text: "" }).catch(() => {});
 
   $("capture").addEventListener("click", async () => {
-    settings = await NHSettings.save({ ...settings, capture: !settings.capture });
+    settings = await NightSettings.save({ ...settings, capture: !settings.capture });
     paintCapture();
   });
 
   $("site-rule").addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-rule]");
     if (!button || !siteHost) return;
-    settings = await NHSettings.save(NHSettings.withSiteRule(settings, siteHost, button.dataset.rule));
+    settings = await NightSettings.save(NightSettings.withSiteRule(settings, siteHost, button.dataset.rule));
     paintSite();
   });
 
   $("open").addEventListener("click", openApp);
-  $("settings").addEventListener("click", () => NHBrowser.openOptionsPage());
+  $("settings").addEventListener("click", () => NightBrowser.openOptionsPage());
 }
 
 document.addEventListener("DOMContentLoaded", () => {

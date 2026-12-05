@@ -31,7 +31,7 @@
       });
   }
 
-  global.NHBrowser = {
+  global.NightBrowser = {
     api,
     isFirefox: Boolean(native),
 

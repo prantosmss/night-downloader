@@ -32,7 +32,7 @@ jobs:
       - name: Cache build output
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: nh-windows
+          shared-key: night-windows
 
       - name: Fetch the pinned download component
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/fetch-engine.ps1

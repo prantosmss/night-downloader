@@ -1,4 +1,4 @@
-/* NH Downloader landing page: theme, mobile navigation, release metadata. */
+/* Night Downloader landing page: theme, mobile navigation, release metadata. */
 
 (function () {
   "use strict";
@@ -8,7 +8,7 @@
   var forcedTheme = null;
 
   try {
-    storedTheme = localStorage.getItem("nh-theme");
+    storedTheme = localStorage.getItem("night-theme");
     forcedTheme = window.URLSearchParams
       ? new URLSearchParams(window.location.search).get("theme")
       : null;
@@ -19,7 +19,7 @@
 
   function getStoredTheme() {
     try {
-      var value = localStorage.getItem("nh-theme");
+      var value = localStorage.getItem("night-theme");
       return value === "light" || value === "dark" ? value : null;
     } catch (error) {
       return null;
@@ -29,7 +29,7 @@
   function updateThemeColor() {
     var value = "";
     try {
-      value = getComputedStyle(root).getPropertyValue("--nh-bg").trim();
+      value = getComputedStyle(root).getPropertyValue("--night-bg").trim();
     } catch (error) {
       value = "";
     }
@@ -54,7 +54,7 @@
 
     if (persist) {
       try {
-        localStorage.setItem("nh-theme", theme);
+        localStorage.setItem("night-theme", theme);
       } catch (error) {
         /* A blocked storage API should never break the page. */
       }

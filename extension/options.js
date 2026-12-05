@@ -1,6 +1,6 @@
 // Options: every change saves on its own, then the fields show the cleaned
 // version so a typo disappears instead of being stored.
-const HOST = "com.nhdownloader.host";
+const HOST = "night.downloader.host";
 
 const $ = (id) => document.getElementById(id);
 let settings = null;
@@ -29,7 +29,7 @@ function paintFields() {
 }
 
 async function save(patch, { repaint = false } = {}) {
-  settings = await NHSettings.save({ ...settings, ...patch });
+  settings = await NightSettings.save({ ...settings, ...patch });
   paintCapture();
   if (repaint) paintFields();
   flashSaved();
@@ -49,7 +49,7 @@ async function openApp() {
   button.textContent = "Opening…";
   let ok = false;
   try {
-    const reply = await NHBrowser.sendNativeMessage(HOST, { type: "activate" });
+    const reply = await NightBrowser.sendNativeMessage(HOST, { type: "activate" });
     ok = Boolean(reply && reply.ok);
   } catch {
     ok = false;
@@ -57,12 +57,12 @@ async function openApp() {
   button.disabled = false;
   button.textContent = ok ? "Opened" : "Couldn't open the app";
   window.setTimeout(() => {
-    button.textContent = "Open NH Downloader";
+    button.textContent = "Open Night Downloader";
   }, 2200);
 }
 
 async function init() {
-  settings = await NHSettings.load();
+  settings = await NightSettings.load();
   paintCapture();
   paintFields();
 
@@ -85,7 +85,7 @@ async function init() {
     $(id).addEventListener("input", () => saveTypeField(id));
     $(id).addEventListener("blur", async () => {
       // Show exactly what was kept once the user moves on.
-      settings = await NHSettings.load();
+      settings = await NightSettings.load();
       paintFields();
     });
   }
@@ -106,7 +106,7 @@ async function init() {
     window.clearTimeout(resetTimer);
     resetTimer = 0;
     $("reset").textContent = "Reset all browser settings";
-    settings = await NHSettings.save(NHSettings.DEFAULTS);
+    settings = await NightSettings.save(NightSettings.DEFAULTS);
     paintCapture();
     paintFields();
     flashSaved();

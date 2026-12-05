@@ -4,31 +4,31 @@ if (typeof importScripts === "function") {
   importScripts("browser-api.js", "settings.js");
 }
 
-const api = NHBrowser.api;
-const HOST = "com.nhdownloader.host";
-const LAST_KEY = "nh-last";
+const api = NightBrowser.api;
+const HOST = "night.downloader.host";
+const LAST_KEY = "night-last";
 const MAX_COOKIE_HEADER = 32 * 1024;
 
 async function ensureDefaults() {
-  const data = await NHBrowser.storageGet(NHSettings.STORAGE_KEY);
-  if (!data[NHSettings.STORAGE_KEY]) {
-    await NHSettings.save(NHSettings.DEFAULTS);
+  const data = await NightBrowser.storageGet(NightSettings.STORAGE_KEY);
+  if (!data[NightSettings.STORAGE_KEY]) {
+    await NightSettings.save(NightSettings.DEFAULTS);
   }
 }
 
 function badge(text, title) {
-  NHBrowser.setBadgeText({ text }).catch(() => {});
-  NHBrowser.setBadgeBackgroundColor({ color: "#080808" }).catch(() => {});
-  NHBrowser.setTitle({ title: title || "NH Downloader" }).catch(() => {});
+  NightBrowser.setBadgeText({ text }).catch(() => {});
+  NightBrowser.setBadgeBackgroundColor({ color: "#080808" }).catch(() => {});
+  NightBrowser.setTitle({ title: title || "Night Downloader" }).catch(() => {});
 }
 
 async function remember(result) {
-  await NHBrowser.storageSet({ [LAST_KEY]: result });
+  await NightBrowser.storageSet({ [LAST_KEY]: result });
 }
 
 async function sendToApp(message) {
   try {
-    const reply = await NHBrowser.sendNativeMessage(HOST, message);
+    const reply = await NightBrowser.sendNativeMessage(HOST, message);
     return Boolean(reply && reply.ok);
   } catch {
     return false;
@@ -41,7 +41,7 @@ function activateApp() {
 
 async function cookieHeader(url) {
   try {
-    const cookies = await NHBrowser.cookiesGetAll({ url });
+    const cookies = await NightBrowser.cookiesGetAll({ url });
     const header = cookies
       .map((cookie) => `${cookie.name}=${cookie.value}`)
       .join("; ");
@@ -69,7 +69,7 @@ async function buildAddRequest(url, options = {}) {
 function noticeName(url) {
   try {
     const name = baseName(new URL(url).pathname);
-    return name || NHSettings.hostOf(url) || "download";
+    return name || NightSettings.hostOf(url) || "download";
   } catch {
     return "download";
   }
@@ -78,11 +78,11 @@ function noticeName(url) {
 async function handOver(request) {
   const ok = await sendToApp(request);
   if (ok) {
-    badge("", "NH Downloader");
+    badge("", "Night Downloader");
     await remember({ ok: true, at: Date.now(), name: noticeName(request.url) });
     return true;
   }
-  badge("!", "The last download could not be handed over. Open NH Downloader and try again.");
+  badge("!", "The last download could not be handed over. Open Night Downloader and try again.");
   await remember({ ok: false, at: Date.now(), name: noticeName(request.url) });
   return false;
 }
@@ -105,15 +105,15 @@ async function allowed(item) {
   if (!item.url || item.url.startsWith("blob:") || item.url.startsWith("data:")) {
     return false;
   }
-  const settings = await NHSettings.load();
+  const settings = await NightSettings.load();
   if (!settings.capture) return false;
-  return NHSettings.shouldTakeOver(settings, item.url, item.fileSize || 0);
+  return NightSettings.shouldTakeOver(settings, item.url, item.fileSize || 0);
 }
 
 async function stillRunning(item) {
   let current = null;
   try {
-    [current] = await NHBrowser.downloadsSearch({ id: item.id });
+    [current] = await NightBrowser.downloadsSearch({ id: item.id });
   } catch {
     return false;
   }
@@ -131,11 +131,11 @@ async function handOverItem(item) {
 
 async function cancelInBrowser(item) {
   try {
-    await NHBrowser.downloadsCancel(item.id);
+    await NightBrowser.downloadsCancel(item.id);
   } catch {
     return false;
   }
-  await NHBrowser.downloadsErase({ id: item.id }).catch(() => {});
+  await NightBrowser.downloadsErase({ id: item.id }).catch(() => {});
   return true;
 }
 
@@ -177,8 +177,8 @@ async function maybeTakeOver(item) {
 async function downloadFromTab(info, tab) {
   const url = info.linkUrl || info.srcUrl;
   if (!url) return;
-  if (!NHSettings.supported(url)) {
-    badge("!", "That link cannot be downloaded by NH Downloader.");
+  if (!NightSettings.supported(url)) {
+    badge("!", "That link cannot be downloaded by Night Downloader.");
     return;
   }
   await handOver(
@@ -190,15 +190,15 @@ async function downloadFromTab(info, tab) {
 }
 
 function createMenus() {
-  NHBrowser.resetMenus(() => {
-    NHBrowser.createMenu({
-      id: "nh-download",
-      title: "Download with NH Downloader",
+  NightBrowser.resetMenus(() => {
+    NightBrowser.createMenu({
+      id: "night-download",
+      title: "Download with Night Downloader",
       contexts: ["link", "image", "video", "audio"],
     });
-    NHBrowser.createMenu({
-      id: "nh-open",
-      title: "Open NH Downloader",
+    NightBrowser.createMenu({
+      id: "night-open",
+      title: "Open Night Downloader",
       contexts: ["page"],
     });
   });
@@ -210,13 +210,13 @@ api.runtime.onInstalled.addListener(async (details) => {
   // Tell the app the add-on is loaded so its setup window can show "Connected".
   // This is the only time the add-on starts the app on its own.
   await sendToApp({ type: "hello" });
-  if (details.reason === "install") NHBrowser.openOptionsPage();
+  if (details.reason === "install") NightBrowser.openOptionsPage();
 });
 
 api.runtime.onStartup.addListener(ensureDefaults);
 
 // Chrome only. The wrapper returns false on browsers without this event.
-const watchesFilenames = NHBrowser.onDownloadDeterminingFilename((item, suggest) => {
+const watchesFilenames = NightBrowser.onDownloadDeterminingFilename((item, suggest) => {
   if (!item || item.byExtensionId === api.runtime.id) {
     suggest();
     return false;
@@ -241,9 +241,9 @@ api.downloads.onCreated.addListener((item) => {
 });
 
 api.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === "nh-download") {
+  if (info.menuItemId === "night-download") {
     downloadFromTab(info, tab).catch(() => {});
-  } else if (info.menuItemId === "nh-open") {
+  } else if (info.menuItemId === "night-open") {
     activateApp();
   }
 });
