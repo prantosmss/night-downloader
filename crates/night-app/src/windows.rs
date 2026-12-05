@@ -8,14 +8,16 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::{AddRequest, BackendHandle, ExistingFile, PreparedAdd};
 use crate::model::{self, Download, State};
 use crate::settings::Settings;
-use crate::{platform, AddWindow, CategoryRow, DoneWindow, ProgressWindow};
+use crate::update::Release;
+use crate::{platform, AddWindow, CategoryRow, DoneWindow, ProgressWindow, UpdateWindow};
 
 /// Never keep more than this many progress windows open. The oldest closes
 /// first; the download itself keeps running.
@@ -50,6 +52,13 @@ struct DoneState {
     dont_show: bool,
 }
 
+struct UpdateState {
+    window: UpdateWindow,
+    /// Closing the window stops an in-flight download instead of installing
+    /// the file after the user has walked away.
+    cancel: Arc<AtomicBool>,
+}
+
 struct WindowsState {
     handle: Option<BackendHandle>,
     show_add: bool,
@@ -62,6 +71,7 @@ struct WindowsState {
     progress: HashMap<String, ProgressState>,
     progress_order: VecDeque<String>,
     done: HashMap<String, DoneState>,
+    update: Option<UpdateState>,
     /// Gids seen on an earlier update. The first update after startup only
     /// fills this set, so restored downloads do not pop windows.
     known: HashSet<String>,
@@ -84,6 +94,7 @@ impl Default for WindowsState {
             progress: HashMap::new(),
             progress_order: VecDeque::new(),
             done: HashMap::new(),
+            update: None,
             known: HashSet::new(),
             completed: HashSet::new(),
             initialized: false,
@@ -135,6 +146,10 @@ pub fn configure(settings: &Settings, dark: bool, motion: bool) {
         for done in state.done.values() {
             done.window.set_dark(dark);
             done.window.set_motion(motion);
+        }
+        if let Some(update) = &state.update {
+            update.window.set_dark(dark);
+            update.window.set_motion(motion);
         }
         if !state.show_progress {
             let gids: Vec<String> = state.progress.keys().cloned().collect();
@@ -854,6 +869,127 @@ fn close_done(state: &mut WindowsState, gid: &str, dont_show: bool) {
             callback(false);
         }
     }
+}
+
+/// Open the single update prompt. Returns the window and the flag that stops
+/// a download if the user closes it. `portable` keeps the prompt from offering
+/// an install over a copy that runs from its own folder.
+pub fn open_update(
+    release: &Release,
+    dark: bool,
+    motion: bool,
+    portable: bool,
+) -> Option<(slint::Weak<UpdateWindow>, Arc<AtomicBool>)> {
+    close_update();
+    let window = match UpdateWindow::new() {
+        Ok(window) => window,
+        Err(error) => {
+            tracing::warn!(%error, "the update window could not be created");
+            return None;
+        }
+    };
+    window.set_dark(dark);
+    window.set_motion(motion);
+    window.set_current_version(env!("CARGO_PKG_VERSION").into());
+    window.set_new_version(release.version.clone().into());
+    window.set_notes(ModelRc::new(VecModel::from(
+        release
+            .notes
+            .iter()
+            .map(|note| slint::SharedString::from(note.as_str()))
+            .collect::<Vec<_>>(),
+    )));
+    window.set_portable(portable);
+    window.set_phase(0);
+    window.set_progress(0.0);
+    window.set_percent("0%".into());
+    window.set_status("".into());
+    window.set_tone(0);
+    window.set_notes_pinned(false);
+
+    window.window().on_close_requested(|| {
+        close_update();
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    if let Err(error) = platform::show_popup(
+        &window,
+        platform::PopupTarget::MainWindow,
+        platform::UPDATE_WINDOW_SIZE,
+        platform::WindowFrame::Decorated,
+    ) {
+        tracing::warn!(%error, "the update window could not be shown");
+        return None;
+    }
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let weak = window.as_weak();
+    STATE.with(|state| {
+        state.borrow_mut().update = Some(UpdateState {
+            window,
+            cancel: cancel.clone(),
+        });
+    });
+    Some((weak, cancel))
+}
+
+/// Close the prompt. Any in-flight download sees the flag and removes its
+/// partial file instead of quitting the app later.
+pub fn close_update() {
+    STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        if let Some(update) = state.update.take() {
+            update.cancel.store(true, Ordering::Relaxed);
+            let _ = update.window.hide();
+        }
+    });
+}
+
+#[cfg(debug_assertions)]
+pub fn preview_update(
+    dark: bool,
+    motion: bool,
+    pinned_notes: bool,
+) -> Option<slint::Weak<UpdateWindow>> {
+    let release = Release {
+        version: "0.9.0-alpha".into(),
+        release_url: "https://github.com/prantosmss/night-downloader/releases".into(),
+        installer_url: "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe".into(),
+        installer_size: 9911494,
+        installer_sha256: "0".repeat(64),
+        notes: vec![
+            "Chrome now hands its downloads to Night Downloader without leaving an extra copy behind."
+                .into(),
+            "The settings list scrolls with the wheel, the scrollbar and the arrow keys."
+                .into(),
+            "A stopped download explains why it stopped and only offers Resume when the drive has room again."
+                .into(),
+            "The Add window shows the free space on the chosen drive before anything is written."
+                .into(),
+            "The tray menu remembers the last window place when the app reopens."
+                .into(),
+            "Small fixes to the installer, the browser add-on and the update check."
+                .into(),
+        ],
+    };
+    let (weak, _) = open_update(&release, dark, motion, false)?;
+    if let Some(window) = weak.upgrade() {
+        window.set_notes_pinned(pinned_notes);
+    }
+    Some(weak)
+}
+
+/// Debug-only handle for the screenshot pipeline. The update prompt is its own
+/// window, so the capture hook needs a way to reach it.
+#[cfg(all(debug_assertions, feature = "screenshots"))]
+pub fn update_weak() -> Option<slint::Weak<UpdateWindow>> {
+    STATE.with(|state| {
+        state
+            .borrow()
+            .update
+            .as_ref()
+            .map(|update| update.window.as_weak())
+    })
 }
 
 fn perform_when_finished(progress: &ProgressState, download: &Download) {

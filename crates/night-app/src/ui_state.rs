@@ -25,6 +25,7 @@ pub const SHOW_SAVED_OPTION: &str = "app.show-saved";
 pub const SHOW_ADD_OPTION: &str = "app.show-add-window";
 pub const SHOW_PROGRESS_OPTION: &str = "app.show-progress-window";
 pub const SHOW_DONE_OPTION: &str = "app.show-done-window";
+pub const CHECK_UPDATES_OPTION: &str = "app.check-for-updates";
 pub const BROWSER_OPTION: &str = "app.browser-extension";
 pub const SHOW_ADVANCED_OPTION: &str = "app.show-advanced-settings";
 pub const KEEP_FREE_SYSTEM: &str = "app.keep-free-system";
@@ -204,6 +205,7 @@ impl SettingsView {
         count += usize::from(!self.settings.show_add_window);
         count += usize::from(!self.settings.show_progress_window);
         count += usize::from(!self.settings.show_done_window);
+        count += usize::from(!self.settings.check_for_updates);
         count += usize::from(self.settings.keep_free_system != crate::disk::DEFAULT_SYSTEM_FLOOR);
         count += usize::from(self.settings.keep_free_other != crate::disk::DEFAULT_OTHER_FLOOR);
         count += usize::from(self.settings.resume_buffer != crate::disk::DEFAULT_RESUME_BUFFER);
@@ -276,7 +278,7 @@ impl SettingsView {
                     + 1
                     + 3
             }
-            BROWSER => 3,
+            BROWSER => 4,
             APPEARANCE => 3,
             _ => 0,
         }
@@ -365,14 +367,20 @@ impl SettingsView {
                 ..Applied::none()
             });
         }
-        if name == SHOW_ADD_OPTION || name == SHOW_PROGRESS_OPTION || name == SHOW_DONE_OPTION {
+        if name == SHOW_ADD_OPTION
+            || name == SHOW_PROGRESS_OPTION
+            || name == SHOW_DONE_OPTION
+            || name == CHECK_UPDATES_OPTION
+        {
             let show = parse_bool(value)?;
             let target = if name == SHOW_ADD_OPTION {
                 &mut self.settings.show_add_window
             } else if name == SHOW_PROGRESS_OPTION {
                 &mut self.settings.show_progress_window
-            } else {
+            } else if name == SHOW_DONE_OPTION {
                 &mut self.settings.show_done_window
+            } else {
+                &mut self.settings.check_for_updates
             };
             let changed = *target != show;
             *target = show;
@@ -500,13 +508,19 @@ impl SettingsView {
                 ..Applied::none()
             });
         }
-        if name == SHOW_ADD_OPTION || name == SHOW_PROGRESS_OPTION || name == SHOW_DONE_OPTION {
+        if name == SHOW_ADD_OPTION
+            || name == SHOW_PROGRESS_OPTION
+            || name == SHOW_DONE_OPTION
+            || name == CHECK_UPDATES_OPTION
+        {
             let target = if name == SHOW_ADD_OPTION {
                 &mut self.settings.show_add_window
             } else if name == SHOW_PROGRESS_OPTION {
                 &mut self.settings.show_progress_window
-            } else {
+            } else if name == SHOW_DONE_OPTION {
                 &mut self.settings.show_done_window
+            } else {
+                &mut self.settings.check_for_updates
             };
             let changed = !*target;
             *target = true;
@@ -718,7 +732,7 @@ impl SettingsView {
     }
 
     fn window_rows(&self) -> Vec<SettingRow> {
-        let controls: [(&str, &str, &str, bool, &str); 3] = [
+        let controls: [(&str, &str, &str, bool, &str); 4] = [
             (
                 SHOW_ADD_OPTION,
                 "Show the Add window for browser downloads",
@@ -739,6 +753,13 @@ impl SettingsView {
                 "Offer Open and Open folder when a file is done.",
                 self.settings.show_done_window,
                 "window dialog done finished complete",
+            ),
+            (
+                CHECK_UPDATES_OPTION,
+                "Check for updates automatically",
+                "Look for a newer version when Night Downloader starts.",
+                self.settings.check_for_updates,
+                "update upgrade newer version release",
             ),
         ];
         let mut rows = Vec::new();
@@ -1875,7 +1896,16 @@ mod tests {
             vec![DOWNLOADS, SAVING, NETWORK, BROWSER, APPEARANCE]
         );
         assert!(view.groups().iter().all(|group| group.count as usize >= 3));
-        let mut advanced = view;
+        // The rail count must follow the rows, including the update check.
+        let mut browser = view;
+        browser.group = BROWSER.to_owned();
+        let rows = browser
+            .rows()
+            .iter()
+            .filter(|row| row.kind != HEADING && row.kind != ACTION)
+            .count();
+        assert_eq!(browser.group_count(BROWSER), rows);
+        let mut advanced = browser;
         advanced.advanced = true;
         let groups = advanced.groups();
         assert_eq!(groups.last().expect("last group").name, ADVANCED);

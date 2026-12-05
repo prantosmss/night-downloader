@@ -19,9 +19,15 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The update setup program is hashed before it is allowed to run.
+sha2 = "0.10"
 slint = { version = "1", features = ["raw-window-handle-06"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "process", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
+# Small blocking HTTPS client for the optional update check. It uses the
+# system's own HTTPS support (Schannel on Windows), so the setup stays small
+# and trusts the same store as the browser. It runs on a worker thread only.
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

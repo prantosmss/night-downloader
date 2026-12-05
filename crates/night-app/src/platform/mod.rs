@@ -43,6 +43,7 @@ pub(crate) use window_position::{
     finish_main_window, focus_popup_window, native_handle, prepare_main_window,
     remember_quick_window, save_main_window, set_main_window_resolver, show_popup, PopupTarget,
     WindowFrame, ADD_WINDOW_SIZE, DONE_WINDOW_SIZE, PROGRESS_WINDOW_SIZE, QUICK_WINDOW_SIZE,
+    UPDATE_WINDOW_SIZE,
 };
 
 /// Folder for logs, the session file and other app data.
@@ -95,6 +96,27 @@ pub fn default_download_dir() -> PathBuf {
 #[cfg(windows)]
 fn explorer_path(path: &Path) -> std::ffi::OsString {
     std::ffi::OsString::from(path.to_string_lossy().replace('/', "\\"))
+}
+
+/// Open a web page in the user's browser. The updater only passes validated
+/// release pages here.
+pub fn open_url(url: &str) -> Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(url)
+            .spawn()
+            .with_context(|| format!("opening {url}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .with_context(|| format!("opening {url}"))?;
+        Ok(())
+    }
 }
 
 /// Ask Windows to open a finished file with whatever app owns it.

@@ -185,6 +185,9 @@ pub struct Settings {
     pub show_progress_window: bool,
     /// Open a window with Open and Open folder when a file finishes.
     pub show_done_window: bool,
+    /// Look for a newer version when the app starts. The prompt is always the
+    /// user's choice; nothing installs without it.
+    pub check_for_updates: bool,
     /// Only values that differ from the schema default.
     pub values: BTreeMap<String, String>,
 }
@@ -205,6 +208,7 @@ impl Default for Settings {
             show_add_window: true,
             show_progress_window: true,
             show_done_window: true,
+            check_for_updates: true,
             values: BTreeMap::new(),
         }
     }
@@ -822,6 +826,7 @@ mod tests {
         assert!(loaded.show_add_window);
         assert!(loaded.show_progress_window);
         assert!(loaded.show_done_window);
+        assert!(loaded.check_for_updates);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -834,6 +839,7 @@ mod tests {
             show_add_window: false,
             show_progress_window: true,
             show_done_window: false,
+            check_for_updates: false,
             ..Settings::default()
         };
         settings.save(&path).expect("save should work");
@@ -841,6 +847,7 @@ mod tests {
         assert!(!loaded.show_add_window);
         assert!(loaded.show_progress_window);
         assert!(!loaded.show_done_window);
+        assert!(!loaded.check_for_updates);
         let _ = std::fs::remove_file(&path);
     }
 
