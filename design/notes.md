@@ -627,6 +627,14 @@ Popup status pass (0.2.0-alpha):
   arrow keys. The tag-triggered workflow completed successfully,
   `docs/latest.json` matches the published assets, and the live stable links
   return HTTP 200.
+- `0.9.0-alpha` was published on 2026-12-05 as the latest release with the
+  stable setup (9,998,020 bytes) and ZIP (10,619,266 bytes). It checks for a
+  newer version after startup, shows the plain release notes in a bounded
+  bubble, verifies the setup program's size and SHA-256, installs silently
+  only after the user chooses Update now, and reopens the app through
+  `/AUTOUPDATE=1`. The check can be turned off under Browser & pop-ups. The
+  tag-triggered workflow completed successfully, and `docs/latest.json`
+  matches the published assets.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix

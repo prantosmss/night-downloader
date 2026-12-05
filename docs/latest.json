@@ -1,27 +1,28 @@
 {
   "schemaVersion": 1,
-  "version": "0.8.0-alpha",
-  "tag": "v0.8.0-alpha",
-  "publishedAt": "2026-12-05T12:53:45.000Z",
-  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.8.0-alpha",
-  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.8.0-alpha",
+  "version": "0.9.0-alpha",
+  "tag": "v0.9.0-alpha",
+  "publishedAt": "2026-12-05T14:57:25.000Z",
+  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.9.0-alpha",
+  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.9.0-alpha",
   "notes": [
-    "Chrome hands downloads to Night Downloader more reliably.",
-    "The settings list scrolls with the wheel and the arrow keys."
+    "Night Downloader now checks for a newer version when it starts.",
+    "The update prompt shows what changed and waits for you before installing anything.",
+    "Updates are downloaded in the background and checked for safety before they run."
   ],
   "installer": {
     "name": "Night-Downloader-Setup.exe",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe",
-    "size": 9911494,
+    "size": 9998020,
     "sizeLabel": "9.5 MB",
-    "sha256": "5390d345331c98a530c3c7d5cdb5f760cffbee55eb6590d27b0fb92db875bd04"
+    "sha256": "bee34a32038385c5376ae839765dcad371f2d68065b93fcc43799ef40d397b70"
   },
   "portable": {
     "name": "Night-Downloader.zip",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader.zip",
-    "size": 10507883,
-    "sizeLabel": "10.0 MB",
-    "sha256": "9397edbbe1e97d48b286add5ee4eeb8b5288a8bc7e52ffc148e32d4087001ce1"
+    "size": 10619266,
+    "sizeLabel": "10.1 MB",
+    "sha256": "e3ac5c2e2ba14261c296a5203f3c2103f1a78c3b42eb81d632075cdac0627541"
   },
   "checksumsUrl": "https://github.com/prantosmss/night-downloader/releases/latest/download/SHA256SUMS.txt"
 }
