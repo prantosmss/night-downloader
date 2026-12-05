@@ -611,6 +611,14 @@ Popup status pass (0.2.0-alpha):
   a multi-connection download no longer allocates the whole range up to the
   furthest part. The tag-triggered workflow completed successfully, and
   `docs/latest.json` matches the published assets.
+- `0.7.0-alpha` was published on 2026-12-05 as the latest release with the
+  stable setup (9,910,311 bytes) and ZIP (10,502,619 bytes). It is the first
+  release with the `night` identifiers; settings and downloads from earlier
+  builds are not migrated. The tag-triggered workflow completed successfully,
+  `docs/latest.json` matches the published assets, and the live stable links
+  return HTTP 200. The main-push CI run started before the release existed, so
+  its live-links job failed; the metadata commit that follows runs CI again
+  against the published release.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix

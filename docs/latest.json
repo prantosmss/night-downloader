@@ -2,22 +2,22 @@
   "schemaVersion": 1,
   "version": "0.7.0-alpha",
   "tag": "v0.7.0-alpha",
-  "publishedAt": "2026-12-05T08:54:48.000Z",
+  "publishedAt": "2026-12-05T09:49:38.000Z",
   "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.7.0-alpha",
   "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.7.0-alpha",
   "installer": {
     "name": "Night-Downloader-Setup.exe",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe",
-    "size": 10009361,
+    "size": 9910311,
     "sizeLabel": "9.5 MB",
-    "sha256": "4dbe591c032033e569f61bd16d3e439c27646419419077ec0d0ccf2da55dcc9c"
+    "sha256": "2b1bd836cf22e8e4322eccb4318d5b049d87f05a95183edf883f28e8897c2600"
   },
   "portable": {
     "name": "Night-Downloader.zip",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader.zip",
-    "size": 10726469,
-    "sizeLabel": "10.2 MB",
-    "sha256": "414b70e8c1b5fea547843b608642ce5cb4dc03417db40c057c95eb02ea38eddc"
+    "size": 10502619,
+    "sizeLabel": "10.0 MB",
+    "sha256": "e594abc6381ee545220a43ba6e58f1700a713afd9781b8a24ea1c881f4850954"
   },
   "checksumsUrl": "https://github.com/prantosmss/night-downloader/releases/latest/download/SHA256SUMS.txt"
 }
