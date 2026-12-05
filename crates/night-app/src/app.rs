@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -357,9 +359,18 @@ pub struct Backend {
 #[derive(Clone)]
 pub struct BackendHandle {
     commands: UnboundedSender<Command>,
+    /// Kept current by the UI updater, so the updater prompt can wait for
+    /// downloads to finish without a blocking round trip to the worker.
+    busy: Arc<AtomicBool>,
 }
 
 impl BackendHandle {
+    /// True while any download is moving bytes or finishing a copy. The
+    /// updater waits rather than interrupting that work.
+    pub fn has_active_downloads(&self) -> bool {
+        self.busy.load(Ordering::Relaxed)
+    }
+
     /// Queue a link for download. Returns false when the worker is gone.
     pub fn add(&self, request: AddRequest) -> bool {
         self.commands.send(Command::Add { request }).is_ok()
@@ -638,7 +649,15 @@ pub async fn start(
     }
     reconcile_downloads(&mut downloads).await;
 
-    let updater = UiUpdater::new(ui, quick, pending_add, pending_space, command_tx.clone());
+    let busy = Arc::new(AtomicBool::new(false));
+    let updater = UiUpdater::new(
+        ui,
+        quick,
+        pending_add,
+        pending_space,
+        command_tx.clone(),
+        busy.clone(),
+    );
     if host.repaired {
         updater.notify(SESSION_REPAIRED, 1);
     }
@@ -665,6 +684,7 @@ pub async fn start(
     Ok(Backend {
         handle: BackendHandle {
             commands: command_tx,
+            busy,
         },
     })
 }
@@ -4087,6 +4107,9 @@ struct UiUpdater {
     pending_add: PendingAdd,
     pending_space: PendingSpace,
     commands: UnboundedSender<Command>,
+    /// Mirrors whether any row is still doing work. The update prompt reads
+    /// this before it offers to restart the app.
+    busy: Arc<AtomicBool>,
     // Progress never moves backwards on normal updates. A retried download
     // gets a new identifier, and a restart starts with an empty map.
     progress: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, f32>>>,
@@ -4099,6 +4122,7 @@ impl UiUpdater {
         pending_add: PendingAdd,
         pending_space: PendingSpace,
         commands: UnboundedSender<Command>,
+        busy: Arc<AtomicBool>,
     ) -> Self {
         Self {
             ui,
@@ -4107,11 +4131,18 @@ impl UiUpdater {
             pending_add,
             pending_space,
             commands,
+            busy,
             progress: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
 
     fn set_downloads(&self, downloads: &[Download], filter: Option<&str>) {
+        self.busy.store(
+            downloads
+                .iter()
+                .any(|download| download.active() || download.state == State::Finishing),
+            Ordering::Relaxed,
+        );
         if let Ok(mut stored) = self.filter.lock() {
             *stored = filter.map(str::to_owned);
         }

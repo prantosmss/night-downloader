@@ -13,6 +13,7 @@ mod rpc;
 mod session;
 mod settings;
 mod ui_state;
+mod update;
 mod windows;
 
 #[cfg(debug_assertions)]
@@ -24,6 +25,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -52,6 +54,13 @@ const BROWSER_FAILED: i32 = 4;
 // card honest without putting a non-Send window state behind a mutex.
 static BROWSER_SETUP_RUNNING: AtomicBool = AtomicBool::new(false);
 static BROWSER_SETUP_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// A verified setup program waiting for the UI to close before it can run.
+type PendingInstallSlot = Arc<Mutex<Option<update::PendingInstall>>>;
+
+fn downloads_are_running(handle: Option<&BackendHandle>) -> bool {
+    handle.is_some_and(BackendHandle::has_active_downloads)
+}
 
 /// Show a short message with the right state colour. Tone: 0 info, 1 warning,
 /// 2 danger. The tone only tints the icon and border, never a solid block.
@@ -631,6 +640,16 @@ fn main() -> Result<()> {
         info!("window ready");
     }
 
+    // A quiet version check after the window is up. It never blocks startup
+    // and a failed check is silent. Browser handoffs and previews stay out of
+    // the way so the small popup is the only thing a capture sees.
+    let pending_install: PendingInstallSlot = Arc::new(Mutex::new(None));
+    let update_check_wanted =
+        !quick_start && preview_spec.is_none() && core.borrow().view.settings.check_for_updates;
+    if update_check_wanted {
+        start_update_check(&ui, handle.clone(), pending_install.clone());
+    }
+
     // Internal test hooks. They are compiled out of release builds so an
     // environment variable can never start a download in a shipped copy.
     #[cfg(debug_assertions)]
@@ -811,6 +830,10 @@ fn main() -> Result<()> {
         }
     }
     #[cfg(debug_assertions)]
+    if let Ok(kind) = std::env::var("NIGHT_PREVIEW_UPDATE") {
+        crate::windows::preview_update(ui.get_dark(), ui.get_motion(), kind == "notes");
+    }
+    #[cfg(debug_assertions)]
     if let Ok(kind) = std::env::var("NIGHT_PREVIEW_CONFIRM") {
         let finished = kind == "done";
         let discard = kind == "discard";
@@ -871,19 +894,37 @@ fn main() -> Result<()> {
             .as_deref()
             .is_some_and(|spec| spec.starts_with("quick:"));
         let add_target = preview_spec.as_deref() == Some("add");
+        let update_target = std::env::var("NIGHT_PREVIEW_UPDATE").is_ok();
         let size = std::env::var("NIGHT_PREVIEW_SIZE")
             .ok()
             .and_then(|value| screenshot::parse_size(&value));
         if let Some((width, height)) = size {
-            let window = if quick_target {
-                quick.window()
+            let size = slint::LogicalSize::new(width as f32, height as f32);
+            if quick_target {
+                quick.window().set_size(size);
+            } else if update_target {
+                if let Some(window) = crate::windows::update_weak().and_then(|weak| weak.upgrade())
+                {
+                    window.window().set_size(size);
+                }
             } else {
-                ui.window()
-            };
-            window.set_size(slint::LogicalSize::new(width as f32, height as f32));
+                ui.window().set_size(size);
+            }
         }
         let path = PathBuf::from(path);
-        if quick_target {
+        if update_target {
+            if let Some(weak) = crate::windows::update_weak() {
+                screenshot::capture(path, move || {
+                    let window = weak
+                        .upgrade()
+                        .ok_or_else(|| "the update window closed before the snapshot".to_owned())?;
+                    window
+                        .window()
+                        .take_snapshot()
+                        .map_err(|error| format!("{error:?}"))
+                });
+            }
+        } else if quick_target {
             let weak = quick.as_weak();
             screenshot::capture(path, move || {
                 let quick = weak
@@ -938,6 +979,29 @@ fn main() -> Result<()> {
     }
     drop(runtime);
 
+    // The user chose Update now and the verified setup program is ready. The
+    // engine is stopped and the single-instance lock is released, so setup can
+    // replace the files and reopen the app through /AUTOUPDATE=1.
+    let install = pending_install.lock().ok().and_then(|mut slot| slot.take());
+    if let Some(install) = install {
+        let started = update::verify_file(&install.path, install.size, &install.sha256)
+            .and_then(|()| update::launch_installer(&install.path));
+        match started {
+            Ok(()) => {
+                info!("the downloaded update is installing");
+                return Ok(());
+            }
+            Err(error) => {
+                warn!(%error, "the downloaded update could not start; reopening the app");
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe)
+                        .env("NIGHT_RESTARTING", "1")
+                        .spawn();
+                }
+            }
+        }
+    }
+
     if restart_requested.get() {
         if let Ok(exe) = std::env::current_exe() {
             match std::process::Command::new(exe)
@@ -951,6 +1015,258 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Start the optional startup check on a worker thread. In debug builds it
+/// only runs when `NIGHT_SPIKE_UPDATE_CHECK=1`, so development never reaches
+/// the network by accident.
+fn start_update_check(ui: &AppWindow, handle: Option<BackendHandle>, pending: PendingInstallSlot) {
+    #[cfg(debug_assertions)]
+    if std::env::var("NIGHT_SPIKE_UPDATE_CHECK").as_deref() != Ok("1") {
+        return;
+    }
+
+    // A test hook so a debug copy can try the real check after the published
+    // version has caught up with the local one.
+    #[cfg(debug_assertions)]
+    let current = std::env::var("NIGHT_SPIKE_UPDATE_FROM")
+        .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
+    #[cfg(not(debug_assertions))]
+    let current = env!("CARGO_PKG_VERSION");
+
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        // Let the window and restored downloads settle before the check.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let release = match update::check(&current) {
+            Ok(Some(release)) => release,
+            Ok(None) => {
+                tracing::debug!("no newer version is available");
+                return;
+            }
+            Err(error) => {
+                tracing::debug!(error = ?error, "the update check did not finish");
+                return;
+            }
+        };
+        info!(version = %release.version, "a newer version is available");
+
+        // Never restart the app in the middle of downloads or a cross-drive
+        // copy. Wait for them, then offer the update. A very long queue falls
+        // back to the next start.
+        let mut waited = 0_u64;
+        while handle
+            .as_ref()
+            .is_some_and(BackendHandle::has_active_downloads)
+        {
+            if waited >= 24 * 60 * 60 {
+                tracing::debug!("stopped waiting for downloads; the next start will ask again");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            waited += 15;
+        }
+
+        let pending = pending.clone();
+        let handle_for_ui = handle.clone();
+        let result = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                if downloads_are_running(handle_for_ui.as_ref()) {
+                    return;
+                }
+                open_update_prompt(&ui, release, handle_for_ui, pending);
+            }
+        });
+        if result.is_err() {
+            tracing::debug!("the app closed before the update prompt could open");
+        }
+    });
+}
+
+fn open_update_prompt(
+    ui: &AppWindow,
+    release: update::Release,
+    handle: Option<BackendHandle>,
+    pending: PendingInstallSlot,
+) {
+    let portable = !update::is_installed_copy();
+    let Some((weak, cancel)) =
+        crate::windows::open_update(&release, ui.get_dark(), ui.get_motion(), portable)
+    else {
+        return;
+    };
+    let Some(window) = weak.upgrade() else {
+        return;
+    };
+    wire_update_callbacks(&window, release, handle, pending, cancel);
+}
+
+fn wire_update_callbacks(
+    window: &UpdateWindow,
+    release: update::Release,
+    handle: Option<BackendHandle>,
+    pending: PendingInstallSlot,
+    cancel: Arc<AtomicBool>,
+) {
+    window.on_later({
+        let pending = pending.clone();
+        move || {
+            if let Ok(mut slot) = pending.lock() {
+                *slot = None;
+            }
+            crate::windows::close_update();
+        }
+    });
+
+    window.on_open_page({
+        let release = release.clone();
+        move || {
+            if let Err(error) = platform::open_url(&release.release_url) {
+                warn!(%error, "the release page could not be opened");
+            }
+            crate::windows::close_update();
+        }
+    });
+
+    window.on_update_now({
+        let weak = window.as_weak();
+        let release = release.clone();
+        let handle = handle.clone();
+        let pending = pending.clone();
+        let cancel = cancel.clone();
+        move || {
+            start_update_download(
+                weak.clone(),
+                release.clone(),
+                handle.clone(),
+                pending.clone(),
+                cancel.clone(),
+            );
+        }
+    });
+
+    window.on_try_again({
+        let weak = window.as_weak();
+        let release = release.clone();
+        let handle = handle.clone();
+        let pending = pending.clone();
+        let cancel = cancel.clone();
+        move || {
+            start_update_download(
+                weak.clone(),
+                release.clone(),
+                handle.clone(),
+                pending.clone(),
+                cancel.clone(),
+            );
+        }
+    });
+}
+
+fn start_update_download(
+    weak: slint::Weak<UpdateWindow>,
+    release: update::Release,
+    handle: Option<BackendHandle>,
+    pending: PendingInstallSlot,
+    cancel: Arc<AtomicBool>,
+) {
+    let Some(window) = weak.upgrade() else {
+        return;
+    };
+    // A quick double click must not start two downloads into the same file.
+    if window.get_phase() == 1 {
+        return;
+    }
+    if downloads_are_running(handle.as_ref()) {
+        window.set_tone(1);
+        window.set_status("Finish or pause your downloads first.".into());
+        return;
+    }
+
+    window.set_phase(1);
+    window.set_tone(0);
+    window.set_status("".into());
+    window.set_progress(0.0);
+    window.set_percent("0%".into());
+
+    let destination = update::installer_path();
+    let weak_thread = weak.clone();
+    std::thread::spawn(move || {
+        let mut last_percent = u32::MAX;
+        let weak_progress = weak_thread.clone();
+        let result = update::download_installer(
+            &release,
+            &destination,
+            &|| cancel.load(Ordering::Relaxed),
+            &mut |done, total| {
+                let progress = if total == 0 {
+                    0.0
+                } else {
+                    done as f32 / total as f32
+                };
+                let percent = (progress * 100.0).floor() as u32;
+                if percent == last_percent {
+                    return;
+                }
+                last_percent = percent;
+                let weak_ui = weak_progress.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak_ui.upgrade() {
+                        window.set_progress(progress);
+                        window.set_percent(format!("{percent}%").into());
+                    }
+                });
+            },
+        );
+
+        match result {
+            Ok(update::DownloadOutcome::Done) => {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Ok(mut slot) = pending.lock() {
+                    *slot = Some(update::PendingInstall {
+                        path: destination,
+                        size: release.installer_size,
+                        sha256: release.installer_sha256.clone(),
+                    });
+                }
+                let weak_ui = weak_thread.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak_ui.upgrade() {
+                        window.set_phase(2);
+                        window.set_progress(1.0);
+                        window.set_percent("100%".into());
+                        window.set_status(
+                            "Almost done. Night Downloader will reopen by itself.".into(),
+                        );
+                    }
+                    // Let the last frame paint before the event loop stops.
+                    std::thread::spawn(|| {
+                        std::thread::sleep(std::time::Duration::from_millis(900));
+                        let _ = slint::invoke_from_event_loop(|| {
+                            let _ = slint::quit_event_loop();
+                        });
+                    });
+                });
+            }
+            Ok(update::DownloadOutcome::Cancelled) => {}
+            Err(error) => {
+                warn!(%error, "the update download failed");
+                let weak_ui = weak_thread.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak_ui.upgrade() {
+                        window.set_phase(3);
+                        window.set_tone(2);
+                        window.set_status(
+                            "The update couldn't be downloaded. Check your connection and try again."
+                                .into(),
+                        );
+                    }
+                });
+            }
+        }
+    });
 }
 
 fn wire_download_callbacks(

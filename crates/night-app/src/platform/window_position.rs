@@ -29,6 +29,7 @@ pub(crate) const QUICK_WINDOW_SIZE: WindowSize = WindowSize::new(460, 600);
 pub(crate) const ADD_WINDOW_SIZE: WindowSize = WindowSize::new(560, 700);
 pub(crate) const PROGRESS_WINDOW_SIZE: WindowSize = WindowSize::new(520, 620);
 pub(crate) const DONE_WINDOW_SIZE: WindowSize = WindowSize::new(460, 440);
+pub(crate) const UPDATE_WINDOW_SIZE: WindowSize = WindowSize::new(520, 560);
 
 /// Where a popup should be anchored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

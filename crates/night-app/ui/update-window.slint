@@ -1,0 +1,328 @@
+// The one-time update prompt. It never installs anything on its own: the user
+// chooses Update now or Later, and can read the release notes first.
+import { Theme } from "tokens.slint";
+import {
+    PrimaryButton, SecondaryButton, LinkButton, Glyph, ProgressBar, SectionLabel, Scrollbar
+} from "components.slint";
+
+import "fonts/Inter-Variable.ttf";
+import "fonts/JetBrainsMono-Variable.ttf";
+
+export component UpdateWindow inherits Window {
+    title: "Update available · Night Downloader";
+    preferred-width: 520px;
+    preferred-height: 560px;
+    min-width: 520px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+    icon: @image-url("../../../assets/night-downloader-mark-dark-512.png");
+
+    in property <bool> dark: true;
+    in property <bool> motion: true;
+
+    in property <string> current-version;
+    in property <string> new-version;
+    in property <[string]> notes;
+    in property <bool> portable: false;
+
+    // 0 = asking, 1 = downloading, 2 = restarting, 3 = failed.
+    in property <int> phase: 0;
+    in property <float> progress: 0;
+    in property <string> percent: "0%";
+    in property <string> status;
+    // 0 = normal, 1 = waiting for downloads, 2 = something went wrong.
+    in property <int> tone: 0;
+    in-out property <bool> notes-pinned: false;
+
+    callback update-now();
+    callback try-again();
+    callback later();
+    callback open-page();
+
+    init => {
+        Theme.dark = root.dark;
+        Theme.motion = root.motion;
+    }
+    changed dark => { Theme.dark = root.dark; }
+    changed motion => { Theme.motion = root.motion; }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+
+        VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-4;
+
+            HorizontalLayout {
+                spacing: Theme.space-4;
+
+                Rectangle {
+                    width: 52px;
+                    height: 52px;
+                    border-radius: Theme.radius-pill;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    Glyph {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        kind: "down";
+                        tint: Theme.text;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: Theme.space-1;
+                    alignment: center;
+
+                    Text {
+                        height: 32px;
+                        text: "A new version is ready";
+                        color: Theme.text;
+                        font-family: Theme.sans;
+                        font-size: Theme.size-title;
+                        font-weight: Theme.weight-bold;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        height: 18px;
+                        text: root.current-version + "  →  " + root.new-version;
+                        color: Theme.text-2;
+                        font-family: Theme.mono;
+                        font-size: Theme.size-small;
+                        font-weight: Theme.weight-medium;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Text {
+                height: self.preferred-height;
+                text: root.portable
+                    ? "This copy runs from its own folder. Open the download page to get the new version."
+                    : "Your downloads and settings stay as they are. Night Downloader will reopen by itself when it's done.";
+                color: Theme.text-2;
+                font-family: Theme.sans;
+                font-size: Theme.size-body;
+                font-weight: Theme.weight-medium;
+                wrap: word-wrap;
+            }
+
+            if root.notes.length > 0 : changed-link := Rectangle {
+                // Keep the bubble above the status line and buttons that come
+                // later in the vertical layout.
+                z: 1;
+                width: changed-text.preferred-width + Theme.space-3;
+                height: Theme.height-compact;
+                border-radius: Theme.radius-control;
+                background: touch.has-hover || root.notes-pinned ? Theme.hover : transparent;
+                border-width: focus.has-focus ? 1px : 0px;
+                border-color: Theme.text;
+
+                changed-text := Text {
+                    x: Theme.space-1;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    text: "What's changed?";
+                    color: touch.has-hover || root.notes-pinned ? Theme.text : Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: Theme.weight-medium;
+                    vertical-alignment: center;
+                }
+                focus := FocusScope {
+                    width: parent.width;
+                    height: parent.height;
+                    key-pressed(event) => {
+                        if (event.text == " " || event.text == "\n") {
+                            root.notes-pinned = !root.notes-pinned;
+                            accept
+                        } else {
+                            reject
+                        }
+                    }
+                }
+                touch := TouchArea {
+                    accessible-role: button;
+                    accessible-label: "What's changed?";
+                    mouse-cursor: pointer;
+                    clicked => { root.notes-pinned = !root.notes-pinned; }
+                }
+
+                // A small bubble with the plain-language release notes. It
+                // opens on hover or after Enter/Space and stays while pinned.
+                // Very long notes scroll inside a capped viewport so the
+                // bubble never covers the status line or the buttons.
+                if root.notes-pinned || touch.has-hover : Rectangle {
+                    x: 0;
+                    y: changed-link.height + Theme.space-2;
+                    width: 420px;
+                    height: notes-layout.preferred-height + Theme.space-3 * 2;
+                    border-radius: Theme.radius-card;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    // Keep clicks on the bubble from toggling the link under
+                    // it. It sits below the notes so the list still scrolls.
+                    TouchArea { }
+
+                    notes-layout := VerticalLayout {
+                        x: Theme.space-3;
+                        y: Theme.space-3;
+                        width: parent.width - Theme.space-3 * 2;
+                        height: parent.height - Theme.space-3 * 2;
+                        spacing: Theme.space-2;
+
+                        SectionLabel {
+                            height: 18px;
+                            text: "WHAT'S CHANGED";
+                        }
+
+                        // The notes grow with their content until they would
+                        // reach the buttons; after that the box stays put and
+                        // the notes scroll. The window is at least 520 px
+                        // high, so there is always room for a few lines.
+                        notes-view := Rectangle {
+                            width: parent.width;
+                            height: min(
+                                notes-list.preferred-height,
+                                max(Theme.space-6 * 3, root.height - 344px)
+                            );
+                            clip: true;
+
+                            flick := Flickable {
+                                width: parent.width - Theme.space-3;
+                                height: parent.height;
+                                content-width: self.width;
+                                content-height: notes-list.preferred-height;
+
+                                notes-list := VerticalLayout {
+                                    width: flick.content-width;
+                                    spacing: Theme.space-2;
+
+                                    for note in root.notes : HorizontalLayout {
+                                        spacing: Theme.space-2;
+                                        alignment: start;
+
+                                        Text {
+                                            width: 10px;
+                                            height: self.preferred-height;
+                                            text: "•";
+                                            color: Theme.text-3;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.size-small;
+                                            font-weight: Theme.weight-medium;
+                                            vertical-alignment: top;
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            height: self.preferred-height;
+                                            text: note;
+                                            color: Theme.text-2;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.size-small;
+                                            font-weight: Theme.weight-medium;
+                                            wrap: word-wrap;
+                                            vertical-alignment: top;
+                                        }
+                                    }
+                                }
+                            }
+
+                            Scrollbar {
+                                x: parent.width - 8px;
+                                y: 0;
+                                height: parent.height;
+                                content-height: flick.content-height;
+                                view-height: flick.height;
+                                content-y: flick.content-y;
+                                visible: notes-list.preferred-height > notes-view.height;
+                                scroll-to(y) => { flick.content-y = y; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; background: transparent; }
+
+            if root.phase == 1 || root.phase == 2 : ProgressBar {
+                progress: root.progress;
+                percent: root.percent;
+                status: "Downloading";
+            }
+
+            if root.status != "" : Text {
+                height: self.preferred-height;
+                text: root.status;
+                color: root.tone == 2
+                    ? Theme.danger
+                    : (root.tone == 1 ? Theme.warning : Theme.text-2);
+                font-family: Theme.sans;
+                font-size: Theme.size-small;
+                font-weight: Theme.weight-medium;
+                wrap: word-wrap;
+            }
+
+            if root.phase == 0 && !root.portable : HorizontalLayout {
+                spacing: Theme.space-2;
+                alignment: end;
+                LinkButton {
+                    width: 72px;
+                    label: "Later";
+                    clicked => { root.later(); }
+                }
+                PrimaryButton {
+                    width: 140px;
+                    label: "Update now";
+                    clicked => { root.update-now(); }
+                }
+            }
+
+            if root.phase == 0 && root.portable : HorizontalLayout {
+                spacing: Theme.space-2;
+                alignment: end;
+                LinkButton {
+                    width: 72px;
+                    label: "Later";
+                    clicked => { root.later(); }
+                }
+                PrimaryButton {
+                    width: 180px;
+                    label: "Open download page";
+                    clicked => { root.open-page(); }
+                }
+            }
+
+            if root.phase == 1 : HorizontalLayout {
+                spacing: Theme.space-2;
+                alignment: end;
+                SecondaryButton {
+                    width: 100px;
+                    label: "Cancel";
+                    clicked => { root.later(); }
+                }
+            }
+
+            if root.phase == 3 : HorizontalLayout {
+                spacing: Theme.space-2;
+                alignment: end;
+                LinkButton {
+                    width: 72px;
+                    label: "Later";
+                    clicked => { root.later(); }
+                }
+                PrimaryButton {
+                    width: 120px;
+                    label: "Try again";
+                    clicked => { root.try-again(); }
+                }
+            }
+        }
+    }
+}
