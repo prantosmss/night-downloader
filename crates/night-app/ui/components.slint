@@ -1214,26 +1214,94 @@ export component ListItem inherits Rectangle {
     }
 }
 
-// 8 px monochrome scrollbar with a visible thumb in both themes.
+// 8 px monochrome scrollbar with a visible thumb in both themes. Click the
+// track to jump there, drag the thumb to scroll, and keep the wheel working
+// while the pointer is over the bar.
 export component Scrollbar inherits Rectangle {
     in property <length> content-height: 0;
     in property <length> view-height: 0;
     in property <length> content-y: 0;
+    // The content offset (0 or negative) the list should show.
+    callback scroll-to(length);
     width: 8px;
     background: transparent;
 
-    if root.content-height > root.view-height : Rectangle {
+    property <bool> scrollable: root.content-height > root.view-height;
+    property <length> max-scroll: max(root.content-height - root.view-height, 0px);
+    property <length> thumb-height: max(28px, root.height * root.view-height / max(root.content-height, 1px));
+    property <length> thumb-y: root.max-scroll <= 0px
+        ? 0px
+        : min(
+            max(root.height - root.thumb-height, 0px),
+            max(0px, (-root.content-y / root.max-scroll) * (root.height - root.thumb-height))
+        );
+
+    if root.scrollable : Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: Theme.radius-pill;
         background: Theme.border;
 
-        Rectangle {
+        thumb := Rectangle {
             width: parent.width;
-            height: max(28px, parent.height * root.view-height / max(root.content-height, 1px));
-            y: (-root.content-y / max(root.content-height - root.view-height, 1px)) * (parent.height - self.height);
+            height: root.thumb-height;
+            y: root.thumb-y;
             border-radius: Theme.radius-pill;
-            background: Theme.text-3;
+            background: touch.pressed ? Theme.text : (touch.has-hover ? Theme.text-2 : Theme.text-3);
+            animate background { duration: Theme.motion ? Theme.motion-fast : 0ms; }
+        }
+
+        touch := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: pointer;
+
+            property <bool> dragging: false;
+            property <length> grab-offset: 0px;
+
+            // Map a thumb position back to a content offset.
+            function target-y(thumb-top: length) -> length {
+                if (root.height - root.thumb-height <= 0px) {
+                    return 0px;
+                }
+                return -min(
+                    root.max-scroll,
+                    max(0px, thumb-top / (root.height - root.thumb-height) * root.max-scroll)
+                );
+            }
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    if (event.button == PointerEventButton.left) {
+                        if (self.mouse-y >= root.thumb-y && self.mouse-y <= root.thumb-y + root.thumb-height) {
+                            self.grab-offset = self.mouse-y - root.thumb-y;
+                        } else {
+                            // A click on the track puts the thumb under the
+                            // pointer, then keeps dragging from there.
+                            self.grab-offset = root.thumb-height / 2;
+                            root.scroll-to(self.target-y(self.mouse-y - self.grab-offset));
+                        }
+                        self.dragging = true;
+                    }
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    self.dragging = false;
+                }
+            }
+
+            moved => {
+                if (self.dragging) {
+                    root.scroll-to(self.target-y(self.mouse-y - self.grab-offset));
+                }
+            }
+
+            scroll-event(event) => {
+                if (event.delta-y == 0px) {
+                    reject
+                } else {
+                    root.scroll-to(max(-root.max-scroll, min(0px, root.content-y + event.delta-y)));
+                    accept
+                }
+            }
         }
     }
 }
@@ -1242,21 +1310,84 @@ export component HScrollbar inherits Rectangle {
     in property <length> content-width: 0;
     in property <length> view-width: 0;
     in property <length> content-x: 0;
+    // The content offset (0 or negative) the row should show.
+    callback scroll-to(length);
     height: 8px;
     background: transparent;
 
-    if root.content-width > root.view-width : Rectangle {
+    property <bool> scrollable: root.content-width > root.view-width;
+    property <length> max-scroll: max(root.content-width - root.view-width, 0px);
+    property <length> thumb-width: max(40px, root.width * root.view-width / max(root.content-width, 1px));
+    property <length> thumb-x: root.max-scroll <= 0px
+        ? 0px
+        : min(
+            max(root.width - root.thumb-width, 0px),
+            max(0px, (-root.content-x / root.max-scroll) * (root.width - root.thumb-width))
+        );
+
+    if root.scrollable : Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: Theme.radius-pill;
         background: Theme.border;
 
-        Rectangle {
-            width: max(40px, parent.width * root.view-width / max(root.content-width, 1px));
+        thumb := Rectangle {
+            width: root.thumb-width;
             height: parent.height;
-            x: (-root.content-x / max(root.content-width - root.view-width, 1px)) * (parent.width - self.width);
+            x: root.thumb-x;
             border-radius: Theme.radius-pill;
-            background: Theme.text-3;
+            background: touch.pressed ? Theme.text : (touch.has-hover ? Theme.text-2 : Theme.text-3);
+            animate background { duration: Theme.motion ? Theme.motion-fast : 0ms; }
+        }
+
+        touch := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: pointer;
+
+            property <bool> dragging: false;
+            property <length> grab-offset: 0px;
+
+            function target-x(thumb-left: length) -> length {
+                if (root.width - root.thumb-width <= 0px) {
+                    return 0px;
+                }
+                return -min(
+                    root.max-scroll,
+                    max(0px, thumb-left / (root.width - root.thumb-width) * root.max-scroll)
+                );
+            }
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    if (event.button == PointerEventButton.left) {
+                        if (self.mouse-x >= root.thumb-x && self.mouse-x <= root.thumb-x + root.thumb-width) {
+                            self.grab-offset = self.mouse-x - root.thumb-x;
+                        } else {
+                            self.grab-offset = root.thumb-width / 2;
+                            root.scroll-to(self.target-x(self.mouse-x - self.grab-offset));
+                        }
+                        self.dragging = true;
+                    }
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    self.dragging = false;
+                }
+            }
+
+            moved => {
+                if (self.dragging) {
+                    root.scroll-to(self.target-x(self.mouse-x - self.grab-offset));
+                }
+            }
+
+            scroll-event(event) => {
+                if (event.delta-x == 0px) {
+                    reject
+                } else {
+                    root.scroll-to(max(-root.max-scroll, min(0px, root.content-x + event.delta-x)));
+                    accept
+                }
+            }
         }
     }
 }

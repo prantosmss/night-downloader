@@ -493,6 +493,7 @@ export component QuickWindow inherits Window {
                     content-height: list.content-height;
                     view-height: list.height;
                     content-y: list.content-y;
+                    scroll-to(y) => { list.content-y = y; }
                 }
             }
 

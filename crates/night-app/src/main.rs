@@ -2596,3 +2596,95 @@ mod progress_geometry {
         );
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+mod settings_scroll {
+    //! The settings list used to ignore the scrollbar and the keyboard. This
+    //! drives the real card through the testing backend: arrow keys, a track
+    //! click and a thumb drag must all move the list.
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::{ComponentHandle, LogicalPosition, ModelRc, VecModel};
+
+    fn press(probe: &crate::SettingsScrollProbe, key: char) {
+        let text = slint::SharedString::from(key.to_string());
+        probe
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        probe
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+
+    #[test]
+    fn settings_list_responds_to_the_scrollbar_and_arrow_keys() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let mut view = crate::ui_state::SettingsView::new(
+            crate::settings::load_embedded().expect("schema"),
+            crate::settings::Settings::default(),
+            true,
+            false,
+        );
+        view.advanced = true;
+        view.group = crate::ui_state::ADVANCED.to_owned();
+        let rows = view.rows();
+        assert!(
+            rows.len() > 20,
+            "the advanced group should be long enough to scroll"
+        );
+
+        let probe = crate::SettingsScrollProbe::new().expect("create the settings probe");
+        probe.set_rows(ModelRc::new(VecModel::from(rows)));
+        probe.show().expect("show the settings probe");
+        probe.invoke_focus_list();
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+
+        let initial = probe.get_scroll_position();
+        assert_eq!(initial, 0.0, "the list starts at the top");
+
+        press(&probe, '\u{F701}');
+        let after_down = probe.get_scroll_position();
+        assert!(
+            after_down < initial,
+            "Down arrow left the list at {after_down}"
+        );
+
+        press(&probe, '\u{F729}');
+        assert_eq!(
+            probe.get_scroll_position(),
+            0.0,
+            "Home should return to the top"
+        );
+
+        let track = ElementHandle::find_by_element_id(&probe, "Scrollbar::touch")
+            .next()
+            .expect("the scrollbar track is missing");
+        track.mock_single_click(slint::platform::PointerEventButton::Left);
+        let after_click = probe.get_scroll_position();
+        assert!(
+            after_click < -100.0,
+            "a track click should jump down, got {after_click}"
+        );
+
+        let before_drag = probe.get_scroll_position();
+        let thumb = ElementHandle::find_by_element_id(&probe, "Scrollbar::thumb")
+            .next()
+            .expect("the scrollbar thumb is missing");
+        let thumb_position = thumb.absolute_position();
+        let thumb_size = thumb.size();
+        thumb.mock_drag(
+            LogicalPosition::new(
+                thumb_position.x + thumb_size.width / 2.0,
+                thumb_position.y + thumb_size.height / 2.0 + 80.0,
+            ),
+            slint::platform::PointerEventButton::Left,
+        );
+        let after_drag = probe.get_scroll_position();
+        assert!(
+            after_drag < before_drag,
+            "dragging the thumb should scroll down, got {after_drag}"
+        );
+    }
+}

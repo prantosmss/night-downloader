@@ -30,8 +30,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 slint-build = "1"
 
 [dev-dependencies]
-# Test-only geometry backend: lets the progress-bar test compare the fill and
-# track edges without opening a window. Not shipped in the app.
+# Test-only geometry backend: lets the tests compare layout, drive the
+# scrollbar and send keys without opening a window. Not shipped in the app.
 i-slint-backend-testing = "1"
 
 [target.'cfg(windows)'.build-dependencies]
