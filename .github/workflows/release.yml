@@ -137,14 +137,27 @@ jobs:
           $tag = "${{ steps.meta.outputs.tag }}"
           $dryRun = "${{ steps.meta.outputs.dry_run }}" -eq "true"
           $publishedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          $notesFile = ""
 
           if (-not $dryRun) {
-            $release = gh release view $tag --json publishedAt,url | ConvertFrom-Json
+            $release = gh release view $tag --json publishedAt,url,body | ConvertFrom-Json
             if (-not $release.publishedAt) { throw "The release has no publish date." }
             $publishedAt = $release.publishedAt
+            # The app's "What's changed?" tooltip reads these short lines, so
+            # it needs no second network request.
+            $notesFile = Join-Path $env:RUNNER_TEMP "night-release-notes.txt"
+            Set-Content -Path $notesFile -Value $release.body -Encoding utf8
           }
 
-          node tools/make-latest-json.mjs --version $version --tag $tag --published-at $publishedAt --dist dist
+          $nodeArgs = @(
+            "tools/make-latest-json.mjs",
+            "--version", $version,
+            "--tag", $tag,
+            "--published-at", $publishedAt,
+            "--dist", "dist"
+          )
+          if ($notesFile) { $nodeArgs += @("--notes-file", $notesFile) }
+          node @nodeArgs
           if ($LASTEXITCODE -ne 0) { throw "latest.json could not be generated." }
 
       - name: Build and check the site

@@ -9,6 +9,9 @@
 //     --published-at 2026-12-04T08:52:12Z \
 //     --installer-size 9876035 --installer-sha256 02a9... \
 //     --portable-size 10458359 --portable-sha256 d0b5...
+//
+// Add --notes-file <file> to include the short lines shown under the app's
+// "What's changed?" tooltip.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -36,6 +39,7 @@ Options:
   --out <file>                 Defaults to docs/latest.json.
   --release-url <url>          Defaults to the tagged release page.
   --notes-url <url>            Defaults to the release URL.
+  --notes-file <file>          Plain bullet notes shown under "What's changed?".
   --checksums-url <url>        Defaults to releases/latest/download/SHA256SUMS.txt.
 `);
 }
@@ -100,6 +104,37 @@ function verifyChecksums(dist, assets) {
 function sizeLabel(bytes) {
   const mib = bytes / (1024 * 1024);
   return `${mib.toFixed(1)} MB`;
+}
+
+// GitHub's generated notes are Markdown. The app shows a small tooltip, so
+// keep only short plain bullet lines and drop headings, author links and the
+// new-contributor thank-yous.
+function cleanNotes(text) {
+  const notes = [];
+  let skipSection = false;
+  for (const line of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^#{1,6}\s/.test(trimmed)) {
+      skipSection = /new contributors/i.test(trimmed);
+      continue;
+    }
+    if (skipSection) continue;
+    const match = trimmed.match(/^[*-]\s+(.+)$/);
+    if (!match) continue;
+    let note = match[1]
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/\s+by\s+@[^\s]+(?:\s+in\s+https?:\/\/\S+)?$/i, "")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/[*_`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!note) continue;
+    if (/made their first contribution/i.test(note)) continue;
+    if (note.length > 180) note = `${note.slice(0, 179).trimEnd()}…`;
+    if (!notes.includes(note)) notes.push(note);
+    if (notes.length === 6) break;
+  }
+  return notes;
 }
 
 function normaliseHash(value, label) {
@@ -168,6 +203,15 @@ if (Number.isNaN(publishedAt.getTime())) {
   throw new Error("The published date is not a valid date.");
 }
 
+let notes = [];
+if (args["notes-file"]) {
+  const notesFile = path.resolve(root, args["notes-file"]);
+  if (!fs.existsSync(notesFile)) {
+    throw new Error(`Missing release notes file: ${path.relative(root, notesFile)}`);
+  }
+  notes = cleanNotes(fs.readFileSync(notesFile, "utf8"));
+}
+
 const data = {
   schemaVersion: 1,
   version,
@@ -175,6 +219,7 @@ const data = {
   publishedAt: publishedAt.toISOString(),
   releaseUrl: args["release-url"] || `${releases}/tag/${tag}`,
   notesUrl: args["notes-url"] || `${releases}/tag/${tag}`,
+  notes,
   installer: {
     name: "Night-Downloader-Setup.exe",
     url: `${releases}/latest/download/Night-Downloader-Setup.exe`,
