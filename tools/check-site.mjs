@@ -197,6 +197,15 @@ function checkLatest(data, label) {
     String(data.checksumsUrl).endsWith("/releases/latest/download/SHA256SUMS.txt"),
     String(data.checksumsUrl)
   );
+  if (data.notes !== undefined) {
+    check(
+      `${label} short plain notes`,
+      Array.isArray(data.notes) &&
+        data.notes.length <= 6 &&
+        data.notes.every((note) => typeof note === "string" && note.length > 0 && note.length <= 200),
+      JSON.stringify(data.notes)
+    );
+  }
 }
 
 function checkLocal() {

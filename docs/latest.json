@@ -5,6 +5,10 @@
   "publishedAt": "2026-12-05T12:53:45.000Z",
   "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.8.0-alpha",
   "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.8.0-alpha",
+  "notes": [
+    "Chrome hands downloads to Night Downloader more reliably.",
+    "The settings list scrolls with the wheel and the arrow keys."
+  ],
   "installer": {
     "name": "Night-Downloader-Setup.exe",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe",
