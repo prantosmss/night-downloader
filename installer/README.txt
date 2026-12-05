@@ -20,10 +20,10 @@ Start menu.
 BROWSER ADD-ON (OPTIONAL, FOR NOW)
 The add-on hands browser downloads to the app, including signed-in links.
 
-  Chrome: with the setup program, choose "Set it up for me". You can also open
-  Night Downloader, choose Settings, then Browser, then Set up. The app opens Chrome
-  with your current profile, turns on Developer mode, and adds the add-on.
-  Leave Developer mode on; turning it off disables the add-on.
+  Chrome: the first time Night Downloader opens, choose "Set it up for me".
+  You can also open Night Downloader, choose Settings, then Browser, then Set up.
+  The app opens Chrome with your current profile, turns on Developer mode, and
+  adds the add-on. Leave Developer mode on; turning it off disables the add-on.
 
   Edge, Brave and Firefox: open Settings > Browser > Set up. Open a new tab in
   the browser you use first, so it is already on the right profile. The app

@@ -1,0 +1,60 @@
+// The one-time offer after the first normal launch. Choosing automatic setup
+// opens the existing Chrome setup dialog and runs the same shared automation;
+// choosing manual setup opens the same guided steps as Settings > Browser.
+import { Theme } from "tokens.slint";
+import { PrimaryButton, SecondaryButton, LinkButton, DialogShell } from "components.slint";
+
+export component ExtensionPrompt inherits Rectangle {
+    callback set-up();
+    callback manual();
+    callback dismiss();
+
+    DialogShell {
+        title: "Set up the browser add-on?";
+        dialog-width: 560px;
+        dialog-height: 320px;
+        cancel => { root.dismiss(); }
+
+        Text {
+            text: "Send downloads from Chrome straight to Night Downloader, including links that need you to be signed in.";
+            color: Theme.text;
+            font-family: Theme.sans;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+            height: 54px;
+        }
+        Text {
+            text: "We can add it to Chrome for you in a few seconds. Chrome stays in developer mode while the add-on is installed. You can also add it yourself.";
+            color: Theme.text-2;
+            font-family: Theme.sans;
+            font-size: Theme.size-small;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+            height: 54px;
+        }
+
+        Rectangle { vertical-stretch: 1; background: transparent; }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-2;
+
+            LinkButton {
+                width: 80px;
+                label: "Not now";
+                clicked => { root.dismiss(); }
+            }
+            SecondaryButton {
+                width: 132px;
+                label: "I'll do it myself";
+                clicked => { root.manual(); }
+            }
+            PrimaryButton {
+                width: 152px;
+                label: "Set it up for me";
+                clicked => { root.set-up(); }
+            }
+        }
+    }
+}

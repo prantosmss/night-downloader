@@ -7,6 +7,7 @@ import { DownloadsScreen } from "downloads.slint";
 import { SettingsScreen } from "settings.slint";
 import { AddDialog } from "add-dialog.slint";
 import { BrowserDialog } from "browser-dialog.slint";
+import { ExtensionPrompt } from "extension-prompt.slint";
 import { ConfirmDialog } from "confirm-dialog.slint";
 import { SpaceDialog } from "space-dialog.slint";
 // The browser popup lives in its own Slint file; re-export it so the Rust
@@ -73,6 +74,9 @@ export component AppWindow inherits Window {
     in-out property <bool> saved;
     in-out property <bool> show-saved;
 
+    // The one-time offer shown after the first normal launch.
+    in-out property <bool> extension-prompt-open;
+
     // Browser add-on setup. The dialog owns no state of its own so the app can
     // keep the selected browser and the live connection status.
     in-out property <bool> browser-open;
@@ -133,6 +137,10 @@ export component AppWindow inherits Window {
     callback restart-now();
     // The two live drive readings used by the Storage screen.
     callback storage-space-ready(StorageSnapshot, StorageSnapshot);
+
+    callback extension-prompt-setup();
+    callback extension-prompt-manual();
+    callback extension-prompt-dismiss();
 
     callback browser-cancel();
     callback browser-choose(int);
@@ -268,6 +276,14 @@ export component AppWindow inherits Window {
         choose => { root.space-choose(); }
     }
 
+    if root.extension-prompt-open : ExtensionPrompt {
+        width: root.width;
+        height: root.height;
+        set-up => { root.extension-prompt-setup(); }
+        manual => { root.extension-prompt-manual(); }
+        dismiss => { root.extension-prompt-dismiss(); }
+    }
+
     if root.browser-open : BrowserDialog {
         width: root.width;
         height: root.height;
@@ -299,15 +315,16 @@ export component AppTray inherits SystemTrayIcon {
     tooltip: "Night Downloader";
 
     callback open-app();
+    callback toggle-app();
     callback quick-add();
-    callback quick-status();
+    callback quick-view();
     callback pause-all();
     callback resume-all();
     callback quit-app();
 
-    // A left click on the notification-area icon opens the compact status
-    // window. The tray menu keeps the full app one item away.
-    clicked => { root.quick-status(); }
+    // A left click on the notification-area icon toggles the main window. The
+    // compact list stays in the right-click menu as "Quick View".
+    clicked => { root.toggle-app(); }
 
     Menu {
         MenuItem {
@@ -319,8 +336,8 @@ export component AppTray inherits SystemTrayIcon {
             activated => { root.quick-add(); }
         }
         MenuItem {
-            title: "Download status";
-            activated => { root.quick-status(); }
+            title: "Quick View";
+            activated => { root.quick-view(); }
         }
         MenuSeparator { }
         MenuItem {

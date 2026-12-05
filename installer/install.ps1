@@ -92,11 +92,6 @@ try {
     if (Test-Path (Join-Path $Source "progress.ps1")) {
         Copy-Item (Join-Path $Source "progress.ps1") (Join-Path $InstallDir "progress.ps1") -Force
     }
-    # The app embeds this script for Settings > Browser. Keep the installed
-    # copy too, so a repair install and the setup share one source.
-    if (Test-Path (Join-Path $Source "install-extension.ps1")) {
-        Copy-Item (Join-Path $Source "install-extension.ps1") (Join-Path $InstallDir "install-extension.ps1") -Force
-    }
     if (Test-Path (Join-Path $Source "README.txt")) {
         Copy-Item (Join-Path $Source "README.txt") (Join-Path $InstallDir "README.txt") -Force
     }

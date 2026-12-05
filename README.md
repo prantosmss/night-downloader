@@ -31,7 +31,7 @@ A lightweight Windows download manager with pause and resume, tidy folders, brow
 - **Files land where they belong.** Documents, Music, Video, Programs, and Other each have their own folder, and the queue keeps everything moving in order.
 - **Your drive never fills up by surprise.** Free space is checked before a download starts, unfinished bytes stay out of sight, and work stops safely before a drive runs out.
 - **Signed-in downloads still work.** The optional browser add-on hands over the sign-in details the page needs, so files behind a login arrive intact — and nothing starts until you press Add.
-- **Close the window, keep downloading.** The app steps back to the tray and keeps going. Left-click the tray icon for a compact status list.
+- **Close the window, keep downloading.** The app steps back to the tray and keeps going. Left-click the tray icon to open or close the main window; right-click and choose **Quick View** for the compact status list.
 
 ## Screenshots
 
@@ -126,8 +126,8 @@ Verified with Rust 1.100.0 on Windows 11. This checkout uses the `x86_64-pc-wind
 
 1. **Add a link.** Press **Add link**, paste a URL, choose a category, and press **Add**. Nothing starts until you confirm.
 2. **Let it run.** Pause, resume, retry, or remove rows from the list. Close the window and the app keeps running in the tray.
-3. **Check progress from the tray.** Left-click the tray icon for the compact status popup, or right-click for the menu.
-4. **Hand over browser downloads (optional).** Open **Settings > Browser > Set up**. On Chrome, choose **Set it up for me** and the app opens Chrome, turns on Developer mode, and adds the add-on for you. You can also do this during setup. Edge, Brave, and Firefox keep the few manual steps: the app opens the browser's add-on page and folder; use **Load unpacked** on Edge or Brave, and **Load Temporary Add-on** on Firefox. The dialog shows **Ready** or **Connected** when the add-on is working.
+3. **Check progress from the tray.** Left-click the tray icon to open or close the main window. Right-click and choose **Quick View** for the compact status popup.
+4. **Hand over browser downloads (optional).** The first time the app opens, choose **Set it up for me** on Chrome, or open **Settings > Browser > Set up** later. The app opens Chrome, turns on Developer mode, and adds the add-on for you. Edge, Brave, and Firefox keep the few manual steps: the app opens the browser's add-on page and folder; use **Load unpacked** on Edge or Brave, and **Load Temporary Add-on** on Firefox. The dialog shows **Ready** or **Connected** when the add-on is working.
 
 The add-on is not in the browser stores yet. Chrome can add it for you; other browsers still need their own one-time step. That step is a browser security requirement, not a missing installer feature.
 

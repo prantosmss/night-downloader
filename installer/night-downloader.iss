@@ -4,9 +4,9 @@
 ;   ISCC.exe /DAppVersion=0.9.0-alpha /DStageDir="D:\...\dist\Night-Downloader-0.9.0-alpha" night-downloader.iss
 ;
 ; The setup installs only for the current user. It copies the app and the
-; browser add-on and registers the native messaging helper. The app guides the
-; one-time "Load unpacked" step from Settings > Browser, because Chrome, Edge
-; and Brave do not allow a setup program to add a local add-on.
+; browser add-on and registers the native messaging helper. The app offers the
+; one-time add-on setup after the first normal launch, because Chrome, Edge and
+; Brave do not allow a setup program to add a local add-on.
 
 #define AppName "Night Downloader"
 #define AppPublisher "Night Downloader"
@@ -70,7 +70,6 @@ Source: "{#StageDir}\night-host.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\aria2c.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\aria2-COPYING.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\README.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\install-extension.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\browser\*"; DestDir: "{app}\browser"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -106,218 +105,9 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM night-host.exe"; Flags: runh
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM aria2c.exe"; Flags: runhidden; RunOnceId: "CloseEngine"
 
 [Code]
-var
-  ChromeOptionPage: TInputOptionWizardPage;
-  ChromeFoundPath: String;
-  ChromeDefaultSet: Boolean;
-
 function AutoUpdateRequested(): Boolean;
 begin
   Result := ExpandConstant('{param:AUTOUPDATE|0}') = '1';
-end;
-
-function FindChromePath(): String;
-var
-  Value: String;
-begin
-  Result := '';
-
-  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', '', Value) then
-  begin
-    Value := RemoveQuotes(Value);
-    if FileExists(Value) then
-    begin
-      Result := Value;
-      Exit;
-    end;
-  end;
-
-  if RegQueryStringValue(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', '', Value) then
-  begin
-    Value := RemoveQuotes(Value);
-    if FileExists(Value) then
-    begin
-      Result := Value;
-      Exit;
-    end;
-  end;
-
-  if RegQueryStringValue(HKLM32, 'Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', '', Value) then
-  begin
-    Value := RemoveQuotes(Value);
-    if FileExists(Value) then
-    begin
-      Result := Value;
-      Exit;
-    end;
-  end;
-
-  Value := ExpandConstant('{localappdata}\Google\Chrome\Application\chrome.exe');
-  if FileExists(Value) then
-  begin
-    Result := Value;
-    Exit;
-  end;
-
-  Value := ExpandConstant('{commonpf}\Google\Chrome\Application\chrome.exe');
-  if FileExists(Value) then
-  begin
-    Result := Value;
-    Exit;
-  end;
-
-  Value := ExpandConstant('{commonpf32}\Google\Chrome\Application\chrome.exe');
-  if FileExists(Value) then
-    Result := Value;
-end;
-
-procedure ChromeHowItWorksClicked(Sender: TObject; const Link: String; LinkType: TSysLinkType);
-begin
-  TaskDialogMsgBox(
-    'How automatic setup works',
-    'Opens Chrome with your current profile.' + #13#10 +
-    'Goes to the extensions page and turns on Developer mode.' + #13#10 +
-    'Adds Night Downloader through Chrome''s own "Load unpacked" step.' + #13#10 +
-    'Leaves Developer mode on. Chrome needs it for add-ons installed this way, and turning it off disables the add-on.' + #13#10#13#10 +
-    'Chrome may show a developer-mode notice; that''s expected. Everything happens on this PC.',
-    mbInformation, MB_OK, [], 0);
-end;
-
-procedure InitializeWizard();
-var
-  Note: TNewStaticText;
-  HelpLink: TNewLinkLabel;
-begin
-  ChromeFoundPath := FindChromePath();
-
-  ChromeOptionPage := CreateInputOptionPage(
-    wpSelectTasks,
-    'Add the Chrome add-on?',
-    'Want downloads from Chrome to come straight to Night Downloader? We can set it up for you in a few seconds.',
-    '',
-    True, False);
-  ChromeOptionPage.Add('Set it up for me');
-  ChromeOptionPage.Add('I''ll do it myself');
-  // Automatic setup stays off unless the user explicitly picks it.
-  ChromeOptionPage.SelectedValueIndex := 1;
-
-  Note := TNewStaticText.Create(ChromeOptionPage);
-  Note.Parent := ChromeOptionPage.Surface;
-  Note.Left := 0;
-  Note.Top := ScaleY(84);
-  Note.Width := ChromeOptionPage.SurfaceWidth;
-  Note.Caption := 'Uses our automation system to open Chrome and add it for you. Chrome stays in Developer mode while the add-on is installed.';
-  Note.WordWrap := True;
-  Note.AdjustHeight;
-
-  HelpLink := TNewLinkLabel.Create(ChromeOptionPage);
-  HelpLink.Parent := ChromeOptionPage.Surface;
-  HelpLink.Caption := '<a href="how">How it works</a>';
-  HelpLink.UseVisualStyle := True;
-  HelpLink.OnLinkClick := @ChromeHowItWorksClicked;
-  HelpLink.AdjustHeight;
-  HelpLink.Left := 0;
-  HelpLink.Top := Note.Top + Note.Height + ScaleY(6);
-end;
-
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if (ChromeOptionPage <> nil) and (CurPageID = ChromeOptionPage.ID) and (not ChromeDefaultSet) then
-  begin
-    ChromeOptionPage.SelectedValueIndex := 1;
-    ChromeDefaultSet := True;
-  end;
-end;
-
-function ShouldSkipPage(PageID: Integer): Boolean;
-begin
-  Result := False;
-  if (ChromeOptionPage <> nil) and (PageID = ChromeOptionPage.ID) then
-    Result := (ChromeFoundPath = '') or WizardSilent;
-end;
-
-function ChromeSetupRequested(): Boolean;
-begin
-  Result :=
-    (not WizardSilent) and
-    (ChromeFoundPath <> '') and
-    (ChromeOptionPage <> nil) and
-    (ChromeOptionPage.SelectedValueIndex = 0);
-end;
-
-function RunChromeSetup(): Boolean;
-var
-  Params: String;
-  ResultCode: Integer;
-  StatusFile: String;
-begin
-  StatusFile := ExpandConstant('{tmp}\night-chrome-addon.json');
-  DeleteFile(StatusFile);
-
-  WizardForm.StatusLabel.Caption := 'Adding the Chrome add-on...';
-  WizardForm.FilenameLabel.Caption := '';
-  WizardForm.Update;
-
-  Params :=
-    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-    ExpandConstant('{app}\install-extension.ps1') + '"' +
-    ' -ExtensionDir "' + ExpandConstant('{app}\browser') + '"' +
-    ' -ChromePath "' + ChromeFoundPath + '"' +
-    ' -StatusFile "' + StatusFile + '"' +
-    ' -TimeoutSeconds 60';
-
-  Result := Exec('powershell.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
-  DeleteFile(StatusFile);
-end;
-
-procedure ShowChromeManualSteps();
-var
-  Message: String;
-  Params: String;
-  ResultCode: Integer;
-begin
-  Message :=
-    '1. Open Chrome.' + #13#10 +
-    '2. Go to chrome://extensions.' + #13#10 +
-    '3. Turn on Developer mode.' + #13#10 +
-    '4. Choose Load unpacked, then pick this folder:' + #13#10 +
-    ExpandConstant('{app}\browser');
-
-  if TaskDialogMsgBox(
-    'Add the Chrome add-on yourself',
-    Message + #13#10#13#10 + 'Open Chrome on the add-on page now?',
-    mbInformation, MB_YESNO, ['Open Chrome', 'Not now'], 0) = IDYES then
-  begin
-    Params :=
-      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-      ExpandConstant('{app}\install-extension.ps1') + '"' +
-      ' -OpenExtensionsOnly' +
-      ' -ChromePath "' + ChromeFoundPath + '"';
-    Exec('powershell.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    ShellExec('open', ExpandConstant('{app}\browser'), '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
-  end;
-end;
-
-procedure DoChromeSetup();
-begin
-  while True do
-  begin
-    if RunChromeSetup() then
-    begin
-      WizardForm.FinishedLabel.Caption :=
-        WizardForm.FinishedLabel.Caption + #13#10#13#10 + 'The Chrome add-on is ready.';
-      Exit;
-    end;
-
-    if TaskDialogMsgBox(
-      'Chrome didn''t finish adding the add-on',
-      'You can try again, or add it yourself from Settings > Browser.',
-      mbError, MB_RETRYCANCEL, ['Try again', 'Not now'], 0) <> IDRETRY then
-    begin
-      ShowChromeManualSteps();
-      Exit;
-    end;
-  end;
 end;
 
 function JsonEscape(const Value: String): String;
@@ -381,13 +171,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-  begin
     WriteBrowserManifests();
-    if ChromeSetupRequested() then
-      DoChromeSetup()
-    else if (not WizardSilent) and (ChromeFoundPath <> '') then
-      ShowChromeManualSteps();
-  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

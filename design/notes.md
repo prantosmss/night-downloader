@@ -391,18 +391,19 @@ Browser setup in the app (after milestone 6):
   own executable, so that folder is used, and the new-tab step only selects the
   profile before the page opens.
 - Chrome, Edge and Brave block silent local add-on installs. Chrome therefore
-  has an opt-in automatic setup. One shared script
+  has an opt-in automatic setup. One embedded script
   (`tools/install-extension.ps1`) drives Chrome's own "Load unpacked" flow with
   the installed `browser` folder. It opens Chrome on the last-used profile,
   opens the extensions page, turns on Developer mode, adds the folder, and
   leaves Developer mode on because turning it off disables the add-on. Chrome
   may show a developer-mode notice. No enterprise policy is written, so the
   browser never looks managed. Edge, Brave and Firefox stay manual for now.
-- The installer asks "Add the Chrome add-on?" on interactive installs when
-  Chrome is found. "I'll do it myself" is the default; only "Set it up for me"
-  runs the script. Silent installs skip the page and never run it. The setup
-  runs after the files and native-host registrations are in place and treats a
-  failure as non-fatal, with "Try again" and the manual steps.
+- The installer no longer asks about the add-on or ships the setup script. It
+  only installs the add-on files and native-host registrations. The app offers
+  the add-on once after the first normal launch, when Chrome is found and the
+  add-on is not already installed. "Set it up for me" runs the same shared
+  script; "I'll do it myself" opens the guided steps. The one-time answer is
+  saved, and a browser handoff start or preview never shows the offer.
 - Settings > Browser always offers the same automatic setup and still shows the
   manual steps. Manual Chrome setup opens Chrome through the same script, so it
   uses the last-used profile, and opens the add-on folder. The card shows "Not
@@ -415,8 +416,9 @@ Browser setup in the app (after milestone 6):
   browser startup. Settings > Browser also reads Chrome's Local State,
   Preferences and Secure Preferences to detect the installed folder and
   Developer mode, so the card is right before a hello arrives.
-- The setup installs the add-on files and native-host registrations, offers the
-  Chrome step during installation, then launches the app.
+- The setup installs the add-on files and native-host registrations, then
+  launches the app. The app shows the one-time add-on offer on that first
+  normal launch.
 - The installed app was opened through Settings > Browser > Set up. It detected
   Chrome, opened `chrome://extensions` and the installed
   `%LOCALAPPDATA%\Programs\Night Downloader\browser` folder, and showed that folder
@@ -440,6 +442,25 @@ Browser setup in the app (after milestone 6):
   `browser-firefox-dark.png`, `browser-real-step0/1.png`,
   `browser-installed-step0/1.png`, `browser-connected-live.png` and
   `browser-add-handoff.png`.
+
+First-launch add-on offer and tray toggle (after 0.9.0-alpha):
+
+- The installer no longer asks about the Chrome add-on and no longer ships
+  `install-extension.ps1`. It only installs the add-on files and native-host
+  registrations. The app embeds the same script and offers the add-on once
+  after the first normal launch, only when Chrome is found and the add-on is
+  not already installed. The answer is saved as `browser_prompt_seen`; a
+  browser handoff start, a preview, or an answered offer never shows it again.
+- "Set it up for me" opens the existing Chrome setup dialog and runs the shared
+  automation. "I'll do it myself" opens the same guided steps as Settings >
+  Browser, including Chrome on the last-used profile. The offer was checked
+  with the debug snapshot at 1100 x 760; the installer script compiled with
+  Inno Setup 6.7.3.
+- A left click on the tray icon now toggles the main window. A minimized window
+  is restored rather than hidden, and the compact list closes either way. The
+  compact list moved from the left click to the right-click menu's "Quick View"
+  entry. The popup's own "Open Night Downloader" footer still shows the main
+  window.
 
 Browser handoff fixes (after milestone 6):
 
@@ -490,7 +511,7 @@ Standalone download popup (after milestone 6):
 - `night-host` now starts a cold app with `NIGHT_QUICK_START=1` for `add` messages
   only, so only the popup appears. A message to a running copy leaves its
   windows as they are. Tray menus gained "Add a download" (blank popup form)
-  and "Download status" (reopen the progress list); closing the popup while
+  and "Quick View" (reopen the progress list); closing the popup while
   the main window is hidden leaves the app running in the tray.
 - Verified end to end through `night-host` with an isolated profile: the host
   started the app, the log said "started hidden for a browser handoff", the
@@ -507,10 +528,12 @@ Standalone download popup (after milestone 6):
 
 Popup status pass (0.2.0-alpha):
 
-- A left click on the notification-area icon now opens the status view. It
-  also brings an already visible popup back to the front, which matters
-  because the popup is always-on-top and can sit behind another topmost
-  window. The right-click menu and its "Download status" entry are unchanged.
+- A left click on the notification-area icon toggles the main window: a hidden
+  window opens, a visible window hides, and a minimized window is restored
+  rather than hidden. The compact list closes either way. The right-click
+  menu's "Quick View" entry opens the status view and brings an already visible
+  popup back to the front, which matters because the popup is always-on-top and
+  can sit behind another topmost window.
 - Status rows now carry the category tile and a compact state pill, with the
   pill on the size line so long file names keep the full title width. Moving
   rows use the full size/speed/time line and let the progress bar carry the
@@ -536,7 +559,7 @@ Popup status pass (0.2.0-alpha):
 - Manual adds, tray quick-adds and browser handoffs now open an Add window per
   link. Pressing Download opens a Progress window keyed by the download id;
   completion replaces it with a Done window when the matching settings are on.
-  The tray's "Download status" list is unchanged.
+  The tray's "Quick View" list is unchanged.
 - Each window is its own Slint component instance on the UI thread, kept in
   `windows.rs`: `HashMap<u64, AddState>`, `HashMap<gid, ProgressState>` and
   `HashMap<gid, DoneState>`. At most 8 Progress and 8 Done windows stay open;
