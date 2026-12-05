@@ -2850,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "night-app"
-version = "0.7.0-alpha"
+version = "0.8.0-alpha"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -2872,7 +2872,7 @@ dependencies = [
 
 [[package]]
 name = "night-host"
-version = "0.7.0-alpha"
+version = "0.8.0-alpha"
 dependencies = [
  "serde_json",
 ]
