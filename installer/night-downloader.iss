@@ -89,6 +89,9 @@ Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\night.downloader.host
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+; The in-app updater runs setup silently with /AUTOUPDATE=1. The normal entry
+; above is skipped in silent mode, so this one reopens the app after installing.
+Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: AutoUpdateRequested
 
 [UninstallDelete]
 Type: files; Name: "{app}\browser\night.downloader.host.json"
@@ -107,6 +110,11 @@ var
   ChromeOptionPage: TInputOptionWizardPage;
   ChromeFoundPath: String;
   ChromeDefaultSet: Boolean;
+
+function AutoUpdateRequested(): Boolean;
+begin
+  Result := ExpandConstant('{param:AUTOUPDATE|0}') = '1';
+end;
 
 function FindChromePath(): String;
 var
