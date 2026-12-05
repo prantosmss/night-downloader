@@ -1,7 +1,5 @@
 // Options: every change saves on its own, then the fields show the cleaned
 // version so a typo disappears instead of being stored.
-const HOST = "night.downloader.host";
-
 const $ = (id) => document.getElementById(id);
 let settings = null;
 let savedTimer = 0;
@@ -47,13 +45,7 @@ async function openApp() {
   const button = $("open");
   button.disabled = true;
   button.textContent = "Opening…";
-  let ok = false;
-  try {
-    const reply = await NightBrowser.sendNativeMessage(HOST, { type: "activate" });
-    ok = Boolean(reply && reply.ok);
-  } catch {
-    ok = false;
-  }
+  const ok = await NightBrowser.sendToApp({ type: "activate" });
   button.disabled = false;
   button.textContent = ok ? "Opened" : "Couldn't open the app";
   window.setTimeout(() => {

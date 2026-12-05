@@ -1,5 +1,4 @@
 // Popup: a calm status line, the capture switch, and a per-site rule.
-const HOST = "night.downloader.host";
 const LAST_KEY = "night-last";
 
 const $ = (id) => document.getElementById(id);
@@ -35,13 +34,7 @@ function paintLast(last) {
 async function openApp() {
   $("open").disabled = true;
   $("open").textContent = "Opening…";
-  let ok = false;
-  try {
-    const reply = await NightBrowser.sendNativeMessage(HOST, { type: "activate" });
-    ok = Boolean(reply && reply.ok);
-  } catch {
-    ok = false;
-  }
+  const ok = await NightBrowser.sendToApp({ type: "activate" });
   if (ok) {
     window.close();
     return;

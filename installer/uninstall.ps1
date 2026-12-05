@@ -62,6 +62,9 @@ try {
         "HKCU:\Software\Google\Chrome\NativeMessagingHosts\night.downloader.host",
         "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\night.downloader.host",
         "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\night.downloader.host",
+        "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.nhdownloader.host",
+        "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.nhdownloader.host",
+        "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.nhdownloader.host",
         "HKCU:\Software\Mozilla\NativeMessagingHosts\night.downloader.host",
         "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Night Downloader"
     )

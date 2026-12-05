@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Night Downloader",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Send downloads to Night Downloader.",
   "minimum_chrome_version": "110",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu6L7cT+boZ6qXRxRgYVxryGF3N2MN2V60bCbyLkTk7Xc7zXaHXTaxfQ5Pxy6WmmFn3xznYFC2P3110z+P7zKUpNuU6b0ADWVftK2lCed2B/8bnGrpPniYfSANtDHy2/WqvX0INyH1kPv3of3v18oPdWYEpniWcaLeLC0CD/Y97Xj3rEDAQvLeVyUiVDH0YDG/wfEbY2LIbqZ3OLpAySaval2gS34a0aOZmtFi2tg6a4155bzvj3X/v5akXcXUkEI9T1P1NRzrrlVsvWsAgQW5n5ZF0V8/FK6WwkMhUiIUmY85QNCpSpvRgBW3D3E/U7/wyxund/ROdis90fNl46TiwIDAQAB",

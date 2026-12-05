@@ -388,6 +388,16 @@ function Read-ChromePreferences([string]$userDataDir, [string]$profile) {
     return $result
 }
 
+function Get-ComparablePath([string]$Path) {
+    if (-not $Path) { return "" }
+    return ($Path -replace '/', '\').TrimEnd('\').ToLowerInvariant()
+}
+
+function Test-SameExtensionDir([string]$Path) {
+    if (-not $Path) { return $false }
+    return (Get-ComparablePath $Path) -eq (Get-ComparablePath $script:ExtensionDir)
+}
+
 function Find-ChromeExecutable {
     if ($ChromePath -and (Test-Path -LiteralPath $ChromePath)) {
         return (Resolve-Path -LiteralPath $ChromePath).Path
@@ -462,7 +472,10 @@ function Invoke-ChromeSetup {
     $profile = Get-ChromeProfile $userDataDir
     $script:ResolvedProfile = $profile
     $preferences = Read-ChromePreferences $userDataDir $profile
-    $alreadyInstalled = [bool]$preferences.extension
+    # The ID alone is not enough: an older app folder can own the same add-on.
+    # Compare the folder so setup moves it instead of reporting "already".
+    $sameDir = Test-SameExtensionDir $preferences.path
+    $alreadyInstalled = [bool]$preferences.extension -and $sameDir
     $developerMode = [bool]$preferences.developer_mode
 
     if ($alreadyInstalled -and $developerMode -and -not $Force) {
@@ -528,16 +541,21 @@ function Invoke-ChromeSetup {
         $devToggle = Get-DevModeToggle $page
     }
 
-    if ($card) {
-        # The add-on is already listed. Make sure developer mode is on, then
-        # finish without adding a duplicate entry.
+    if ($card -and $sameDir) {
+        # This folder's add-on is already listed. Make sure developer mode is
+        # on, then finish without adding a duplicate entry.
         [void](Set-DevModeOn $page)
         Send-Keys "^w" 300
         return [pscustomobject]@{
             State = "already"; Code = 0; DeveloperMode = $true
             Message = "The Chrome add-on is already set up."
-            Detail = "Chrome already lists extension $($script:ExtensionId)."
+            Detail = "Chrome already lists extension $($script:ExtensionId) from $ExtensionDir."
         }
+    }
+
+    if ($card) {
+        # Chrome lists the same ID from an older folder. Keep going: loading
+        # this folder is how the add-on moves to the current files.
     }
 
     if (-not $load) {
@@ -575,22 +593,18 @@ function Invoke-ChromeSetup {
         throw "The folder picker did not close."
     }
 
-    $card = $null
+    # Chrome writes the accepted folder to its profile. The old card can stay
+    # on screen for a moment, so wait for the path rather than the card.
+    $refreshed = $null
     $stop = [DateTime]::UtcNow.AddMilliseconds(10000)
     while ([DateTime]::UtcNow -lt $stop) {
         Test-TimeLeft
-        $card = Get-ExtensionCard $page
-        if ($card) { break }
+        $refreshed = Read-ChromePreferences $userDataDir $profile
+        if (Test-SameExtensionDir $refreshed.path) { break }
         Start-Sleep -Milliseconds 250
     }
-    if (-not $card) {
-        $refreshed = Read-ChromePreferences $userDataDir $profile
-        if ($refreshed.extension) {
-            $card = $true
-        }
-    }
-    if (-not $card) {
-        throw "The add-on was not listed after the picker closed."
+    if (-not $refreshed -or -not (Test-SameExtensionDir $refreshed.path)) {
+        throw "Chrome kept the older add-on folder."
     }
 
     Send-Keys "^w" 250

@@ -5,7 +5,6 @@ if (typeof importScripts === "function") {
 }
 
 const api = NightBrowser.api;
-const HOST = "night.downloader.host";
 const LAST_KEY = "night-last";
 const MAX_COOKIE_HEADER = 32 * 1024;
 
@@ -26,17 +25,8 @@ async function remember(result) {
   await NightBrowser.storageSet({ [LAST_KEY]: result });
 }
 
-async function sendToApp(message) {
-  try {
-    const reply = await NightBrowser.sendNativeMessage(HOST, message);
-    return Boolean(reply && reply.ok);
-  } catch {
-    return false;
-  }
-}
-
 function activateApp() {
-  return sendToApp({ type: "activate" });
+  return NightBrowser.sendToApp({ type: "activate" });
 }
 
 async function cookieHeader(url) {
@@ -76,7 +66,7 @@ function noticeName(url) {
 }
 
 async function handOver(request) {
-  const ok = await sendToApp(request);
+  const ok = await NightBrowser.sendToApp(request);
   if (ok) {
     badge("", "Night Downloader");
     await remember({ ok: true, at: Date.now(), name: noticeName(request.url) });
@@ -129,28 +119,62 @@ async function handOverItem(item) {
   );
 }
 
+// Downloads paused while the app decides. Both Chrome events can fire for one
+// download, so the pause is stored once and resumed only if nobody takes over.
+const held = new Map();
+
+function hold(item) {
+  const existing = held.get(item.id);
+  if (existing) return existing;
+  const pause = NightBrowser.downloadsPause(item.id).then(
+    () => true,
+    () => false
+  );
+  held.set(item.id, pause);
+  return pause;
+}
+
+async function release(item) {
+  const pause = held.get(item.id);
+  held.delete(item.id);
+  if (!pause || !(await pause)) return;
+  try {
+    await NightBrowser.downloadsResume(item.id);
+  } catch {
+    // Already finished or cancelled; nothing to resume.
+  }
+}
+
 async function cancelInBrowser(item) {
   try {
     await NightBrowser.downloadsCancel(item.id);
   } catch {
-    return false;
+    // It may have finished while the app was asked. The cleanup below still
+    // applies, and a taken-over download must not be resumed afterwards.
   }
+  held.delete(item.id);
+  // A download that finished before the cancel still leaves its file behind.
+  await NightBrowser.downloadsRemoveFile(item.id).catch(() => {});
   await NightBrowser.downloadsErase({ id: item.id }).catch(() => {});
   return true;
 }
 
 async function takeOverBeforeStart(item, suggest) {
+  let taken = false;
   try {
+    // onCreated usually paused this already; hold() is a no-op in that case.
+    await hold(item);
     if (await allowed(item)) {
       // Hand over while Chrome is still waiting for the filename, so the app
       // has the link even if the browser cannot cancel it. The save prompt
       // cannot appear until suggest() below.
       const handed = await handOverItem(item);
-      if (handed) await cancelInBrowser(item);
+      if (handed) taken = await cancelInBrowser(item);
     }
   } catch {
     // If anything goes wrong, let the browser keep the download.
   } finally {
+    if (!taken) await release(item);
     settle(item.id);
     suggest();
   }
@@ -161,15 +185,18 @@ async function maybeTakeOver(item) {
   if (busy.has(item.id) || settled.has(item.id)) return;
 
   busy.add(item.id);
+  let taken = false;
   try {
+    await hold(item);
     const take = await allowed(item);
     if (take && (await stillRunning(item))) {
       const handed = await handOverItem(item);
-      if (handed) await cancelInBrowser(item);
+      if (handed) taken = await cancelInBrowser(item);
     }
   } catch {
     // Leave the browser download alone.
   } finally {
+    if (!taken) await release(item);
     settle(item.id);
   }
 }
@@ -209,7 +236,7 @@ api.runtime.onInstalled.addListener(async (details) => {
   createMenus();
   // Tell the app the add-on is loaded so its setup window can show "Connected".
   // This is the only time the add-on starts the app on its own.
-  await sendToApp({ type: "hello" });
+  await NightBrowser.sendToApp({ type: "hello" });
   if (details.reason === "install") NightBrowser.openOptionsPage();
 });
 
@@ -231,8 +258,14 @@ const watchesFilenames = NightBrowser.onDownloadDeterminingFilename((item, sugge
 });
 
 api.downloads.onCreated.addListener((item) => {
+  if (!item || item.byExtensionId === api.runtime.id) return;
+  // Hold the browser's copy before doing anything else. A fast link can
+  // deliver bytes while the app starts, and a finished download can no
+  // longer be cancelled.
+  hold(item);
   // When the filename event exists, give it the first chance so a created
-  // event cannot race ahead and let the save prompt through.
+  // event cannot race ahead and let the save prompt through. The pause above
+  // already stops the transfer during this short wait.
   if (watchesFilenames) {
     setTimeout(() => maybeTakeOver(item).catch(() => {}), 50);
   } else {

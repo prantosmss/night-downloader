@@ -81,6 +81,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\night.downloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\night.downloader.host.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\night.downloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\night.downloader.host.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\night.downloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\night.downloader.host.json"; Flags: uninsdeletekey
+; Add-ons loaded before 0.7.0 still ask for this older name.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.nhdownloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\com.nhdownloader.host.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.nhdownloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\com.nhdownloader.host.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.nhdownloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\com.nhdownloader.host.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\night.downloader.host"; ValueType: string; ValueName: ""; ValueData: "{app}\browser\night.downloader.host.firefox.json"; Flags: uninsdeletekey
 
 [Run]
@@ -88,6 +92,7 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait
 
 [UninstallDelete]
 Type: files; Name: "{app}\browser\night.downloader.host.json"
+Type: files; Name: "{app}\browser\com.nhdownloader.host.json"
 Type: files; Name: "{app}\browser\night.downloader.host.firefox.json"
 Type: dirifempty; Name: "{app}\browser"
 Type: dirifempty; Name: "{app}"
@@ -313,10 +318,10 @@ begin
   StringChangeEx(Result, '\', '\\', True);
 end;
 
-function JsonManifest(const Origins: String): String;
+function JsonManifest(const ManifestName, Origins: String): String;
 begin
   Result := '{' + #13#10 +
-    '  "name": "night.downloader.host",' + #13#10 +
+    '  "name": "' + ManifestName + '",' + #13#10 +
     '  "description": "Night Downloader browser handover",' + #13#10 +
     '  "path": "' + JsonEscape(ExpandConstant('{app}\night-host.exe')) + '",' + #13#10 +
     '  "type": "stdio",' + #13#10 +
@@ -339,13 +344,18 @@ procedure WriteBrowserManifests();
 var
   BrowserDir: String;
   ChromeFile: String;
+  ChromeLegacyFile: String;
   FirefoxFile: String;
 begin
   BrowserDir := ExpandConstant('{app}\browser');
   ChromeFile := BrowserDir + '\night.downloader.host.json';
+  ChromeLegacyFile := BrowserDir + '\com.nhdownloader.host.json';
   FirefoxFile := BrowserDir + '\night.downloader.host.firefox.json';
-  if not SaveStringToFile(ChromeFile, JsonManifest('chrome-extension://{#ExtensionId}/'), False) then
+  if not SaveStringToFile(ChromeFile, JsonManifest('night.downloader.host', 'chrome-extension://{#ExtensionId}/'), False) then
     MsgBox('The browser helper file could not be written. The app still works; browser handover will need a repair install.', mbError, MB_OK);
+  // An add-on loaded before 0.7.0 still asks for the older helper name.
+  if not SaveStringToFile(ChromeLegacyFile, JsonManifest('com.nhdownloader.host', 'chrome-extension://{#ExtensionId}/'), False) then
+    MsgBox('The older browser helper file could not be written. The app still works; browser handover will need a repair install.', mbError, MB_OK);
   if not SaveStringToFile(FirefoxFile, FirefoxManifest(), False) then
     MsgBox('The Firefox helper file could not be written. The app still works; browser handover will need a repair install.', mbError, MB_OK);
 end;

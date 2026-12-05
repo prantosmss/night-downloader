@@ -140,6 +140,18 @@ try {
             allowed_origins = @("chrome-extension://$ExtensionId/")
         })
 
+    # Add-ons loaded before 0.7.0 still ask for the old helper name. Keep this
+    # registration so an app update never breaks a working add-on. It can go
+    # away once those older copies are no longer in use.
+    $legacyChromeManifest = Join-Path $browserDir "com.nhdownloader.host.json"
+    Write-JsonFile $legacyChromeManifest ([ordered]@{
+            name            = "com.nhdownloader.host"
+            description     = "Night Downloader browser handover"
+            path            = $helper
+            type            = "stdio"
+            allowed_origins = @("chrome-extension://$ExtensionId/")
+        })
+
     $firefoxManifest = Join-Path $browserDir "night.downloader.host.firefox.json"
     Write-JsonFile $firefoxManifest ([ordered]@{
             name               = "night.downloader.host"
@@ -149,14 +161,17 @@ try {
             allowed_extensions = @($FirefoxId)
         })
 
-    $chromiumKeys = @(
-        "HKCU:\Software\Google\Chrome\NativeMessagingHosts\night.downloader.host",
-        "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\night.downloader.host",
-        "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\night.downloader.host"
+    $chromiumHosts = @(
+        @{ Key = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\night.downloader.host"; Manifest = $chromeManifest },
+        @{ Key = "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\night.downloader.host"; Manifest = $chromeManifest },
+        @{ Key = "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\night.downloader.host"; Manifest = $chromeManifest },
+        @{ Key = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.nhdownloader.host"; Manifest = $legacyChromeManifest },
+        @{ Key = "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.nhdownloader.host"; Manifest = $legacyChromeManifest },
+        @{ Key = "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.nhdownloader.host"; Manifest = $legacyChromeManifest }
     )
-    foreach ($key in $chromiumKeys) {
-        New-Item -Path $key -Force | Out-Null
-        Set-Item -Path $key -Value $chromeManifest
+    foreach ($entry in $chromiumHosts) {
+        New-Item -Path $entry.Key -Force | Out-Null
+        Set-Item -Path $entry.Key -Value $entry.Manifest
     }
     New-Item -Path "HKCU:\Software\Mozilla\NativeMessagingHosts\night.downloader.host" -Force | Out-Null
     Set-Item -Path "HKCU:\Software\Mozilla\NativeMessagingHosts\night.downloader.host" -Value $firefoxManifest

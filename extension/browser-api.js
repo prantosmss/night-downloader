@@ -7,6 +7,12 @@
   const chromeApi = global.chrome;
   const api = native || chromeApi;
 
+  // 0.7.0 renamed the local helper. A copy of the add-on loaded before the
+  // rename still asks for the old name, so the installer registers both and
+  // this list keeps the add-on working either way. A missing host throws;
+  // that is the only case worth trying the next name.
+  const HOSTS = ["night.downloader.host", "com.nhdownloader.host"];
+
   function promisify(chromeCall, browserCall) {
     if (native) {
       return (...args) => {
@@ -47,6 +53,18 @@
       (host, message, done) => chromeApi.runtime.sendNativeMessage(host, message, done),
       (browser, host, message) => browser.runtime.sendNativeMessage(host, message)
     ),
+    async sendToApp(message) {
+      for (const host of HOSTS) {
+        let reply;
+        try {
+          reply = await global.NightBrowser.sendNativeMessage(host, message);
+        } catch {
+          continue;
+        }
+        return Boolean(reply && reply.ok);
+      }
+      return false;
+    },
     tabsQuery: promisify(
       (query, done) => chromeApi.tabs.query(query, done),
       (browser, query) => browser.tabs.query(query)
@@ -59,9 +77,26 @@
       (id, done) => chromeApi.downloads.cancel(id, done),
       (browser, id) => browser.downloads.cancel(id)
     ),
+    // Pausing is how the add-on holds the browser's own copy while the app is
+    // asked. Without it a fast link can finish before the app answers, and a
+    // finished download can no longer be cancelled.
+    downloadsPause: promisify(
+      (id, done) => chromeApi.downloads.pause(id, done),
+      (browser, id) => browser.downloads.pause(id)
+    ),
+    downloadsResume: promisify(
+      (id, done) => chromeApi.downloads.resume(id, done),
+      (browser, id) => browser.downloads.resume(id)
+    ),
     downloadsErase: promisify(
       (query, done) => chromeApi.downloads.erase(query, done),
       (browser, query) => browser.downloads.erase(query)
+    ),
+    // A download that finished before the app answered still leaves its file
+    // on disk after cancel. This removes that copy once the app has it.
+    downloadsRemoveFile: promisify(
+      (id, done) => chromeApi.downloads.removeFile(id, done),
+      (browser, id) => browser.downloads.removeFile(id)
     ),
     // Chrome has a filename phase before a download starts; Firefox does not.
     // Callers must fall back to onCreated when this returns false.
