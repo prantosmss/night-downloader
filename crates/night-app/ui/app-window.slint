@@ -2,9 +2,10 @@
 // that keeps the app available after the window is closed.
 import { Theme } from "tokens.slint";
 import { ProgressBar, Toast } from "components.slint";
-import { DownloadRow, CategoryRow, SettingRow, GroupRow, StorageSnapshot } from "types.slint";
+import { DownloadRow, CategoryRow, SettingRow, GroupRow, StorageSnapshot, AboutInfo } from "types.slint";
 import { DownloadsScreen } from "downloads.slint";
 import { SettingsScreen } from "settings.slint";
+import { AboutScreen } from "about.slint";
 import { AddDialog } from "add-dialog.slint";
 import { BrowserDialog } from "browser-dialog.slint";
 import { ExtensionPrompt } from "extension-prompt.slint";
@@ -35,7 +36,7 @@ export component AppWindow inherits Window {
     default-font-family: Theme.sans;
     icon: @image-url("../../../assets/night-downloader-mark-dark-512.png");
 
-    // 0 = downloads, 1 = settings.
+    // 0 = downloads, 1 = settings, 2 = about.
     in-out property <int> screen: 0;
 
     in-out property <[DownloadRow]> downloads;
@@ -74,6 +75,13 @@ export component AppWindow inherits Window {
     in-out property <bool> saved;
     in-out property <bool> show-saved;
 
+    // Fixed facts for the About screen, filled from `src/about.rs`.
+    in-out property <AboutInfo> about;
+    // 0 = idle, 1 = checking, 2 = up to date, 3 = newer version, 4 = failed.
+    in-out property <int> about-update-state: 0;
+    in-out property <string> about-update-version: "";
+    in-out property <string> about-release-url: "";
+
     // The one-time offer shown after the first normal launch.
     in-out property <bool> extension-prompt-open;
 
@@ -108,7 +116,11 @@ export component AppWindow inherits Window {
     callback space-choose();
     callback dismiss-notice();
     callback settings-clicked();
+    callback about-clicked();
     callback back-clicked();
+    // The About screen hands its links to the desktop, never to the app.
+    callback open-link(string);
+    callback check-updates();
     callback category-clicked(int);
     callback row-selected(string);
     callback row-toggle(string);
@@ -181,6 +193,7 @@ export component AppWindow inherits Window {
 
         add-clicked => { root.add-clicked(); }
         settings-clicked => { root.settings-clicked(); }
+        about-clicked => { root.about-clicked(); }
         dismiss-notice => { root.dismiss-notice(); }
         category-clicked(index) => { root.category-clicked(index); }
         row-selected(gid) => { root.row-selected(gid); }
@@ -234,6 +247,19 @@ export component AppWindow inherits Window {
         setting-copy(name) => { root.setting-copy(name); }
         clear-filters => { root.clear-filters(); }
         restart-now => { root.restart-now(); }
+    }
+
+    if root.screen == 2 : AboutScreen {
+        width: root.width;
+        height: root.height;
+        info: root.about;
+        update-state: root.about-update-state;
+        update-version: root.about-update-version;
+        release-url: root.about-release-url;
+
+        back-clicked => { root.back-clicked(); }
+        open-link(url) => { root.open-link(url); }
+        check-updates => { root.check-updates(); }
     }
 
     if root.add-open : AddDialog {

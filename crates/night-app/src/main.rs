@@ -2,6 +2,7 @@
 // nothing for users to read in a terminal.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod about;
 mod allocation;
 mod app;
 mod disk;
@@ -407,10 +408,16 @@ mod screenshot {
     where
         F: Fn() -> Result<SharedPixelBuffer<Rgba8Pixel>, String> + 'static,
     {
+        // Most shots only need a frame or two. A network shot can ask for a
+        // longer wait so an on-demand check has time to answer.
+        let delay = std::env::var("NIGHT_PREVIEW_DELAY_MS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(900);
         let timer = slint::Timer::default();
         timer.start(
             slint::TimerMode::SingleShot,
-            Duration::from_millis(900),
+            Duration::from_millis(delay),
             move || {
                 let result = snapshot().and_then(|buffer| {
                     write_raw(&path, &buffer).map_err(|error| format!("{error:?}"))
@@ -498,6 +505,18 @@ fn main() -> Result<()> {
     ui.set_show_browser_card(view.browser_card_visible());
     ui.set_saved(false);
     ui.set_show_saved(view.settings.show_saved);
+    ui.set_about(AboutInfo {
+        version: about::version().into(),
+        author: about::AUTHOR_NAME.into(),
+        github: about::AUTHOR_GITHUB.into(),
+        website: about::WEBSITE_URL.into(),
+        repository: about::REPOSITORY_URL.into(),
+        issues: about::ISSUES_URL.into(),
+        license: about::LICENSE_URL.into(),
+    });
+    ui.set_about_update_state(about::UPDATE_IDLE);
+    ui.set_about_update_version("".into());
+    ui.set_about_release_url("".into());
     ui.set_settings_search("".into());
     ui.set_changed_only(false);
     ui.set_selected_category(-1);
@@ -715,10 +734,42 @@ fn main() -> Result<()> {
                 }
             }
         }
-        if std::env::var("NIGHT_SPIKE_SCREEN").as_deref() == Ok("settings") {
-            core.borrow_mut().sync(&ui, true);
-            ui.set_screen(1);
-            refresh_storage(&ui, &core);
+        match std::env::var("NIGHT_SPIKE_SCREEN").as_deref() {
+            Ok("settings") => {
+                core.borrow_mut().sync(&ui, true);
+                ui.set_screen(1);
+                refresh_storage(&ui, &core);
+            }
+            Ok("about") => {
+                ui.set_screen(2);
+            }
+            _ => {}
+        }
+        // Screenshot-only update states, so every line of the Updates card can
+        // be looked at without waiting on the network.
+        if let Ok(state) = std::env::var("NIGHT_SPIKE_ABOUT_UPDATE") {
+            match state.as_str() {
+                "checking" => ui.set_about_update_state(about::UPDATE_CHECKING),
+                "uptodate" => {
+                    ui.set_about_update_state(about::UPDATE_UP_TO_DATE);
+                    ui.set_about_update_version(about::version().into());
+                }
+                "available" => {
+                    ui.set_about_update_state(about::UPDATE_AVAILABLE);
+                    ui.set_about_update_version("0.11.0-alpha".into());
+                    ui.set_about_release_url(
+                        "https://github.com/prantosmss/night-downloader/releases/tag/v0.11.0-alpha"
+                            .into(),
+                    );
+                }
+                "failed" => ui.set_about_update_state(about::UPDATE_FAILED),
+                _ => {}
+            }
+        }
+        // Drives the real on-demand check for a capture, exactly as the button
+        // would, including the worker thread.
+        if std::env::var("NIGHT_SPIKE_CHECK_UPDATES").as_deref() == Ok("1") {
+            ui.invoke_check_updates();
         }
         if let Ok(query) = std::env::var("NIGHT_SPIKE_SEARCH") {
             if !query.is_empty() {
@@ -1064,13 +1115,10 @@ fn start_update_check(ui: &AppWindow, handle: Option<BackendHandle>, pending: Pe
         return;
     }
 
-    // A test hook so a debug copy can try the real check after the published
-    // version has caught up with the local one.
-    #[cfg(debug_assertions)]
-    let current = std::env::var("NIGHT_SPIKE_UPDATE_FROM")
-        .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
-    #[cfg(not(debug_assertions))]
-    let current = env!("CARGO_PKG_VERSION");
+    // The same version the About screen uses, including the debug hook that
+    // lets a development copy try the real check after the published version
+    // has caught up with the local one.
+    let current = about::running_version();
 
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -1464,6 +1512,53 @@ fn wire_download_callbacks(
             if let Some(ui) = ui.upgrade() {
                 ui.set_screen(0);
             }
+        }
+    });
+
+    ui.on_about_clicked({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_screen(2);
+            }
+        }
+    });
+
+    // Every About link leaves the app. The screen passes its stored URL, so a
+    // typo cannot send the browser somewhere else.
+    ui.on_open_link({
+        move |url: slint::SharedString| {
+            if let Err(error) = platform::open_url(url.as_str()) {
+                warn!(%error, "a link from the About screen could not be opened");
+            }
+        }
+    });
+
+    // The manual check reuses the quiet startup checker on its own worker
+    // thread. The button is disabled until it answers, and a second click
+    // cannot start another one.
+    ui.on_check_updates({
+        let ui = ui.as_weak();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            if ui.get_about_update_state() == about::UPDATE_CHECKING {
+                return;
+            }
+            ui.set_about_update_state(about::UPDATE_CHECKING);
+            ui.set_about_update_version("".into());
+            ui.set_about_release_url("".into());
+            let weak = ui.as_weak();
+            let current = about::running_version();
+            std::thread::spawn(move || {
+                let outcome = about::check_now(&current);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_about_update_state(outcome.state);
+                        ui.set_about_update_version(outcome.version.into());
+                        ui.set_about_release_url(outcome.release_url.into());
+                    }
+                });
+            });
         }
     });
 
@@ -3143,6 +3238,103 @@ mod settings_scroll {
         assert!(
             after_drag < before_drag,
             "dragging the thumb should scroll down, got {after_drag}"
+        );
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod about_screen {
+    //! The info button in the category rail and the About page, wired the way
+    //! the app wires them: a click opens the page and Escape goes back.
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+
+    fn info() -> crate::AboutInfo {
+        crate::AboutInfo {
+            version: crate::about::version().into(),
+            author: crate::about::AUTHOR_NAME.into(),
+            github: crate::about::AUTHOR_GITHUB.into(),
+            website: crate::about::WEBSITE_URL.into(),
+            repository: crate::about::REPOSITORY_URL.into(),
+            issues: crate::about::ISSUES_URL.into(),
+            license: crate::about::LICENSE_URL.into(),
+        }
+    }
+
+    fn press_escape(window: &crate::AppWindow) {
+        let key = slint::SharedString::from("\u{1b}");
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: key.clone() });
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: key });
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+
+    #[test]
+    fn the_info_button_opens_about_and_escape_returns() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = crate::AppWindow::new().expect("create the main window");
+        window.set_about(info());
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1120.0, 700.0));
+        window.show().expect("show the main window");
+
+        window.on_about_clicked({
+            let weak = window.as_weak();
+            move || {
+                if let Some(window) = weak.upgrade() {
+                    window.set_screen(2);
+                }
+            }
+        });
+        window.on_back_clicked({
+            let weak = window.as_weak();
+            move || {
+                if let Some(window) = weak.upgrade() {
+                    window.set_screen(0);
+                }
+            }
+        });
+
+        let button = ElementHandle::find_by_element_id(&window, "DownloadsScreen::about-button")
+            .next()
+            .expect("the info button is missing");
+        button.mock_single_click(slint::platform::PointerEventButton::Left);
+        assert_eq!(window.get_screen(), 2, "the info button should open About");
+
+        let page = ElementHandle::find_by_element_id(&window, "AboutScreen::page")
+            .next()
+            .expect("the About page is missing");
+        assert!(
+            page.size().width <= 1120.0,
+            "the About page is wider than the window"
+        );
+
+        // The smallest allowed window must still hold the page.
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(640.0, 520.0));
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+        let page = ElementHandle::find_by_element_id(&window, "AboutScreen::page")
+            .next()
+            .expect("the About page is missing after resizing");
+        assert!(
+            page.size().width <= 640.0 && page.absolute_position().x >= 0.0,
+            "the About page does not fit the minimum window: {:?} at {:?}",
+            page.size(),
+            page.absolute_position()
+        );
+
+        press_escape(&window);
+        assert_eq!(
+            window.get_screen(),
+            0,
+            "Escape should go back to the downloads screen"
         );
     }
 }

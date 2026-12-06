@@ -17,6 +17,46 @@ export component Divider inherits Rectangle {
     background: Theme.border;
 }
 
+// The quiet way back from a secondary screen. Always the first focus stop.
+export component BackLink inherits Rectangle {
+    in property <string> label: "← Downloads";
+    callback clicked;
+    height: Theme.height-compact;
+    width: back-text.preferred-width + Theme.space-3;
+    border-radius: Theme.radius-control;
+    background: touch.has-hover ? Theme.hover : transparent;
+
+    back-text := Text {
+        x: Theme.space-2;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.label;
+        color: touch.has-hover ? Theme.text : Theme.text-2;
+        font-family: Theme.sans;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: "Back to downloads";
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // Monochrome state and action glyphs. The accessible label on the surrounding
 // control always carries the full meaning.
 export component Glyph inherits Rectangle {
