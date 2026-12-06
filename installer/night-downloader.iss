@@ -1,7 +1,7 @@
 ; Night Downloader setup.
 ;
 ; Build with:
-;   ISCC.exe /DAppVersion=0.10.1-alpha /DStageDir="D:\...\dist\Night-Downloader-0.10.1-alpha" night-downloader.iss
+;   ISCC.exe /DAppVersion=0.10.2-alpha /DStageDir="D:\...\dist\Night-Downloader-0.10.2-alpha" night-downloader.iss
 ;
 ; The setup installs only for the current user. It copies the app and the
 ; browser add-on and registers the native messaging helper. The app offers the
@@ -15,7 +15,7 @@
 #define FirefoxId "app@night.downloader"
 
 #ifndef AppVersion
-  #define AppVersion "0.10.1-alpha"
+  #define AppVersion "0.10.2-alpha"
 #endif
 #ifndef VersionInfoVersion
   #define VersionInfoVersion "0.10.1.0"

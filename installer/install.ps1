@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $AppName = "Night Downloader"
-$Version = "0.10.1-alpha"
+$Version = "0.10.2-alpha"
 $ExtensionId = "koemigncogohaicglclenpkldhlcbomk"
 $FirefoxId = "app@night.downloader"
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Night Downloader"
