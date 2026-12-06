@@ -1,6 +1,7 @@
 /target
 /dist
 /_site
+/video
 crates/night-app/resources/
 *.log
 .DS_Store
