@@ -178,6 +178,31 @@ body.page h1 {
   border-bottom: 0;
 }
 
+/* The site rule stacks: the page on one line, its choices beneath, so the
+   three pills never run past the card's edge. */
+.row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.row-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row-line .site {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .label {
   font-size: 14px;
   font-weight: 600;
