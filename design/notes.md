@@ -459,6 +459,7 @@ First-launch add-on offer and tray toggle (after 0.9.0-alpha):
 - The Chrome automation only restores a minimized Chrome window. It no longer
   sends the generic restore command to a maximized or snapped window, which
   used to shrink it back to its old floating size and move it off to the side.
+  The focus path was checked with normal, maximized and minimized test windows.
 - A left click on the tray icon now toggles the main window. A minimized window
   is restored rather than hidden, and the compact list closes either way. The
   compact list moved from the left click to the right-click menu's "Quick View"
@@ -669,6 +670,11 @@ Popup status pass (0.2.0-alpha):
   browser add-on once after the first normal launch, removes the add-on question
   from the installer, and makes a left click on the tray icon toggle the main
   window, with the compact list under "Quick View". The tag-triggered workflow
+  completed successfully, and `docs/latest.json` matches the published assets.
+- `0.10.1-alpha` was published on 2026-12-06 as a patch release at the owner's
+  request, with the stable setup (9,998,188 bytes) and ZIP (10,630,192 bytes).
+  It keeps an open Chrome window at its current size and position during add-on
+  setup; only a minimized Chrome window is restored. The tag-triggered workflow
   completed successfully, and `docs/latest.json` matches the published assets.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
