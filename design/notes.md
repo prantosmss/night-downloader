@@ -676,6 +676,12 @@ Popup status pass (0.2.0-alpha):
   It keeps an open Chrome window at its current size and position during add-on
   setup; only a minimized Chrome window is restored. The tag-triggered workflow
   completed successfully, and `docs/latest.json` matches the published assets.
+- `0.10.2-alpha` was published on 2026-12-06 as a patch release at the owner's
+  request, with the stable setup (9,996,903 bytes) and ZIP (10,630,378 bytes).
+  The add-on popup keeps the site name and the Auto, Always and Never choices
+  inside the card: the name sits on one line, long names shorten with an
+  ellipsis, and the choices sit beneath. The tag-triggered workflow completed
+  successfully, and `docs/latest.json` matches the published assets.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
