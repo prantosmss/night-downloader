@@ -660,8 +660,8 @@ Popup status pass (0.2.0-alpha):
   matches the published assets.
 - `0.10.0-alpha` was withdrawn after the relink change caused regressions.
   `main` was reset to the `0.9.0-alpha` release commit, and the 0.9.0 release
-  was marked latest again. The `v0.10.0-alpha` tag and release remain for
-  reference, but the landing page and update check offer 0.9.0.
+  was marked latest again. The old tag and release were later removed, and the
+  version was reused for the first-launch add-on and tray release.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
