@@ -1,28 +1,29 @@
 {
   "schemaVersion": 1,
-  "version": "0.9.0-alpha",
-  "tag": "v0.9.0-alpha",
-  "publishedAt": "2026-12-05T14:57:25.000Z",
-  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.9.0-alpha",
-  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.9.0-alpha",
+  "version": "0.10.0-alpha",
+  "tag": "v0.10.0-alpha",
+  "publishedAt": "2026-12-06T05:29:39.000Z",
+  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.0-alpha",
+  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.0-alpha",
   "notes": [
-    "Night Downloader now checks for a newer version when it starts.",
-    "The update prompt shows what changed and waits for you before installing anything.",
-    "Updates are downloaded in the background and checked for safety before they run."
+    "The add-on offer now appears after the first launch, with automatic Chrome setup or guided steps.",
+    "The installer no longer asks about the add-on; the app offers it once after the first launch.",
+    "Left-clicking the tray icon opens or hides the main window. The compact list is under Quick View.",
+    "Existing downloads, settings and browser add-ons keep working."
   ],
   "installer": {
     "name": "Night-Downloader-Setup.exe",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe",
-    "size": 9998020,
+    "size": 9996780,
     "sizeLabel": "9.5 MB",
-    "sha256": "bee34a32038385c5376ae839765dcad371f2d68065b93fcc43799ef40d397b70"
+    "sha256": "7b9ad40df40dfb3a6dc30493f673ffaf909c109d0ecdbdd9a670939117a123cd"
   },
   "portable": {
     "name": "Night-Downloader.zip",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader.zip",
-    "size": 10619266,
+    "size": 10629551,
     "sizeLabel": "10.1 MB",
-    "sha256": "e3ac5c2e2ba14261c296a5203f3c2103f1a78c3b42eb81d632075cdac0627541"
+    "sha256": "803db4dd62f28afd578638036866b71d33e1650ecbabb7e7e401c8c91bb16fb8"
   },
   "checksumsUrl": "https://github.com/prantosmss/night-downloader/releases/latest/download/SHA256SUMS.txt"
 }
