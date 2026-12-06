@@ -197,8 +197,9 @@ Compare against IDM on the same machine. If a budget is missed, say so plainly a
 
 ## 11. Versioning and releases
 
-- Alpha releases are named `0.1.0-alpha`, `0.2.0-alpha`, `0.3.0-alpha` and so on. The minor number is the alpha sequence; never add a numeric prerelease counter such as `.1`.
-- Every alpha release bumps the minor number.
-- The release tag is `v` plus the exact workspace version (`v0.2.0-alpha`), and it must match `Cargo.toml`.
+- Alpha releases are named `0.1.0-alpha`, `0.2.0-alpha`, `0.3.0-alpha` and so on.
+- A significant new feature, or a significant change to an existing one, bumps the minor number: `0.10.0-alpha` becomes `0.11.0-alpha`.
+- A bug fix or a small refactor bumps only the last digit: `0.10.0-alpha` becomes `0.10.1-alpha`.
+- The release tag is `v` plus the exact workspace version (`v0.10.1-alpha`), and it must match `Cargo.toml`.
 - Bump every copy in the same commit: `Cargo.toml` (and `Cargo.lock`), the installer scripts, `README.md`, and the landing page.
 - Browser add-on versions are plain integers because the browser stores require it. They version separately from the app.
