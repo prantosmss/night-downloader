@@ -1,28 +1,28 @@
 {
   "schemaVersion": 1,
-  "version": "0.10.1-alpha",
-  "tag": "v0.10.1-alpha",
-  "publishedAt": "2026-12-06T06:22:24.000Z",
-  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.1-alpha",
-  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.1-alpha",
+  "version": "0.10.2-alpha",
+  "tag": "v0.10.2-alpha",
+  "publishedAt": "2026-12-06T11:11:34.000Z",
+  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.2-alpha",
+  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.2-alpha",
   "notes": [
-    "The Chrome add-on setup now leaves an open Chrome window where it is, at the size you chose.",
-    "A maximized Chrome window stays maximized, and a minimized one is restored. The setup no longer shrinks or moves it aside.",
+    "The add-on popup keeps the site's Auto, Always and Never choices inside the card.",
+    "Long site names shorten with an ellipsis instead of pushing the buttons out.",
     "Existing downloads, settings and browser add-ons keep working."
   ],
   "installer": {
     "name": "Night-Downloader-Setup.exe",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe",
-    "size": 9998188,
+    "size": 9996903,
     "sizeLabel": "9.5 MB",
-    "sha256": "40e9b5f235ea2c007c6bdb543bc61d743683af6ecb7b8aaa607a28fb003a7058"
+    "sha256": "e7e8cfeb227a1f2d13c315cb54aa94337ebc82552aae50101391a51b13c1a73a"
   },
   "portable": {
     "name": "Night-Downloader.zip",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader.zip",
-    "size": 10630192,
+    "size": 10630378,
     "sizeLabel": "10.1 MB",
-    "sha256": "5e8da4bf62f74c16fe674f43f406c526efbeb8b9d51e027c460e444b289ced40"
+    "sha256": "11c4eb9ee66228a91c3ac6098a9409b73d215bae21944c2ad77d2916e07315cf"
   },
   "checksumsUrl": "https://github.com/prantosmss/night-downloader/releases/latest/download/SHA256SUMS.txt"
 }
