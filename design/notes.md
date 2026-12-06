@@ -658,10 +658,15 @@ Popup status pass (0.2.0-alpha):
   `/AUTOUPDATE=1`. The check can be turned off under Browser & pop-ups. The
   tag-triggered workflow completed successfully, and `docs/latest.json`
   matches the published assets.
-- `0.10.0-alpha` was withdrawn after the relink change caused regressions.
+- `0.10.0-alpha` was first withdrawn after the relink change caused regressions.
   `main` was reset to the `0.9.0-alpha` release commit, and the 0.9.0 release
-  was marked latest again. The old tag and release were later removed, and the
-  version was reused for the first-launch add-on and tray release.
+  was marked latest again. The old tag and release were then removed, and the
+  version was reused. It was published on 2026-12-06 as the latest release with
+  the stable setup (9,996,780 bytes) and ZIP (10,629,551 bytes). It offers the
+  browser add-on once after the first normal launch, removes the add-on question
+  from the installer, and makes a left click on the tray icon toggle the main
+  window, with the compact list under "Quick View". The tag-triggered workflow
+  completed successfully, and `docs/latest.json` matches the published assets.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
