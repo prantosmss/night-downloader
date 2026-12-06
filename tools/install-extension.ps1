@@ -73,6 +73,7 @@ public static class NightExtensionNative {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -240,7 +241,12 @@ function Send-Keys([string]$keys, [int]$delayMs = 180) {
 }
 
 function Focus-Window([IntPtr]$hWnd) {
-    [void][NightExtensionNative]::ShowWindow($hWnd, 9)
+    # Restore only a minimized window. SW_RESTORE on a maximized or snapped
+    # window would return it to its old floating bounds, which can shrink it
+    # and move it off to the side.
+    if ([NightExtensionNative]::IsIconic($hWnd)) {
+        [void][NightExtensionNative]::ShowWindow($hWnd, 9)
+    }
     [void][NightExtensionNative]::SetForegroundWindow($hWnd)
     $shell = New-Object -ComObject WScript.Shell
     $processId = [uint32]0

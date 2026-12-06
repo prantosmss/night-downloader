@@ -456,6 +456,9 @@ First-launch add-on offer and tray toggle (after 0.9.0-alpha):
   Browser, including Chrome on the last-used profile. The offer was checked
   with the debug snapshot at 1100 x 760; the installer script compiled with
   Inno Setup 6.7.3.
+- The Chrome automation only restores a minimized Chrome window. It no longer
+  sends the generic restore command to a maximized or snapped window, which
+  used to shrink it back to its old floating size and move it off to the side.
 - A left click on the tray icon now toggles the main window. A minimized window
   is restored rather than hidden, and the compact list closes either way. The
   compact list moved from the left click to the right-click menu's "Quick View"
