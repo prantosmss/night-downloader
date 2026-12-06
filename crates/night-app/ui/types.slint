@@ -83,6 +83,18 @@ export struct GroupRow {
     count: int,
 }
 
+// The fixed facts shown on the About screen. Rust fills these from
+// `src/about.rs`, so the author details and links live in one place.
+export struct AboutInfo {
+    version: string,
+    author: string,
+    github: string,
+    website: string,
+    repository: string,
+    issues: string,
+    license: string,
+}
+
 // One drive as the Storage screen sees it. Sizes are bytes; `read` is false
 // when the drive could not be checked.
 export struct StorageSnapshot {

@@ -1,0 +1,438 @@
+// The About screen: the app, the person behind it, the links, and the update
+// check. It follows the Settings screen's page rhythm: a quiet way back, one
+// centred column, and cards on the surface colour.
+import { Theme } from "tokens.slint";
+import {
+    SectionLabel, SecondaryButton, Glyph, Scrollbar, BackLink, Divider
+} from "components.slint";
+import { AboutInfo } from "types.slint";
+
+// A section card. The heading is a small mono tag, everything else is the
+// caller's rows.
+component AboutCard inherits Rectangle {
+    in property <string> title;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: Theme.space-5;
+        spacing: Theme.space-3;
+
+        SectionLabel {
+            height: 18px;
+            text: root.title;
+        }
+
+        @children
+    }
+}
+
+// One link row: a plain label, the address in mono, and an open glyph. The
+// whole row is the hit area, and the address is part of the spoken label.
+component AboutLink inherits Rectangle {
+    in property <string> label;
+    in property <string> url;
+    callback clicked;
+    height: 60px;
+    border-radius: Theme.radius-control;
+    background: touch.has-hover || focus.has-focus ? Theme.hover : transparent;
+    animate background { duration: Theme.motion ? Theme.motion-fast : 0ms; }
+
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-3;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.label;
+                color: Theme.text;
+                font-family: Theme.sans;
+                font-size: Theme.size-body;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+            Text {
+                text: root.url;
+                color: touch.has-hover || focus.has-focus ? Theme.text-2 : Theme.text-3;
+                font-family: Theme.mono;
+                font-size: Theme.size-micro;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+        }
+
+        Glyph {
+            kind: "open";
+            tint: touch.has-hover || focus.has-focus ? Theme.text : Theme.text-2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    focus := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label + ". " + root.url + ". Opens in your browser.";
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The status line under the update button. Checking and "up to date" are
+// neutral or success; a failed check is the only danger line here.
+component UpdateStatus inherits Rectangle {
+    in property <int> state: 0;
+    in property <string> version;
+
+    height: status-row.preferred-height;
+
+    status-row := HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: start;
+
+        if root.state == 2 : Glyph {
+            kind: "check";
+            tint: Theme.success;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.state == 4 : Glyph {
+            kind: "alert";
+            tint: Theme.danger;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.state == 1
+                ? "Checking\u{2026}"
+                : (root.state == 2
+                    ? "You're up to date. Version " + root.version + " is the latest."
+                    : (root.state == 3
+                        ? "Version " + root.version + " is available."
+                        : (root.state == 4
+                            ? "Couldn't check for updates. Check your connection and try again."
+                            : "")));
+            color: root.state == 2
+                ? Theme.success
+                : (root.state == 4 ? Theme.danger : Theme.text-2);
+            font-family: Theme.sans;
+            font-size: Theme.size-small;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component AboutScreen inherits Rectangle {
+    in property <AboutInfo> info;
+    // 0 = idle, 1 = checking, 2 = up to date, 3 = newer version, 4 = failed.
+    in property <int> update-state: 0;
+    in property <string> update-version;
+    in property <string> release-url;
+
+    callback back-clicked();
+    callback open-link(string);
+    callback check-updates();
+
+    background: transparent;
+
+    property <length> page-width: min(
+        root.width - (root.width < 700px ? Theme.space-6 : Theme.space-6 * 2),
+        760px
+    );
+
+    // Escape still reaches the page after a link or button takes focus.
+    page := FocusScope {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: root.page-width;
+        height: parent.height;
+        enabled: false;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.back-clicked();
+                accept
+            } else {
+                reject
+            }
+        }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-top: Theme.space-5;
+            padding-bottom: Theme.space-5;
+            spacing: Theme.space-4;
+
+            HorizontalLayout {
+                alignment: space-between;
+                BackLink {
+                    clicked => { root.back-clicked(); }
+                }
+            }
+
+            VerticalLayout {
+                spacing: Theme.space-1;
+                Text {
+                    text: "About";
+                    color: Theme.text;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-hero;
+                    font-weight: Theme.weight-bold;
+                }
+                Text {
+                    text: "Version, credits and links.";
+                    color: Theme.text-2;
+                    font-family: Theme.sans;
+                    font-size: Theme.size-small;
+                    font-weight: Theme.weight-medium;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+
+                // The card column scrolls like the settings list: arrows, page
+                // keys, Home and End work while the pointer or focus is inside.
+                view := FocusScope {
+                    width: parent.width;
+                    height: parent.height;
+                    init => { self.focus(); }
+
+                    function clamp-scroll(value: length) -> length {
+                        return max(-max(0px, flick.content-height - flick.height), min(0px, value));
+                    }
+
+                    function scroll-page(delta: length) {
+                        let target = clamp-scroll(flick.content-y - delta);
+                        flick.scroll-to(
+                            { x: -flick.content-x, y: -target },
+                            Theme.motion ? ScrollBehavior.smooth : ScrollBehavior.instant
+                        );
+                    }
+
+                    function jump-page(target: length) {
+                        flick.scroll-to(
+                            { x: -flick.content-x, y: -clamp-scroll(target) },
+                            ScrollBehavior.instant
+                        );
+                    }
+
+                    key-pressed(event) => {
+                        if (event.text == Key.DownArrow) {
+                            scroll-page(Theme.height-row / 2);
+                            accept
+                        } else if (event.text == Key.UpArrow) {
+                            scroll-page(-Theme.height-row / 2);
+                            accept
+                        } else if (event.text == Key.PageDown) {
+                            scroll-page(max(Theme.height-row, flick.height - Theme.height-row));
+                            accept
+                        } else if (event.text == Key.PageUp) {
+                            scroll-page(-max(Theme.height-row, flick.height - Theme.height-row));
+                            accept
+                        } else if (event.text == Key.Home) {
+                            jump-page(0px);
+                            accept
+                        } else if (event.text == Key.End) {
+                            jump-page(-max(0px, flick.content-height - flick.height));
+                            accept
+                        } else {
+                            reject
+                        }
+                    }
+
+                    flick := Flickable {
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        content-width: self.width;
+                        content-height: column.preferred-height;
+
+                        column := VerticalLayout {
+                            width: flick.content-width;
+                            spacing: Theme.space-3;
+
+                            AboutCard {
+                                title: "APP";
+
+                                Text {
+                                    text: "Night Downloader";
+                                    color: Theme.text;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.size-title;
+                                    font-weight: Theme.weight-bold;
+                                }
+                                Text {
+                                    text: "Download manager that cares about you";
+                                    color: Theme.text-2;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.size-body;
+                                    font-weight: Theme.weight-medium;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-2;
+                                    alignment: start;
+                                    Text {
+                                        text: "Version";
+                                        color: Theme.text-2;
+                                        font-family: Theme.sans;
+                                        font-size: Theme.size-small;
+                                        font-weight: Theme.weight-medium;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: root.info.version;
+                                        color: Theme.text;
+                                        font-family: Theme.mono;
+                                        font-size: Theme.size-small;
+                                        font-weight: Theme.weight-medium;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Divider { }
+                                Text {
+                                    text: "A lightweight Windows download manager with pause and resume, tidy folders, browser handover, and plain-English settings. Free, with no account and no telemetry.";
+                                    color: Theme.text-2;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.size-small;
+                                    font-weight: Theme.weight-medium;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Open source under Apache-2.0";
+                                    color: Theme.text-2;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.size-small;
+                                    font-weight: Theme.weight-medium;
+                                }
+                            }
+
+                            AboutCard {
+                                title: "AUTHOR";
+
+                                Text {
+                                    text: "Made by " + root.info.author;
+                                    color: Theme.text;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.size-label;
+                                    font-weight: Theme.weight-semibold;
+                                }
+                                Text {
+                                    text: "@" + root.info.github;
+                                    color: Theme.text-2;
+                                    font-family: Theme.mono;
+                                    font-size: Theme.size-small;
+                                    font-weight: Theme.weight-medium;
+                                }
+                                Text {
+                                    text: "Night Downloader is built and maintained by one person, in the open. Feedback, bug reports and ideas are always welcome.";
+                                    color: Theme.text-2;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.size-small;
+                                    font-weight: Theme.weight-medium;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            AboutCard {
+                                title: "LINKS";
+
+                                AboutLink {
+                                    label: "Website";
+                                    url: root.info.website;
+                                    clicked => { root.open-link(root.info.website); }
+                                }
+                                Divider { }
+                                AboutLink {
+                                    label: "GitHub repository";
+                                    url: root.info.repository;
+                                    clicked => { root.open-link(root.info.repository); }
+                                }
+                                Divider { }
+                                AboutLink {
+                                    label: "Report a problem or suggest something";
+                                    url: root.info.issues;
+                                    clicked => { root.open-link(root.info.issues); }
+                                }
+                                Divider { }
+                                AboutLink {
+                                    label: "License";
+                                    url: root.info.license;
+                                    clicked => { root.open-link(root.info.license); }
+                                }
+                            }
+
+                            AboutCard {
+                                title: "UPDATES";
+
+                                Text {
+                                    text: "Check the release page for a newer version. Nothing about you is sent.";
+                                    color: Theme.text-2;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.size-small;
+                                    font-weight: Theme.weight-medium;
+                                    wrap: word-wrap;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: Theme.space-2;
+                                    alignment: start;
+
+                                    SecondaryButton {
+                                        width: 176px;
+                                        label: "Check for updates";
+                                        active: root.update-state != 1;
+                                        clicked => {
+                                            if (root.update-state != 1) {
+                                                root.check-updates();
+                                            }
+                                        }
+                                    }
+                                    if root.update-state == 3 : SecondaryButton {
+                                        width: 168px;
+                                        label: "Open release page";
+                                        clicked => { root.open-link(root.release-url); }
+                                    }
+                                }
+
+                                if root.update-state != 0 : UpdateStatus {
+                                    state: root.update-state;
+                                    version: root.update-version;
+                                }
+                            }
+                        }
+                    }
+
+                    scrollbar := Scrollbar {
+                        x: parent.width - 8px;
+                        y: 4px;
+                        height: parent.height - 8px;
+                        content-height: flick.content-height;
+                        view-height: flick.height;
+                        content-y: flick.content-y;
+                        scroll-to(y) => { flick.content-y = y; }
+                    }
+                }
+            }
+        }
+    }
+}

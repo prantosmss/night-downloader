@@ -335,6 +335,7 @@ export component DownloadsScreen inherits Rectangle {
 
     callback add-clicked();
     callback settings-clicked();
+    callback about-clicked();
     callback dismiss-notice();
     callback category-clicked(int);
     callback row-selected(string);
@@ -429,6 +430,7 @@ export component DownloadsScreen inherits Rectangle {
             HorizontalLayout {
                 alignment: start;
                 spacing: Theme.space-2;
+                cross-axis-alignment: center;
                 SecondaryButton {
                     width: 100px;
                     label: "Pause all";
@@ -445,6 +447,15 @@ export component DownloadsScreen inherits Rectangle {
                     width: 92px;
                     label: "Settings";
                     clicked => { root.settings-clicked(); }
+                }
+                // The wide layout keeps this at the bottom of the category
+                // rail; narrow windows have no rail, so it joins the actions.
+                IconButton {
+                    icon: "info";
+                    label: "About Night Downloader";
+                    tooltip: "About";
+                    quiet: true;
+                    clicked => { root.about-clicked(); }
                 }
                 PrimaryButton {
                     width: 112px;
@@ -487,13 +498,16 @@ export component DownloadsScreen inherits Rectangle {
                     clicked => { root.category-clicked(i); }
                 }
                 Rectangle { vertical-stretch: 1; background: transparent; }
-                Text {
-                    text: "Each category keeps its own folder.";
-                    color: Theme.text-2;
-                    font-family: Theme.sans;
-                    font-size: Theme.size-small;
-                    font-weight: Theme.weight-medium;
-                    wrap: word-wrap;
+                // The rail's bottom-left corner: the quiet way into About.
+                HorizontalLayout {
+                    alignment: start;
+                    about-button := IconButton {
+                        icon: "info";
+                        label: "About Night Downloader";
+                        tooltip: "About";
+                        quiet: true;
+                        clicked => { root.about-clicked(); }
+                    }
                 }
             }
 

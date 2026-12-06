@@ -4,48 +4,9 @@ import { Theme } from "tokens.slint";
 import {
     SectionLabel, SecondaryButton, Chip, Toggle, TextField, Banner, EmptyState,
     ListItem, Glyph, IconButton, StatusPill, Scrollbar, HScrollbar, TooltipBubble,
-    NumberField, PathField, SegmentedControl, ChoiceList
+    NumberField, PathField, SegmentedControl, ChoiceList, BackLink
 } from "components.slint";
 import { SettingRow, GroupRow } from "types.slint";
-
-component BackLink inherits Rectangle {
-    in property <string> label: "← Downloads";
-    callback clicked;
-    height: Theme.height-compact;
-    width: back-text.preferred-width + Theme.space-3;
-    border-radius: Theme.radius-control;
-    background: touch.has-hover ? Theme.hover : transparent;
-
-    back-text := Text {
-        x: Theme.space-2;
-        width: self.preferred-width;
-        height: parent.height;
-        text: root.label;
-        color: touch.has-hover ? Theme.text : Theme.text-2;
-        font-family: Theme.sans;
-        font-size: Theme.size-body;
-        font-weight: Theme.weight-medium;
-        vertical-alignment: center;
-    }
-    focus := FocusScope {
-        width: parent.width;
-        height: parent.height;
-        key-pressed(event) => {
-            if (event.text == " " || event.text == "\n") {
-                root.clicked();
-                accept
-            } else {
-                reject
-            }
-        }
-    }
-    touch := TouchArea {
-        accessible-role: button;
-        accessible-label: "Back to downloads";
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
 
 component Tag inherits Rectangle {
     in property <string> label;
