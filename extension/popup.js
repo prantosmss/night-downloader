@@ -53,6 +53,7 @@ async function init() {
   const [tab] = await NightBrowser.tabsQuery({ active: true, currentWindow: true });
   siteHost = NightSettings.hostOf((tab && tab.url) || "");
   $("site-host").textContent = siteHost || "This page";
+  $("site-host").title = siteHost || "This page";
   paintSite();
 
   const stored = await NightBrowser.storageGet(LAST_KEY);
