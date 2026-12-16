@@ -28,7 +28,7 @@ A lightweight Windows download manager with pause and resume, tidy folders, brow
 ## Why Night Downloader
 
 - **See what is happening at a glance.** Every download shows one clear status, a live progress bar, speed, and time left — in the window or from the tray.
-- **Files land where they belong.** Documents, Music, Video, Programs, and Other each have their own folder, and the queue keeps everything moving in order.
+- **Files land where they belong.** Documents, Music, Video, Images, Compressed files, Programs, Games, and Other each get their own folder, and the queue keeps everything moving in order.
 - **Your drive never fills up by surprise.** Free space is checked before a download starts, unfinished bytes stay out of sight, and work stops safely before a drive runs out.
 - **Signed-in downloads still work.** The optional browser add-on hands over the sign-in details the page needs, so files behind a login arrive intact — and nothing starts until you press Add.
 - **Close the window, keep downloading.** The app steps back to the tray and keeps going. Left-click the tray icon to open or close the main window; right-click and choose **Quick View** for the compact status list.

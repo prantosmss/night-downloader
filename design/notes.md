@@ -775,6 +775,73 @@ Popup status pass (0.2.0-alpha):
   until the Pages source changes. Not verified: the workflow dry run and the
   repository description. The local installer build is checked separately.
 
+## Categories and the startup update check (0.11.0-alpha)
+
+**Categories.** The built-in list is now eight, in this order: Documents, Music,
+Video, Images, Compressed, Programs, Games, Other. It lives as data in
+`crates/night-app/src/settings/categories.rs` (one row per category, plus the
+category order), so the Add window, the settings screen and detection read the
+same table and a new file type is one line.
+
+Detection runs in this order, on the lowercased whole filename:
+
+1. Compound archive tails (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`,
+   `.tar.lz`, `.tar.lzma`, `.tar.z`) go to Compressed.
+2. An exact known extension from the table wins. Doing this before the split
+   rules is what keeps `game.z64` a Games ROM instead of reading it as a `.z64`
+   volume.
+3. A three-digit tail after `.7z`, `.zip` or `.rar` (`movie.7z.001`) is
+   Compressed. A bare `notes.001` is not, because nothing names its container.
+4. `.r00`-style and `.z01`-style volume tails are Compressed.
+5. Everything else is Other.
+
+`.bin`, `.dat`, `.sav` and `.torrent` stay Other on purpose: they name no
+category a normal person would recognise.
+
+**Games is automatic and manual.** Its table holds only unambiguous game
+formats: cartridge and ROM dumps (`.nes`, `.sfc`, `.smc`, `.gb`, `.gbc`, `.gba`,
+`.nds`, `.dsi`, `.3ds`, `.cia`, `.cci`, `.cxi`, `.n64`, `.z64`, `.v64`, `.gcm`,
+`.rvz`, `.wbfs`, `.wad`, `.nsp`, `.xci`, `.smd`, `.gen`, `.32x`, `.gg`, `.pbp`,
+`.cso`, `.chd`, `.gdi`, `.cdi`, `.xbe`, `.xex`, `.rom`), game content packages
+(`.pak`, `.pk3`, `.pk4`, `.vpk`, `.bsp`, `.esp`, `.esm`, `.esl`, `.bsa`, `.ba2`,
+`.obb`), Minecraft worlds and add-ons (`.mcworld`, `.mcpack`, `.mcaddon`,
+`.mctemplate`, `.mcstructure`, `.schematic`, `.litematic`, `.nbt`), Sims and
+Roblox files (`.ts4script`, `.sims3pack`, `.rbxl`, `.rbxlx`, `.rbxm`) and
+`.unitypackage`. Formats that a normal program or archive can also be — `.exe`,
+`.msi`, `.zip`, `.7z`, `.rar`, `.iso`, `.jar`, `.apk`, `.pkg` — deliberately stay
+in Programs or Compressed, and the user picks Games in the Add window. `.cbz`
+stays Documents because it is a comic.
+
+**Migration.** Saved settings from the old five-category list gain Images,
+Compressed and Games and are reordered to the canonical order. The three new
+rows take `<Downloads>\<Category>` from `platform::default_download_dir()`, the
+same source as the existing rows, so Reset and the Changed filter keep working.
+A folder the user picked is never replaced.
+
+**Update check.** The check now runs once on every start, including a browser
+handoff start, and in debug builds too; `NIGHT_NO_UPDATE_CHECK=1` is the only
+opt-out and exists for tests and screenshots. The feed is the release asset first
+(`https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json`)
+and the Pages copy second, because the asset is written by the release workflow
+itself and is therefore visible the moment a tag publishes. A transient failure
+is retried once after 15 seconds, then stays quiet.
+
+Nothing waits for downloads any more. The old path slept for up to 24 hours for
+the queue to drain, which is why a new release could be missed for a day. Now a
+visible window gets the prompt as soon as the answer arrives, with a plain
+"Finish or pause your downloads first." line when downloads are running, and the
+existing Update now guard still refuses to start the setup while they run. A
+hidden or minimized window gets one information balloon ("Update ready") and the
+prompt opens the next time the window is shown. Choosing Later, opening the
+download page, or closing the prompt dismisses it for that session; the next
+start offers again.
+
+**Not verified here.** The category table and the offer state machine are covered
+by unit tests, and the workspace compiles, formats and lints clean on the GNU
+toolchain. Neither the tray balloon nor the deferred prompt was exercised in a
+running window this pass, and no release has been published from the new feed
+URL yet. Both need one manual run against a real published release.
+
 ## Verification gaps
 
 - Store publishing, Firefox signing, code signing and auto-update hosting need

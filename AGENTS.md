@@ -2,6 +2,8 @@
 
 Read this file fully before changing anything. It is the source of truth for product rules, architecture, design and workflow. If code and this file disagree, ask the owner or fix whichever is wrong in the same change.
 
+The canonical session handoff is [`PROJECT_STATE.md`](PROJECT_STATE.md) at the repository root. Read it first: it outranks this file on current state — what is verified, what is open, which figures are stale — while section 2 (product rules), section 4 (behaviours) and section 5 (design) stay the product truth.
+
 ## 1. What this is
 
 Night Downloader is a fast, very lightweight download manager for Windows (first target), in the spirit of Internet Download Manager but modern and beautiful. It uses aria2 as its download engine, with a native Rust + Slint UI (no browser engine), a disk-space guard that never zero-fills the whole file, and a browser extension that works without setup.
@@ -114,6 +116,18 @@ One window per download, NOT a shared list and NOT a mini copy of the main windo
 Settings: "Show Add window for browser downloads", "Show progress window", "Show window when finished".
 
 Implementation: each window is its own Slint component instance in a `HashMap<gid, ProgressWindow>` on the UI thread. Update only open windows, drop on close, cap at 8 open windows. The existing quick list stays as the tray's right-click "Quick View" entry; a left click on the tray icon toggles the main window.
+
+### 4.6 Categories and file types
+Eight built-in categories, in this order: Documents, Music, Video, Images, Compressed, Programs, Games, Other. Each gets its own folder; the new rows default to `<Downloads>\<Category>` from `platform::default_download_dir()`, the same source as the older rows, so Reset and the Changed filter keep working. Saved settings from the five-category list gain the new rows and are reordered; a folder the user chose is never replaced.
+
+The list is data in `crates/night-app/src/settings/categories.rs`, one row per category plus the order. Never hand-build a category list, a chip row or a settings group per category in the UI. Detection order is compound archive tails first, then an exact known extension, then a three-digit tail after `.7z`/`.zip`/`.rar`, then `.r00`/`.z01` volume tails, then Other. The exact extension winning before the split rules is what keeps `game.z64` a Games ROM. `.bin`, `.dat`, `.sav` and `.torrent` stay Other on purpose.
+
+Games is automatic and manual. Only unambiguous game formats belong in its table: cartridge and ROM dumps, game content packages, Minecraft worlds and add-ons, Sims and Roblox files, and `.unitypackage`. Anything a normal program or archive can also be — `.exe`, `.msi`, `.zip`, `.7z`, `.rar`, `.iso`, `.jar`, `.apk`, `.pkg` — stays in Programs or Compressed, and the user chooses Games in the Add window. Never move an ambiguous format into Games.
+
+### 4.7 Update check
+The app checks once on every start, including a browser handoff start, and debug builds check too. `NIGHT_NO_UPDATE_CHECK=1` is the only opt-out and exists for tests and screenshots. The feed is the release asset first — `https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json`, written by the release workflow — and the Pages copy second, so a new tag is visible the moment it publishes. A transient failure is retried once, then the check stays quiet.
+
+Nothing waits for downloads. A visible, unminimized window gets the prompt as soon as the answer arrives; running downloads add the plain line "Finish or pause your downloads first." and the Update now guard still refuses to start the setup. A hidden or minimized window gets one information balloon and the prompt opens the next time the window is shown. Choosing Later, opening the download page, or closing the prompt dismisses that offer for the session only; the next start offers again. The About screen's manual check is separate.
 
 ## 5. Design system
 
