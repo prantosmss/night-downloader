@@ -1,28 +1,24 @@
 {
   "schemaVersion": 1,
-  "version": "0.10.2-alpha",
-  "tag": "v0.10.2-alpha",
-  "publishedAt": "2026-12-06T11:11:34.000Z",
-  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.2-alpha",
-  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.10.2-alpha",
-  "notes": [
-    "The add-on popup keeps the site's Auto, Always and Never choices inside the card.",
-    "Long site names shorten with an ellipsis instead of pushing the buttons out.",
-    "Existing downloads, settings and browser add-ons keep working."
-  ],
+  "version": "0.11.0-alpha",
+  "tag": "v0.11.0-alpha",
+  "publishedAt": "2026-12-16T09:23:12.000Z",
+  "releaseUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.11.0-alpha",
+  "notesUrl": "https://github.com/prantosmss/night-downloader/releases/tag/v0.11.0-alpha",
+  "notes": [],
   "installer": {
     "name": "Night-Downloader-Setup.exe",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe",
-    "size": 9996903,
-    "sizeLabel": "9.5 MB",
-    "sha256": "e7e8cfeb227a1f2d13c315cb54aa94337ebc82552aae50101391a51b13c1a73a"
+    "size": 10039451,
+    "sizeLabel": "9.6 MB",
+    "sha256": "01842ed0a822d9768ec67725d991140fa1efd485ab479970d5109b340af5fc9a"
   },
   "portable": {
     "name": "Night-Downloader.zip",
     "url": "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader.zip",
-    "size": 10630378,
-    "sizeLabel": "10.1 MB",
-    "sha256": "11c4eb9ee66228a91c3ac6098a9409b73d215bae21944c2ad77d2916e07315cf"
+    "size": 10709317,
+    "sizeLabel": "10.2 MB",
+    "sha256": "7fdc7844fa22c8900b40596ff43dcd8bd4bc67b70dceff43cd07e6ce92ca318a"
   },
   "checksumsUrl": "https://github.com/prantosmss/night-downloader/releases/latest/download/SHA256SUMS.txt"
 }

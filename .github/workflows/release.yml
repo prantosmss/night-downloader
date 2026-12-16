@@ -16,7 +16,9 @@ on:
         default: ""
 
 permissions:
+  actions: write
   contents: write
+  pages: write
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -210,6 +212,71 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "The stable download links are not live. Check that the release is normal (not a pre-release) and contains the stable-named assets."
           }
+
+      - name: Commit the release metadata and trigger the checks
+        if: steps.meta.outputs.dry_run != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $repo = "prantosmss/night-downloader"
+          $file = "docs/latest.json"
+          $author = @{ name = "Sadik Pranto"; email = "pranto.smss.dev@gmail.com" }
+          $payloadFile = Join-Path $env:RUNNER_TEMP "night-latest-json-commit.json"
+          $localSha = (git hash-object $file).Trim()
+          $committed = $false
+
+          # Main can move during the ten-minute build. Read the current blob
+          # each time and retry a conflict against the latest main.
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $remoteJson = gh api "repos/$repo/contents/$file?ref=main"
+            if ($LASTEXITCODE -ne 0 -or -not $remoteJson) {
+              throw "The current $file on main could not be read."
+            }
+            $remote = $remoteJson | ConvertFrom-Json
+            if (-not $remote.sha) {
+              throw "The current $file on main has no file hash."
+            }
+            if ($remote.sha -eq $localSha) {
+              Write-Host "$file on main already matches $version."
+              $committed = $true
+              break
+            }
+
+            $payload = @{
+              message = "docs: record the $version release"
+              content = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Resolve-Path $file).Path))
+              sha = $remote.sha
+              branch = "main"
+              author = $author
+              committer = $author
+            } | ConvertTo-Json -Depth 5
+            [System.IO.File]::WriteAllText($payloadFile, $payload, [System.Text.UTF8Encoding]::new($false))
+
+            gh api --method PUT "repos/$repo/contents/$file" --input $payloadFile | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+              $committed = $true
+              break
+            }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $committed) {
+            throw "$file could not be committed to main."
+          }
+
+          # Commits made with GITHUB_TOKEN trigger neither push workflows nor
+          # a Pages build, so request both explicitly.
+          gh api --method POST "repos/$repo/pages/builds" | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "The Pages build could not be requested."
+          }
+
+          gh workflow run ci.yml --repo $repo --ref main
+          if ($LASTEXITCODE -ne 0) {
+            throw "CI could not be started on main."
+          }
+          Write-Host "Recorded $version on main, requested the Pages build and started CI."
 
       - name: Upload the dry-run artifact
         if: steps.meta.outputs.dry_run == 'true'

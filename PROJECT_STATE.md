@@ -4,8 +4,8 @@ The canonical session handoff for this repository. Read it first. It records wha
 
 **Last updated:** 2026-12-16
 **Workspace version:** `0.11.0-alpha` (`Cargo.toml`)
-**Last published release:** `0.10.2-alpha` (`docs/latest.json`, tag `v0.10.2-alpha`, 2026-12-06)
-**Working tree:** clean except the untracked `crates/nh-app/` stray folder. Last commit is `ff008c0 ci: accept a tag input so a release can be re-run from main`.
+**Last published release:** `0.11.0-alpha` (`docs/latest.json`, tag `v0.11.0-alpha`, 2026-12-16, published 09:23:12Z)
+**Working tree:** uncommitted release-record refresh and automatic metadata commit (`docs/latest.json`, `PROJECT_STATE.md`, `design/notes.md`, `README.md`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`); untracked `crates/nh-app/` stray folder. Last commit is `89982b4 docs: correct the release record to zero releases and thirteen tags`.
 
 ## What this is
 
@@ -46,7 +46,7 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 ## Not verified
 
 - The tray balloon and the deferred prompt were never exercised in a running window. Only the state machine is tested; no GUI was launched this pass.
-- No release exists at all: the repository holds thirteen tags and zero releases, so `releases/latest/download/Night-Downloader-Setup.exe` returns 404 and the release-asset feed has never answered a real request. `releases.atom` lists tags rather than releases, so it is not evidence that a release exists.
+- The live release `v0.11.0-alpha` was published on 2026-12-16 at 09:23:12Z and its stable installer, portable zip, `SHA256SUMS.txt` and `latest.json` URLs all return 200 with sizes matching the refreshed `docs/latest.json` (verified by `node tools/check-site.mjs --remote`). The app's update prompt against this release has not been exercised in a running GUI; that manual run remains open.
 - The committed screenshots predate the eight categories: `docs/screenshots/02-add-link-*.png` still shows five chips.
 - FAT32, exFAT and SMB free-space behaviour, and post-reboot cold start, remain untested (`design/notes.md`).
 - Chrome and Edge branded builds no longer load an unpacked add-on from the command line; the store path is unverified.
@@ -59,25 +59,27 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 | Slint licence choice (GPLv3, royalty-free desktop, or commercial) before the first public release | Sadik | Open since before 0.11.0; `AGENTS.md` section 9 |
 | Simplified 16 px tray mark | Sadik / design | Open; the three-bar mark is too thin at that size |
 | Regenerate the public screenshots for eight categories, or defer to the release pass | Sadik | Question asked 2026-12-15, not yet answered |
-| Re-release `0.11.0-alpha` so its release carries real files | Sadik | Decided 2026-12-16; needs the two pushes and the manual run in Release state |
-| Refresh the site's release copy after each release | Sadik | Manual by design; the command is in Release state |
-| One manual GUI run of the update path against a published release | Code | Blocked until a release newer than the running build exists |
+| Refresh the site's release copy after each release | Code | Automated in the Release workflow: commits `docs/latest.json` to `main` as Sadik Pranto, requests a Pages build and dispatches CI; `0.11.0-alpha` was the last manual refresh, uncommitted |
+| One manual GUI run of the update path against a published release | Code | `v0.11.0-alpha` is published; run a `0.10.2-alpha` copy against it and check visible, hidden and deferred prompts |
 | Stray untracked `crates/nh-app/` (a `resources` folder only, not a workspace member) | Sadik | Left untouched on purpose; decide whether to delete or adopt |
 
 ## Release state (2026-12-16)
 
-The Release workflow had never run: zero runs in the repository's history, and the Actions tab reported "This workflow has no runs yet". That is why there is no release at all, only tags. The only three runs that exist all came from the 2026-12-16 push to `main`, and none of them is Release: `pages-build-deployment` succeeded, `CI` failed after 8m47s, `Pages` failed after 12s. Force-updating the thirteen existing tags fired no tag push event, so nothing started the release job. The other two failures were diagnosed on the same day: CI's Windows check, clippy, tests and site job all passed and only its `links` job failed, on the three 404s for the installer, portable zip and checksums; the Actions Pages workflow failed at `configure-pages` because Pages deploys from the `docs/` branch, so it was removed and the branch deploy keeps the site live.
+`v0.11.0-alpha` was published on 2026-12-16 at 09:23:12Z by Release run `49761145562` (tag push on `89982b4`), which completed every job and step successfully. The release is a normal, latest release with the stable setup (`10,039,451` bytes, `9.6 MB`), portable zip (`10,709,317` bytes, `10.2 MB`), `SHA256SUMS.txt`, and `latest.json` (which reports `version: 0.11.0-alpha`). Before this run the repository held thirteen tags and zero releases; force-updating the old tags had fired no tag push event, so nothing had started the release job.
 
-Chosen path: re-release `0.11.0-alpha` rather than bump the version.
+CI run `49759625695` on main commit `89982b4` failed only its `links` job (`Check the live download links`). It was queued at 09:03:36Z but its jobs did not run until 11:34Z, after the 09:23Z release; `node tools/check-site.mjs --remote` therefore saw the new v0.11.0-alpha asset sizes (`10,039,451` / `10,709,317`) while the committed `docs/latest.json` still recorded `0.10.2-alpha` (`9,996,903` / `10,630,378`). The `Check on Windows` and `Check the landing page` jobs passed. This is the documented post-release step 4, not a workflow or asset fault.
 
-1. `git push origin main`
-2. `git push --force origin v0.11.0-alpha`
-3. Actions > Release > Run workflow, branch `main`, tag `v0.11.0-alpha`, dry_run unchecked.
-4. After the release succeeds, refresh the site's copy with `curl.exe -L -o docs/latest.json https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json` and commit that file.
+Refreshed `docs/latest.json` from `https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json`; `node tools/check-site.mjs --local`, `--built` and `--remote` pass with it. The release body generated only `**Full Changelog**`, so `latest.json.notes` is `[]`; the app hides "What's changed?" when empty.
 
-The `tag` input exists for exactly this case: GitHub's dropdown lists branches, not tags, and the workflow refuses a real release that does not run on a version tag. No release exists yet, so the job creates one from the tag as a draft, uploads the five assets, and then publishes it as the latest normal release.
+Automation (uncommitted, added after this failure): `.github/workflows/release.yml` now commits the generated `docs/latest.json` to `main` via the Contents API as Sadik Pranto after its live-link checks pass, requests a legacy Pages build with `POST /repos/prantosmss/night-downloader/pages/builds`, and dispatches `ci.yml` on `main` (the default `GITHUB_TOKEN` commit triggers neither push workflows nor a Pages build). `ci.yml` gained `workflow_dispatch`; release workflow permissions are `actions: write`, `contents: write`, `pages: write`. One-time setup: none; no repository secrets or settings changes are needed. The first real tag after these files are pushed exercises the path.
 
-Done when `releases/latest/download/Night-Downloader-Setup.exe` and `releases/latest/download/latest.json` both return 200, and the release lists the installer, the portable zip, `SHA256SUMS.txt` and `latest.json`.
+Steps completed:
+1. `git push origin main` (done before the tag push)
+2. `git push --force origin v0.11.0-alpha` -> Release run `49761145562` succeeded via tag push (no manual dispatch needed)
+3. Release published as latest by the workflow
+4. Refresh `docs/latest.json` from the live feed: done in the working tree, needs commit and push to rerun CI green; the Release workflow now does this automatically for later tags
+
+Done when `releases/latest/download/Night-Downloader-Setup.exe`, `releases/latest/download/Night-Downloader.zip` and `releases/latest/download/latest.json` return 200 and match the release; all three verified on 2026-12-16.
 
 ## Decisions locked
 
@@ -86,6 +88,7 @@ Done when `releases/latest/download/Night-Downloader-Setup.exe` and `releases/la
 - **2026-12-15 — Feed order.** The release asset first, the Pages copy second, so a new tag is visible immediately. The release workflow now verifies the live feed shows the new version.
 - **2026-12-15 — Offer behaviour.** Nothing waits for downloads. A visible window prompts at once; running downloads add "Finish or pause your downloads first." A hidden window gets one tray notice and the prompt waits for the next show. Dismissal lasts for the session only.
 - **2026-12-15 — New category folders** use `platform::default_download_dir()` rather than a custom Other folder, so Reset and the Changed filter stay consistent.
+- **2026-12-16 — Release workflow records its own metadata.** The Release workflow commits `docs/latest.json` to `main` as Sadik Pranto, requests a Pages build and dispatches CI after publishing a release. Dry runs skip this. No PAT or repository secret is needed; the workflow uses `GITHUB_TOKEN` with `actions: write`, `contents: write` and `pages: write`.
 
 ## Hard constraints a newcomer would otherwise violate
 
@@ -100,6 +103,4 @@ Done when `releases/latest/download/Night-Downloader-Setup.exe` and `releases/la
 
 ## Next action
 
-Run the release steps in Release state, then confirm both URLs answer 200 and that a copy running `0.10.2-alpha` offers `0.11.0-alpha`.
-
-After that the only open engineering item is one manual GUI run of the update prompt paths: a visible window, a hidden window with the tray balloon, and the deferred prompt on the next show. None of the three has been exercised in a running app yet.
+Commit and push the refreshed `docs/latest.json`, the release workflow automation, and the documentation updates so CI's `links` job reruns green and the next tag uses the automation. Then run one manual GUI update check with a `0.10.2-alpha` build against `v0.11.0-alpha` covering the visible window, hidden window with tray balloon, and deferred prompt paths. None of the three has been exercised in a running app yet.

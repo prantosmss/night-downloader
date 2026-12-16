@@ -682,6 +682,7 @@ Popup status pass (0.2.0-alpha):
   inside the card: the name sits on one line, long names shorten with an
   ellipsis, and the choices sit beneath. The tag-triggered workflow completed
   successfully, and `docs/latest.json` matches the published assets.
+- `0.11.0-alpha` was published on 2026-12-16 at 09:23:12Z by the tag-triggered Release run `49761145562` as a normal, latest release, with stable setup (10,039,451 bytes) and ZIP (10,709,317 bytes); its `latest.json` asset and `SHA256SUMS.txt` match the assets. The release body contained only `**Full Changelog**` because there was no earlier release to diff against, so the app's `notes` list is empty. CI run `49759625695` on the main commit `89982b4` was queued before the release but ran its jobs at 11:34Z; the `links` job failed because the committed `docs/latest.json` still held the `0.10.2-alpha` sizes, and passes once `docs/latest.json` is refreshed. The refresh commit reruns CI.
 - The release workflow stopped after publishing at the site-check step. The
   Windows checkout had converted `docs/assets/tokens.css` to CRLF, and the
   token check compared the file and generated output byte for byte. The fix
@@ -731,14 +732,16 @@ Popup status pass (0.2.0-alpha):
      --all-targets -- -D warnings`, `cargo test --workspace`,
      `node tools/check-site.mjs --local`, and
      `node tools/gen-site-tokens.mjs --check`.
-  3. Commit, push `main`, then tag `v$version` and push the tag. The Pages
-     workflow deploys the site from `main`; the release workflow builds and
-     tests, packages the installer and ZIP with stable copies and checksums,
-     publishes the release as latest, regenerates `latest.json`, and checks
-     the live links.
+  3. Commit, push `main`, then tag `v$version` and push the tag. The release
+     workflow builds and tests, packages the installer and ZIP with stable
+     copies and checksums, publishes the release as latest, regenerates
+     `latest.json`, checks the live links, commits `docs/latest.json` to
+     `main` as Sadik Pranto, requests the Pages build, and dispatches CI.
+     The branch-backed Pages deploy serves the refreshed `docs/` copy.
   4. Verify the release is not marked pre-release, both stable asset names
      exist, `SHA256SUMS.txt` matches, `latest.json` shows the new version,
-     and the stable installer URL downloads a file.
+     the trigger commit appears on `main`, and CI plus the Pages build pass.
+     The stable installer URL downloads a file.
 - Measured before this pass, Lighthouse 13.7.0 on Chrome for Testing 158 at
   mobile defaults: performance 88, accessibility 100, best practices 100,
   SEO 100; FCP 1.3 s, LCP 2.6 s, TBT 220 ms, CLS 0, speed index 5.8 s; initial
@@ -783,17 +786,19 @@ Pages source is a branch and not GitHub Actions, so that workflow could never
 succeed and was removed. The checks it ran still run in `ci.yml`'s `site` job,
 and the release workflow builds and checks the site before it publishes.
 
-**The site's release copy is refreshed by hand.** `docs/latest.json` is generated
-inside the release run and attached to the release, but a branch deploy serves
-the committed copy, so the landing page keeps the previous version until that
-file is refreshed. After a release:
-
-```powershell
-curl.exe -L -o docs/latest.json https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json
-```
-
-then commit that one file. The workflow deliberately does not commit it: every
-commit belongs to the owner's identity, not a bot's.
+**The Release workflow records its own metadata.** `docs/latest.json` is
+generated inside the release run, attached to the release, checked by
+`--local`, `--built` and `--remote`, and then committed to `main` through the
+GitHub Contents API. The commit is authored and committed as Sadik Pranto
+(`pranto.smss.dev@gmail.com`) with the message `docs: record the <version>
+release`; a re-run that finds the same blob on `main` skips the commit. Because
+a commit made with `GITHUB_TOKEN` does not trigger push workflows or a GitHub
+Pages build, the same step requests a Pages build
+(`POST /repos/.../pages/builds`) and dispatches `ci.yml` on `main` via
+`workflow_dispatch`. The workflow permissions are `actions: write`,
+`contents: write` and `pages: write`, and dry runs skip the commit and triggers.
+The metadata refresh for `0.11.0-alpha` was the last manual one; after the
+workflow change is pushed, the next tag does this automatically.
 
 ## Categories and the startup update check (0.11.0-alpha)
 
@@ -859,18 +864,19 @@ start offers again.
 **Not verified here.** The category table and the offer state machine are covered
 by unit tests, and the workspace compiles, formats and lints clean on the GNU
 toolchain. Neither the tray balloon nor the deferred prompt was exercised in a
-running window this pass, and no release has been published from the new feed
-URL yet. Both need one manual run against a real published release.
+running window this pass. `v0.11.0-alpha` is now published as the latest release
+and the new feed URL answers with it, but the prompt still needs one manual run
+in a window against that release.
 
-**No release has ever been published.** The Release workflow had never run, so
-no installer, portable zip, checksum file or `latest.json` was ever uploaded:
-the repository holds thirteen tags and zero releases, and
+**The first published release is `v0.11.0-alpha` (2026-12-16).** Before it, the
+Release workflow had never run, so no installer, portable zip, checksum file or
+`latest.json` existed: the repository held thirteen tags and zero releases, and
 `releases/latest/download/Night-Downloader-Setup.exe` answered 404. The
-`releases.atom` feed lists tags, so it is not evidence of a release. The
-thirteen tags were force-updated for the author rewrite, which fires no tag push
-event, so nothing started the release job. The fix is a manual dispatch with the
-tag input added to the workflow, not another tag push; with no release to
-update, the job creates one from the tag, uploads the assets and publishes it.
+`releases.atom` feed lists tags, so it was not evidence of a release. The
+thirteen tags had been force-updated for the author rewrite, which fires no tag
+push event, so nothing started the release job. The tag input was added to the
+workflow, and the `v0.11.0-alpha` tag push then ran Release run `49761145562`,
+which created the release, uploaded the assets and published it as latest.
 
 ## Verification gaps
 

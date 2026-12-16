@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The Release workflow dispatches CI after its GITHUB_TOKEN metadata commit,
+  # because token-made commits do not trigger push workflows themselves.
+  workflow_dispatch:
 
 permissions:
   contents: read
