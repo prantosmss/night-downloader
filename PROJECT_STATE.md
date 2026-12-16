@@ -46,7 +46,7 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 ## Not verified
 
 - The tray balloon and the deferred prompt were never exercised in a running window. Only the state machine is tested; no GUI was launched this pass.
-- No release asset exists at all: every release from `v0.4.0-alpha` up is an empty shell holding only GitHub's generated source archives, and `releases/latest/download/Night-Downloader-Setup.exe` returns 404. The release-asset feed has therefore never answered a real request.
+- No release exists at all: the repository holds thirteen tags and zero releases, so `releases/latest/download/Night-Downloader-Setup.exe` returns 404 and the release-asset feed has never answered a real request. `releases.atom` lists tags rather than releases, so it is not evidence that a release exists.
 - The committed screenshots predate the eight categories: `docs/screenshots/02-add-link-*.png` still shows five chips.
 - FAT32, exFAT and SMB free-space behaviour, and post-reboot cold start, remain untested (`design/notes.md`).
 - Chrome and Edge branded builds no longer load an unpacked add-on from the command line; the store path is unverified.
@@ -66,7 +66,7 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 
 ## Release state (2026-12-16)
 
-The Release workflow had never run: zero runs in the repository's history, and the Actions tab reported "This workflow has no runs yet". That is why every release is empty. The only three runs that exist all came from the 2026-12-16 push to `main`, and none of them is Release: `pages-build-deployment` succeeded, `CI` failed after 8m47s, `Pages` failed after 12s. Force-updating the thirteen existing tags fired no tag push event, so nothing started the release job. The other two failures were diagnosed on the same day: CI's Windows check, clippy, tests and site job all passed and only its `links` job failed, on the three 404s for the installer, portable zip and checksums; the Actions Pages workflow failed at `configure-pages` because Pages deploys from the `docs/` branch, so it was removed and the branch deploy keeps the site live.
+The Release workflow had never run: zero runs in the repository's history, and the Actions tab reported "This workflow has no runs yet". That is why there is no release at all, only tags. The only three runs that exist all came from the 2026-12-16 push to `main`, and none of them is Release: `pages-build-deployment` succeeded, `CI` failed after 8m47s, `Pages` failed after 12s. Force-updating the thirteen existing tags fired no tag push event, so nothing started the release job. The other two failures were diagnosed on the same day: CI's Windows check, clippy, tests and site job all passed and only its `links` job failed, on the three 404s for the installer, portable zip and checksums; the Actions Pages workflow failed at `configure-pages` because Pages deploys from the `docs/` branch, so it was removed and the branch deploy keeps the site live.
 
 Chosen path: re-release `0.11.0-alpha` rather than bump the version.
 
@@ -75,7 +75,7 @@ Chosen path: re-release `0.11.0-alpha` rather than bump the version.
 3. Actions > Release > Run workflow, branch `main`, tag `v0.11.0-alpha`, dry_run unchecked.
 4. After the release succeeds, refresh the site's copy with `curl.exe -L -o docs/latest.json https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json` and commit that file.
 
-The `tag` input exists for exactly this case: GitHub's dropdown lists branches, not tags, and the workflow refuses a real release that does not run on a version tag. The release already exists, so the job uploads into it and then publishes it.
+The `tag` input exists for exactly this case: GitHub's dropdown lists branches, not tags, and the workflow refuses a real release that does not run on a version tag. No release exists yet, so the job creates one from the tag as a draft, uploads the five assets, and then publishes it as the latest normal release.
 
 Done when `releases/latest/download/Night-Downloader-Setup.exe` and `releases/latest/download/latest.json` both return 200, and the release lists the installer, the portable zip, `SHA256SUMS.txt` and `latest.json`.
 
@@ -100,6 +100,6 @@ Done when `releases/latest/download/Night-Downloader-Setup.exe` and `releases/la
 
 ## Next action
 
-Run the three release steps in Release state, then confirm both URLs answer 200 and that a copy running `0.10.2-alpha` offers `0.11.0-alpha`.
+Run the release steps in Release state, then confirm both URLs answer 200 and that a copy running `0.10.2-alpha` offers `0.11.0-alpha`.
 
 After that the only open engineering item is one manual GUI run of the update prompt paths: a visible window, a hidden window with the tray balloon, and the deferred prompt on the next show. None of the three has been exercised in a running app yet.

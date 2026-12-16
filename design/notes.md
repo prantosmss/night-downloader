@@ -862,13 +862,15 @@ toolchain. Neither the tray balloon nor the deferred prompt was exercised in a
 running window this pass, and no release has been published from the new feed
 URL yet. Both need one manual run against a real published release.
 
-**The releases behind this were empty.** The Release workflow had never run, so
+**No release has ever been published.** The Release workflow had never run, so
 no installer, portable zip, checksum file or `latest.json` was ever uploaded:
-every release page held only GitHub's generated source archives, and
-`releases/latest/download/Night-Downloader-Setup.exe` answered 404. The thirteen
-tags were force-updated for the author rewrite, which fires no tag push event,
-so nothing started the release job. The fix is a manual dispatch with the tag
-input added to the workflow, not another tag push.
+the repository holds thirteen tags and zero releases, and
+`releases/latest/download/Night-Downloader-Setup.exe` answered 404. The
+`releases.atom` feed lists tags, so it is not evidence of a release. The
+thirteen tags were force-updated for the author rewrite, which fires no tag push
+event, so nothing started the release job. The fix is a manual dispatch with the
+tag input added to the workflow, not another tag push; with no release to
+update, the job creates one from the tag, uploads the assets and publishes it.
 
 ## Verification gaps
 
