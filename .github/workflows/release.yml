@@ -9,6 +9,11 @@ on:
         description: Build and verify without publishing
         type: boolean
         default: true
+      tag:
+        description: "Release tag to build, for example v0.11.0-alpha (leave empty to use the ref this run starts from)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -27,6 +32,7 @@ jobs:
       - name: Check out the tagged commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag != '' && inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -57,11 +63,12 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           $dryRun = "${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.dry_run }}" -eq "true"
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v$version" }
+          $requested = "${{ inputs.tag }}"
+          $tag = if ($requested -ne "") { $requested } elseif ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v$version" }
 
           if (-not $dryRun) {
-            if ($env:GITHUB_REF_TYPE -ne "tag") {
-              throw "A real release must run from a version tag. Use the dry-run input to test from a branch."
+            if ($requested -eq "" -and $env:GITHUB_REF_TYPE -ne "tag") {
+              throw "A real release must run from a version tag. Set the tag input, or use the dry-run input to test from a branch."
             }
             if ($tag -ne "v$version") {
               throw "Tag '$tag' does not match the workspace version '$version'. Bump Cargo.toml, commit, and tag the new version."
