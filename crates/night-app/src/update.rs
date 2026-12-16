@@ -1,6 +1,7 @@
 //! The optional update check.
 //!
-//! The app reads the same small release file the landing page uses, accepts it
+//! The app reads a small release file: the copy published as a release asset
+//! is tried first, then the copy the landing page uses. It accepts the file
 //! only when it describes a genuinely newer version, and verifies the setup
 //! program's size and SHA-256 before anything runs. All network and file work
 //! happens on a worker thread, never on the UI thread. A failed check is
@@ -18,8 +19,13 @@ use sha2::{Digest, Sha256};
 
 use crate::platform;
 
-/// The release metadata published with the site.
-pub const LATEST_URL: &str = "https://prantosmss.github.io/night-downloader/latest.json";
+/// The release metadata, in the order it is tried: the copy uploaded with
+/// the release first (it is written at release time and never lags), then
+/// the copy published with the site.
+pub const LATEST_URLS: [&str; 2] = [
+    "https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json",
+    "https://prantosmss.github.io/night-downloader/latest.json",
+];
 
 /// The only host allowed to serve the setup program. The release file points
 /// at GitHub's stable download URL, which redirects to its asset host.
@@ -202,20 +208,29 @@ fn tls_connector() -> Result<Arc<ureq::native_tls::TlsConnector>> {
     Ok(Arc::new(tls))
 }
 
-/// Read the public release file and return a release only when it is newer
-/// than the running version. HTTPS-only plus a redirect cap keeps a bad
-/// release file from moving the request somewhere unsafe.
+/// Read the release metadata and return a release only when it is newer
+/// than the running version. Each feed is tried in turn. HTTPS-only plus a
+/// redirect cap keeps a bad release file from moving the request somewhere
+/// unsafe; the release asset redirects to GitHub's object host, so the cap
+/// has room for it.
 pub fn check(current: &str) -> Result<Option<Release>> {
     let agent = ureq::AgentBuilder::new()
         .https_only(true)
         .tls_connector(tls_connector()?)
-        .redirects(3)
+        .redirects(5)
         .timeout_connect(Duration::from_secs(8))
         .timeout_read(Duration::from_secs(12))
         .timeout(Duration::from_secs(20))
         .build();
+    first_available(&LATEST_URLS, |url| read_latest(&agent, url, current))
+}
+
+/// Fetch one feed URL and interpret it. Only a transport or parse failure
+/// reaches the caller as an error; the caller decides whether to try the
+/// next feed.
+fn read_latest(agent: &ureq::Agent, url: &str, current: &str) -> Result<Option<Release>> {
     let response = agent
-        .get(LATEST_URL)
+        .get(url)
         .call()
         .context("the update check could not reach the release page")?;
     if response.status() != 200 {
@@ -231,6 +246,24 @@ pub fn check(current: &str) -> Result<Option<Release>> {
         bail!("the update information is larger than expected");
     }
     interpret_latest(&body, current)
+}
+
+/// Try each feed in order until one answers. `Ok(None)` means the feed says
+/// the running version is already current, so the search stops there; only
+/// an error moves on to the next feed. If every feed fails, the last error
+/// is returned.
+fn first_available<F>(urls: &[&str], mut fetch: F) -> Result<Option<Release>>
+where
+    F: FnMut(&str) -> Result<Option<Release>>,
+{
+    let mut last_error = None;
+    for url in urls {
+        match fetch(url) {
+            Ok(found) => return Ok(found),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| anyhow::anyhow!("no update feed is configured")))
 }
 
 /// Pure part of the check, so the ordering and validation rules can be tested
@@ -621,6 +654,88 @@ mod tests {
         assert!(notes
             .iter()
             .all(|note| note.chars().count() <= MAX_NOTE_CHARS));
+    }
+
+    fn release(version: &str) -> Release {
+        Release {
+            version: version.to_owned(),
+            release_url: format!(
+                "https://github.com/prantosmss/night-downloader/releases/tag/v{version}"
+            ),
+            installer_url: "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe"
+                .to_owned(),
+            installer_size: 9911494,
+            installer_sha256: HASH.to_owned(),
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_release_asset_feed_is_tried_before_the_site_copy() {
+        assert_eq!(
+            LATEST_URLS[0],
+            "https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json"
+        );
+        assert_eq!(
+            LATEST_URLS[1],
+            "https://prantosmss.github.io/night-downloader/latest.json"
+        );
+        assert!(LATEST_URLS[0].starts_with("https://"));
+        assert!(LATEST_URLS[1].starts_with("https://"));
+    }
+
+    #[test]
+    fn the_first_feed_that_answers_ends_the_search() {
+        let urls = ["https://example.com/feed-a", "https://example.com/feed-b"];
+        let mut asked: Vec<String> = Vec::new();
+        let found = first_available(&urls, |url| {
+            asked.push(url.to_owned());
+            Ok(Some(release("0.9.0-alpha")))
+        })
+        .expect("the first feed should answer");
+        assert_eq!(found.expect("a release").version, "0.9.0-alpha");
+        assert_eq!(asked, [urls[0].to_owned()]);
+    }
+
+    #[test]
+    fn a_failing_feed_falls_through_to_the_next_one() {
+        let urls = ["https://example.com/feed-a", "https://example.com/feed-b"];
+        let mut asked: Vec<String> = Vec::new();
+        let found = first_available(&urls, |url| {
+            asked.push(url.to_owned());
+            if url == urls[0] {
+                anyhow::bail!("the first feed is unreachable");
+            }
+            Ok(Some(release("0.9.0-alpha")))
+        })
+        .expect("the second feed should answer");
+        assert_eq!(found.expect("a release").version, "0.9.0-alpha");
+        assert_eq!(asked, [urls[0].to_owned(), urls[1].to_owned()]);
+    }
+
+    #[test]
+    fn an_up_to_date_feed_stops_the_search() {
+        let urls = ["https://example.com/feed-a", "https://example.com/feed-b"];
+        let mut asked: Vec<String> = Vec::new();
+        let found = first_available(&urls, |url| {
+            asked.push(url.to_owned());
+            Ok(None)
+        })
+        .expect("the first feed should answer");
+        assert!(found.is_none());
+        assert_eq!(asked, [urls[0].to_owned()]);
+    }
+
+    #[test]
+    fn every_feed_failing_is_an_error() {
+        let urls = ["https://example.com/feed-a", "https://example.com/feed-b"];
+        let mut asked: Vec<String> = Vec::new();
+        let result = first_available(&urls, |url| {
+            asked.push(url.to_owned());
+            anyhow::bail!("{url} is unreachable")
+        });
+        assert!(result.is_err());
+        assert_eq!(asked, [urls[0].to_owned(), urls[1].to_owned()]);
     }
 
     fn is_installed_copy_for(folder: &Path) -> bool {

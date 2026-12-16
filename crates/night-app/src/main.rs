@@ -59,6 +59,76 @@ static BROWSER_SETUP_FAILED: AtomicBool = AtomicBool::new(false);
 /// A verified setup program waiting for the UI to close before it can run.
 type PendingInstallSlot = Arc<Mutex<Option<update::PendingInstall>>>;
 
+/// The update found by the startup check, kept on the UI thread until the
+/// user sees the prompt. A hidden window gets one tray notice; the prompt
+/// opens when the main window is next shown.
+#[derive(Default)]
+struct UpdateOffer {
+    release: Option<update::Release>,
+    handle: Option<BackendHandle>,
+    pending: Option<PendingInstallSlot>,
+    prompted: bool,
+    notified: bool,
+    dismissed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpdateStep {
+    Show,
+    Notify,
+    None,
+}
+
+impl UpdateOffer {
+    fn offer(
+        &mut self,
+        release: update::Release,
+        handle: Option<BackendHandle>,
+        pending: PendingInstallSlot,
+        window_visible: bool,
+    ) -> UpdateStep {
+        self.release = Some(release);
+        self.handle = handle;
+        self.pending = Some(pending);
+        if self.prompted || self.dismissed {
+            return UpdateStep::None;
+        }
+        if window_visible {
+            self.prompted = true;
+            UpdateStep::Show
+        } else if !self.notified {
+            self.notified = true;
+            UpdateStep::Notify
+        } else {
+            UpdateStep::None
+        }
+    }
+
+    fn take_for_prompt(
+        &mut self,
+    ) -> Option<(update::Release, Option<BackendHandle>, PendingInstallSlot)> {
+        if self.prompted || self.dismissed {
+            return None;
+        }
+        let release = self.release.clone()?;
+        let pending = self.pending.clone()?;
+        self.prompted = true;
+        Some((release, self.handle.clone(), pending))
+    }
+
+    fn dismiss(&mut self) {
+        self.dismissed = true;
+    }
+}
+
+thread_local! {
+    static UPDATE_OFFER: RefCell<UpdateOffer> = RefCell::new(UpdateOffer::default());
+}
+
+fn dismiss_update_offer() {
+    UPDATE_OFFER.with(|offer| offer.borrow_mut().dismiss());
+}
+
 fn downloads_are_running(handle: Option<&BackendHandle>) -> bool {
     handle.is_some_and(BackendHandle::has_active_downloads)
 }
@@ -99,6 +169,7 @@ fn mark_saved(ui: &AppWindow) {
 pub(crate) fn show_main_window(ui: &AppWindow) {
     if ui.window().is_visible() {
         let _ = ui.show();
+        prompt_deferred_update(ui);
         return;
     }
     let geometry = platform::prepare_main_window(ui.window());
@@ -108,6 +179,19 @@ pub(crate) fn show_main_window(ui: &AppWindow) {
     }
     platform::finish_main_window(ui.window(), geometry);
     platform::set_window_theme(ui.get_dark());
+    prompt_deferred_update(ui);
+}
+
+/// Open a pending update prompt once the main window is actually in front of
+/// the user. Called from every path that shows the window.
+fn prompt_deferred_update(ui: &AppWindow) {
+    if !ui.window().is_visible() || ui.window().is_minimized() {
+        return;
+    }
+    let ready = UPDATE_OFFER.with(|offer| offer.borrow_mut().take_for_prompt());
+    if let Some((release, handle, pending)) = ready {
+        open_update_prompt(ui, release, handle, pending);
+    }
 }
 
 /// A tray click opens a hidden window and restores a minimized one. Only a
@@ -693,12 +777,13 @@ fn main() -> Result<()> {
         }
     }
 
-    // A quiet version check after the window is up. It never blocks startup
-    // and a failed check is silent. Browser handoffs and previews stay out of
-    // the way so the small popup is the only thing a capture sees.
+    // A quiet version check after the window is up. It runs on every start,
+    // including browser handoffs, and never blocks startup; a failed check is
+    // silent. Previews stay out of the way so the small popup is the only
+    // thing a capture sees.
     let pending_install: PendingInstallSlot = Arc::new(Mutex::new(None));
     let update_check_wanted =
-        !quick_start && preview_spec.is_none() && core.borrow().view.settings.check_for_updates;
+        preview_spec.is_none() && core.borrow().view.settings.check_for_updates;
     if update_check_wanted {
         start_update_check(&ui, handle.clone(), pending_install.clone());
     }
@@ -1106,12 +1191,10 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Start the optional startup check on a worker thread. In debug builds it
-/// only runs when `NIGHT_SPIKE_UPDATE_CHECK=1`, so development never reaches
-/// the network by accident.
+/// Start the optional startup check on a worker thread. Debug builds check
+/// too; `NIGHT_NO_UPDATE_CHECK=1` opts out entirely for tests and screenshots.
 fn start_update_check(ui: &AppWindow, handle: Option<BackendHandle>, pending: PendingInstallSlot) {
-    #[cfg(debug_assertions)]
-    if std::env::var("NIGHT_SPIKE_UPDATE_CHECK").as_deref() != Ok("1") {
+    if std::env::var_os("NIGHT_NO_UPDATE_CHECK").is_some() {
         return;
     }
 
@@ -1131,36 +1214,50 @@ fn start_update_check(ui: &AppWindow, handle: Option<BackendHandle>, pending: Pe
                 return;
             }
             Err(error) => {
-                tracing::debug!(error = ?error, "the update check did not finish");
-                return;
+                tracing::debug!(error = ?error, "the update check did not finish; trying once more");
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                match update::check(&current) {
+                    Ok(Some(release)) => release,
+                    Ok(None) => {
+                        tracing::debug!("no newer version is available");
+                        return;
+                    }
+                    Err(error) => {
+                        tracing::debug!(error = ?error, "the update check did not finish");
+                        return;
+                    }
+                }
             }
         };
         info!(version = %release.version, "a newer version is available");
 
-        // Never restart the app in the middle of downloads or a cross-drive
-        // copy. Wait for them, then offer the update. A very long queue falls
-        // back to the next start.
-        let mut waited = 0_u64;
-        while handle
-            .as_ref()
-            .is_some_and(BackendHandle::has_active_downloads)
-        {
-            if waited >= 24 * 60 * 60 {
-                tracing::debug!("stopped waiting for downloads; the next start will ask again");
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_secs(15));
-            waited += 15;
-        }
-
-        let pending = pending.clone();
         let handle_for_ui = handle.clone();
+        let pending_for_ui = pending.clone();
         let result = slint::invoke_from_event_loop(move || {
-            if let Some(ui) = weak.upgrade() {
-                if downloads_are_running(handle_for_ui.as_ref()) {
-                    return;
+            let Some(ui) = weak.upgrade() else { return };
+            let visible = ui.window().is_visible() && !ui.window().is_minimized();
+            let step = UPDATE_OFFER.with(|slot| {
+                slot.borrow_mut().offer(
+                    release.clone(),
+                    handle_for_ui.clone(),
+                    pending_for_ui.clone(),
+                    visible,
+                )
+            });
+            match step {
+                UpdateStep::Show => {
+                    open_update_prompt(&ui, release, handle_for_ui, pending_for_ui);
                 }
-                open_update_prompt(&ui, release, handle_for_ui, pending);
+                UpdateStep::Notify => {
+                    let _ = platform::tray_notice_info(
+                        "Update ready",
+                        &format!(
+                            "Night Downloader {} is ready. Open the app to install it.",
+                            release.version
+                        ),
+                    );
+                }
+                UpdateStep::None => {}
             }
         });
         if result.is_err() {
@@ -1184,6 +1281,10 @@ fn open_update_prompt(
     let Some(window) = weak.upgrade() else {
         return;
     };
+    if downloads_are_running(handle.as_ref()) {
+        window.set_tone(1);
+        window.set_status("Finish or pause your downloads first.".into());
+    }
     wire_update_callbacks(&window, release, handle, pending, cancel);
 }
 
@@ -1194,9 +1295,12 @@ fn wire_update_callbacks(
     pending: PendingInstallSlot,
     cancel: Arc<AtomicBool>,
 ) {
+    window.on_dismissed(dismiss_update_offer);
+
     window.on_later({
         let pending = pending.clone();
         move || {
+            dismiss_update_offer();
             if let Ok(mut slot) = pending.lock() {
                 *slot = None;
             }
@@ -1207,6 +1311,7 @@ fn wire_update_callbacks(
     window.on_open_page({
         let release = release.clone();
         move || {
+            dismiss_update_offer();
             if let Err(error) = platform::open_url(&release.release_url) {
                 warn!(%error, "the release page could not be opened");
             }
@@ -1247,6 +1352,67 @@ fn wire_update_callbacks(
             );
         }
     });
+}
+
+#[cfg(test)]
+mod update_offer {
+    use super::*;
+
+    fn pending() -> PendingInstallSlot {
+        Arc::new(Mutex::new(None))
+    }
+
+    fn release() -> update::Release {
+        update::Release {
+            version: "0.12.0-alpha".to_owned(),
+            release_url: "https://github.com/prantosmss/night-downloader/releases/tag/v0.12.0-alpha".to_owned(),
+            installer_url: "https://github.com/prantosmss/night-downloader/releases/latest/download/Night-Downloader-Setup.exe".to_owned(),
+            installer_size: 1,
+            installer_sha256: "0".repeat(64),
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_visible_window_prompts_once() {
+        let mut offer = UpdateOffer::default();
+        assert_eq!(
+            offer.offer(release(), None, pending(), true),
+            UpdateStep::Show
+        );
+        assert_eq!(
+            offer.offer(release(), None, pending(), true),
+            UpdateStep::None
+        );
+        assert!(offer.take_for_prompt().is_none());
+    }
+
+    #[test]
+    fn a_hidden_window_notifies_once_and_prompts_when_shown() {
+        let mut offer = UpdateOffer::default();
+        assert_eq!(
+            offer.offer(release(), None, pending(), false),
+            UpdateStep::Notify
+        );
+        assert_eq!(
+            offer.offer(release(), None, pending(), false),
+            UpdateStep::None
+        );
+        let ready = offer.take_for_prompt().expect("the prompt should be ready");
+        assert_eq!(ready.0.version, "0.12.0-alpha");
+        assert!(offer.take_for_prompt().is_none());
+    }
+
+    #[test]
+    fn a_dismissed_offer_stays_quiet() {
+        let mut offer = UpdateOffer::default();
+        offer.dismiss();
+        assert_eq!(
+            offer.offer(release(), None, pending(), true),
+            UpdateStep::None
+        );
+        assert!(offer.take_for_prompt().is_none());
+    }
 }
 
 fn start_update_download(

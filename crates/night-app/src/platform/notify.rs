@@ -16,14 +16,34 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// notification-area icon removes itself after a few seconds.
 #[cfg(windows)]
 pub fn tray_notice(title: &str, message: &str) -> bool {
+    show(title, message, false)
+}
+
+/// Show an informational balloon, for news the user should see but that is
+/// not a warning: an update is ready, a download finished. Same rules as
+/// `tray_notice`.
+#[cfg(windows)]
+pub fn tray_notice_info(title: &str, message: &str) -> bool {
+    show(title, message, true)
+}
+
+/// The shared balloon body. `info` picks the icon and tone; everything else
+/// is identical for both kinds of notice.
+#[cfg(windows)]
+fn show(title: &str, message: &str, info: bool) -> bool {
     use std::mem::size_of;
     use windows_sys::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE,
-        NIM_MODIFY, NOTIFYICONDATAW,
+        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD,
+        NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{LoadIconW, IDI_WARNING};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{LoadIconW, IDI_INFORMATION, IDI_WARNING};
 
     let Some(handle) = window() else { return false };
+    let (icon, tone) = if info {
+        (IDI_INFORMATION, NIIF_INFO)
+    } else {
+        (IDI_WARNING, NIIF_WARNING)
+    };
     // SAFETY: the structure is plain data and every string is copied into a
     // fixed buffer with a terminating zero.
     unsafe {
@@ -32,11 +52,11 @@ pub fn tray_notice(title: &str, message: &str) -> bool {
         data.hWnd = handle as *mut core::ffi::c_void;
         data.uID = 1;
         data.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-        data.hIcon = LoadIconW(std::ptr::null_mut(), IDI_WARNING);
+        data.hIcon = LoadIconW(std::ptr::null_mut(), icon);
         fill(&mut data.szTip, "Night Downloader");
         fill(&mut data.szInfoTitle, title);
         fill(&mut data.szInfo, message);
-        data.dwInfoFlags = NIIF_WARNING;
+        data.dwInfoFlags = tone;
         let shown =
             Shell_NotifyIconW(NIM_MODIFY, &data) != 0 || Shell_NotifyIconW(NIM_ADD, &data) != 0;
         if !shown {
@@ -64,6 +84,11 @@ pub fn tray_notice(title: &str, message: &str) -> bool {
 
 #[cfg(not(windows))]
 pub fn tray_notice(_title: &str, _message: &str) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn tray_notice_info(_title: &str, _message: &str) -> bool {
     false
 }
 

@@ -160,6 +160,31 @@ jobs:
           node @nodeArgs
           if ($LASTEXITCODE -ne 0) { throw "latest.json could not be generated." }
 
+      - name: Publish the update feed
+        if: steps.meta.outputs.dry_run != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          Copy-Item -Path "docs\latest.json" -Destination "dist\latest.json" -Force
+          gh release upload $tag "dist\latest.json" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "The update feed could not be uploaded." }
+          $feedUrl = "https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json"
+          $feed = $null
+          for ($attempt = 0; $attempt -lt 6; $attempt++) {
+            try {
+              $feed = Invoke-RestMethod -Uri $feedUrl -Headers @{ "Cache-Control" = "no-cache" }
+              if ($feed.version -eq $version) { break }
+            } catch { }
+            Start-Sleep -Seconds 5
+          }
+          if (-not $feed -or $feed.version -ne $version) {
+            throw "The live update feed does not show $version."
+          }
+          Write-Host "Published the update feed for $version."
+
       - name: Build and check the site
         shell: pwsh
         run: |

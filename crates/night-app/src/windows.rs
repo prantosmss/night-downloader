@@ -907,7 +907,11 @@ pub fn open_update(
     window.set_tone(0);
     window.set_notes_pinned(false);
 
-    window.window().on_close_requested(|| {
+    let weak_close = window.as_weak();
+    window.window().on_close_requested(move || {
+        if let Some(window) = weak_close.upgrade() {
+            window.invoke_dismissed();
+        }
         close_update();
         slint::CloseRequestResponse::HideWindow
     });
@@ -1037,8 +1041,23 @@ pub fn preview_add(dark: bool, motion: bool) -> Option<AddWindow> {
             count: 0,
         },
         CategoryRow {
+            name: "Images".into(),
+            folder: "C:\\Users\\You\\Downloads\\Night Downloader\\Images".into(),
+            count: 0,
+        },
+        CategoryRow {
+            name: "Compressed".into(),
+            folder: "C:\\Users\\You\\Downloads\\Night Downloader\\Compressed".into(),
+            count: 0,
+        },
+        CategoryRow {
             name: "Programs".into(),
             folder: "C:\\Users\\You\\Downloads\\Night Downloader\\Programs".into(),
+            count: 0,
+        },
+        CategoryRow {
+            name: "Games".into(),
+            folder: "C:\\Users\\You\\Downloads\\Night Downloader\\Games".into(),
             count: 0,
         },
         CategoryRow {

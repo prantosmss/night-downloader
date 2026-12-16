@@ -29,7 +29,7 @@ mod job;
 pub use job::JobObject;
 
 mod notify;
-pub use notify::tray_notice;
+pub use notify::{tray_notice, tray_notice_info};
 
 mod process;
 pub(crate) use process::unique_target;
