@@ -775,6 +775,26 @@ Popup status pass (0.2.0-alpha):
   until the Pages source changes. Not verified: the workflow dry run and the
   repository description. The local installer build is checked separately.
 
+**Pages deploys from the branch, not from Actions.** The live site is published
+by GitHub's own "pages build and deployment" workflow, which serves `docs/`
+directly on every push to `main`. The Actions-based Pages workflow answered
+"Get Pages site failed" at `actions/configure-pages`, because the repository's
+Pages source is a branch and not GitHub Actions, so that workflow could never
+succeed and was removed. The checks it ran still run in `ci.yml`'s `site` job,
+and the release workflow builds and checks the site before it publishes.
+
+**The site's release copy is refreshed by hand.** `docs/latest.json` is generated
+inside the release run and attached to the release, but a branch deploy serves
+the committed copy, so the landing page keeps the previous version until that
+file is refreshed. After a release:
+
+```powershell
+curl.exe -L -o docs/latest.json https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json
+```
+
+then commit that one file. The workflow deliberately does not commit it: every
+commit belongs to the owner's identity, not a bot's.
+
 ## Categories and the startup update check (0.11.0-alpha)
 
 **Categories.** The built-in list is now eight, in this order: Documents, Music,

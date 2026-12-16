@@ -60,19 +60,20 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 | Simplified 16 px tray mark | Sadik / design | Open; the three-bar mark is too thin at that size |
 | Regenerate the public screenshots for eight categories, or defer to the release pass | Sadik | Question asked 2026-12-15, not yet answered |
 | Re-release `0.11.0-alpha` so its release carries real files | Sadik | Decided 2026-12-16; needs the two pushes and the manual run in Release state |
-| The first CI and Pages runs failed on 2026-12-16 | Code | Logs not read yet; the site deploy did not complete |
+| Refresh the site's release copy after each release | Sadik | Manual by design; the command is in Release state |
 | One manual GUI run of the update path against a published release | Code | Blocked until a release newer than the running build exists |
 | Stray untracked `crates/nh-app/` (a `resources` folder only, not a workspace member) | Sadik | Left untouched on purpose; decide whether to delete or adopt |
 
 ## Release state (2026-12-16)
 
-The Release workflow had never run: zero runs in the repository's history, and the Actions tab reported "This workflow has no runs yet". That is why every release is empty. The only three runs that exist all came from the 2026-12-16 push to `main`, and none of them is Release: `pages-build-deployment` succeeded, `CI` failed after 8m47s, `Pages` failed after 12s. Force-updating the thirteen existing tags fired no tag push event, so nothing started the release job.
+The Release workflow had never run: zero runs in the repository's history, and the Actions tab reported "This workflow has no runs yet". That is why every release is empty. The only three runs that exist all came from the 2026-12-16 push to `main`, and none of them is Release: `pages-build-deployment` succeeded, `CI` failed after 8m47s, `Pages` failed after 12s. Force-updating the thirteen existing tags fired no tag push event, so nothing started the release job. The other two failures were diagnosed on the same day: CI's Windows check, clippy, tests and site job all passed and only its `links` job failed, on the three 404s for the installer, portable zip and checksums; the Actions Pages workflow failed at `configure-pages` because Pages deploys from the `docs/` branch, so it was removed and the branch deploy keeps the site live.
 
 Chosen path: re-release `0.11.0-alpha` rather than bump the version.
 
 1. `git push origin main`
 2. `git push --force origin v0.11.0-alpha`
 3. Actions > Release > Run workflow, branch `main`, tag `v0.11.0-alpha`, dry_run unchecked.
+4. After the release succeeds, refresh the site's copy with `curl.exe -L -o docs/latest.json https://github.com/prantosmss/night-downloader/releases/latest/download/latest.json` and commit that file.
 
 The `tag` input exists for exactly this case: GitHub's dropdown lists branches, not tags, and the workflow refuses a real release that does not run on a version tag. The release already exists, so the job uploads into it and then publishes it.
 
