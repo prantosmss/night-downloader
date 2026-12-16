@@ -168,10 +168,11 @@ export component AddWindow inherits Window {
             VerticalLayout {
                 spacing: Theme.space-1;
                 SectionLabel { text: "Category"; height: 18px; }
-                HorizontalLayout {
+                GridLayout {
                     spacing: Theme.space-2;
-                    alignment: start;
-                    for category in root.categories : Chip {
+                    for category[i] in root.categories : Chip {
+                        row: i / 4;
+                        col: Math.mod(i, 4);
                         label: category.name;
                         selected: root.category == category.name;
                         centered: true;

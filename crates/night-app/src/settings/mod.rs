@@ -11,6 +11,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+mod categories;
+pub use categories::CATEGORY_NAMES;
+
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum OptionKind {
@@ -218,8 +221,6 @@ impl Default for Settings {
     }
 }
 
-pub const CATEGORY_NAMES: [&str; 5] = ["Documents", "Music", "Video", "Programs", "Other"];
-
 pub fn default_categories(base: &Path) -> Vec<Category> {
     CATEGORY_NAMES
         .iter()
@@ -312,6 +313,14 @@ impl Settings {
                 true
             }
         });
+        // Canonical order first; custom categories keep their relative order
+        // after the built-ins (a stable sort keeps ties in place).
+        self.categories.sort_by_key(|category| {
+            CATEGORY_NAMES
+                .iter()
+                .position(|name| *name == category.name)
+                .unwrap_or(CATEGORY_NAMES.len())
+        });
 
         // The unsafe switch must gate the whole-file reservation even when an
         // old or hand-edited settings file disagrees.
@@ -382,21 +391,10 @@ impl Settings {
             .unwrap_or_else(crate::platform::default_download_dir)
     }
 
-    /// Pick a category from the file extension.
+    /// Pick a category from the file extension. A category the user removed
+    /// falls back to Other rather than a folder that no longer exists.
     pub fn category_for_filename(&self, filename: &str) -> &str {
-        let extension = Path::new(filename)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let found = match extension.as_str() {
-            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "rtf" | "epub"
-            | "csv" | "odt" => "Documents",
-            "mp3" | "flac" | "wav" | "m4a" | "ogg" | "opus" | "aac" | "wma" => "Music",
-            "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "wmv" | "flv" => "Video",
-            "exe" | "msi" | "zip" | "7z" | "rar" | "iso" | "tar" | "gz" => "Programs",
-            _ => "Other",
-        };
+        let found = categories::detect(filename);
         if self.category(found).is_some() {
             found
         } else {
@@ -703,7 +701,85 @@ mod tests {
         assert_eq!(settings.category_for_filename("song.flac"), "Music");
         assert_eq!(settings.category_for_filename("app.exe"), "Programs");
         assert_eq!(settings.category_for_filename("note.pdf"), "Documents");
+        assert_eq!(settings.category_for_filename("photo.jpg"), "Images");
+        assert_eq!(settings.category_for_filename("archive.7z"), "Compressed");
+        assert_eq!(settings.category_for_filename("pokemon.gba"), "Games");
         assert_eq!(settings.category_for_filename("blob.xyz"), "Other");
+    }
+
+    #[test]
+    fn default_categories_are_the_eight_built_ins_in_order() {
+        let categories = default_categories(Path::new("D:\\Stuff"));
+        let names: Vec<&str> = categories.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, CATEGORY_NAMES.to_vec());
+        // Other stays in the base folder; the rest get their own folder.
+        assert_eq!(
+            categories[0].folder,
+            Path::new("D:\\Stuff").join("Documents")
+        );
+        assert_eq!(categories[7].folder, PathBuf::from("D:\\Stuff"));
+    }
+
+    #[test]
+    fn normalize_migrates_old_categories_to_the_eight_built_ins() {
+        let schema = schema();
+        let old_five = ["Documents", "Music", "Video", "Programs", "Other"];
+        let mut settings = Settings {
+            categories: old_five
+                .iter()
+                .map(|name| Category {
+                    name: (*name).to_owned(),
+                    folder: if *name == "Other" {
+                        PathBuf::from("D:\\Stuff")
+                    } else if *name == "Documents" {
+                        PathBuf::from("E:\\Docs")
+                    } else {
+                        PathBuf::from("D:\\Stuff").join(name)
+                    },
+                })
+                .collect(),
+            ..Settings::default()
+        };
+        settings.normalize(&schema);
+
+        let names: Vec<&str> = settings
+            .categories
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(names, CATEGORY_NAMES.to_vec());
+        assert_eq!(names.last(), Some(&"Other"));
+        assert_eq!(
+            settings.category("Documents").map(|c| c.folder.clone()),
+            Some(PathBuf::from("E:\\Docs"))
+        );
+        assert_eq!(
+            settings.category("Other").map(|c| c.folder.clone()),
+            Some(PathBuf::from("D:\\Stuff"))
+        );
+        let base = crate::platform::default_download_dir();
+        assert_eq!(
+            settings.category("Images").map(|c| c.folder.clone()),
+            Some(base.join("Images"))
+        );
+        assert_eq!(
+            settings.category("Compressed").map(|c| c.folder.clone()),
+            Some(base.join("Compressed"))
+        );
+        assert_eq!(
+            settings.category("Games").map(|c| c.folder.clone()),
+            Some(base.join("Games"))
+        );
+    }
+
+    #[test]
+    fn a_removed_category_falls_back_to_other() {
+        let mut settings = Settings::default();
+        settings
+            .categories
+            .retain(|category| category.name == "Documents" || category.name == "Other");
+        assert_eq!(settings.category_for_filename("film.mkv"), "Other");
+        assert_eq!(settings.category_for_filename("note.pdf"), "Documents");
     }
 
     #[test]

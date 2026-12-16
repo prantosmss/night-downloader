@@ -7,11 +7,14 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{CategoryRow, DownloadRow};
 
-const CATEGORIES: [(&str, &str, &str); 5] = [
+const CATEGORIES: [(&str, &str, &str); 8] = [
     ("Documents", "doc", "Documents"),
     ("Music", "music", "Music"),
     ("Video", "video", "Video"),
+    ("Images", "image", "Images"),
+    ("Compressed", "archive", "Compressed"),
     ("Programs", "app", "Programs"),
+    ("Games", "game", "Games"),
     ("Other", "file", "Other"),
 ];
 

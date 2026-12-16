@@ -337,7 +337,10 @@ pub fn category_icon(category: &str) -> &'static str {
         "Documents" => "doc",
         "Music" => "music",
         "Video" => "video",
+        "Images" => "image",
+        "Compressed" => "archive",
         "Programs" => "app",
+        "Games" => "game",
         _ => "file",
     }
 }
@@ -613,7 +616,10 @@ mod tests {
         assert_eq!(category_icon("Documents"), "doc");
         assert_eq!(category_icon("Music"), "music");
         assert_eq!(category_icon("Video"), "video");
+        assert_eq!(category_icon("Images"), "image");
+        assert_eq!(category_icon("Compressed"), "archive");
         assert_eq!(category_icon("Programs"), "app");
+        assert_eq!(category_icon("Games"), "game");
         assert_eq!(category_icon("Other"), "file");
     }
 
