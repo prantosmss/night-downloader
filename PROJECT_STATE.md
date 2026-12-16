@@ -5,7 +5,7 @@ The canonical session handoff for this repository. Read it first. It records wha
 **Last updated:** 2026-12-16
 **Workspace version:** `0.11.0-alpha` (`Cargo.toml`)
 **Last published release:** `0.10.2-alpha` (`docs/latest.json`, tag `v0.10.2-alpha`, 2026-12-06)
-**Working tree:** uncommitted. Last commit is `868e4db Bump the alpha to 0.11.0-alpha`.
+**Working tree:** clean except the untracked `crates/nh-app/` stray folder. Last commit is `ff008c0 ci: accept a tag input so a release can be re-run from main`.
 
 ## What this is
 
@@ -46,7 +46,7 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 ## Not verified
 
 - The tray balloon and the deferred prompt were never exercised in a running window. Only the state machine is tested; no GUI was launched this pass.
-- No release has been published from the new feed URL, so the release-asset feed has not answered a real request yet.
+- No release asset exists at all: every release from `v0.4.0-alpha` up is an empty shell holding only GitHub's generated source archives, and `releases/latest/download/Night-Downloader-Setup.exe` returns 404. The release-asset feed has therefore never answered a real request.
 - The committed screenshots predate the eight categories: `docs/screenshots/02-add-link-*.png` still shows five chips.
 - FAT32, exFAT and SMB free-space behaviour, and post-reboot cold start, remain untested (`design/notes.md`).
 - Chrome and Edge branded builds no longer load an unpacked add-on from the command line; the store path is unverified.
@@ -59,9 +59,24 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 | Slint licence choice (GPLv3, royalty-free desktop, or commercial) before the first public release | Sadik | Open since before 0.11.0; `AGENTS.md` section 9 |
 | Simplified 16 px tray mark | Sadik / design | Open; the three-bar mark is too thin at that size |
 | Regenerate the public screenshots for eight categories, or defer to the release pass | Sadik | Question asked 2026-12-15, not yet answered |
-| Publish `0.11.0-alpha` | Sadik | Not requested; nothing is published without explicit approval |
+| Re-release `0.11.0-alpha` so its release carries real files | Sadik | Decided 2026-12-16; needs the two pushes and the manual run in Release state |
+| The first CI and Pages runs failed on 2026-12-16 | Code | Logs not read yet; the site deploy did not complete |
 | One manual GUI run of the update path against a published release | Code | Blocked until a release newer than the running build exists |
 | Stray untracked `crates/nh-app/` (a `resources` folder only, not a workspace member) | Sadik | Left untouched on purpose; decide whether to delete or adopt |
+
+## Release state (2026-12-16)
+
+The Release workflow had never run: zero runs in the repository's history, and the Actions tab reported "This workflow has no runs yet". That is why every release is empty. The only three runs that exist all came from the 2026-12-16 push to `main`, and none of them is Release: `pages-build-deployment` succeeded, `CI` failed after 8m47s, `Pages` failed after 12s. Force-updating the thirteen existing tags fired no tag push event, so nothing started the release job.
+
+Chosen path: re-release `0.11.0-alpha` rather than bump the version.
+
+1. `git push origin main`
+2. `git push --force origin v0.11.0-alpha`
+3. Actions > Release > Run workflow, branch `main`, tag `v0.11.0-alpha`, dry_run unchecked.
+
+The `tag` input exists for exactly this case: GitHub's dropdown lists branches, not tags, and the workflow refuses a real release that does not run on a version tag. The release already exists, so the job uploads into it and then publishes it.
+
+Done when `releases/latest/download/Night-Downloader-Setup.exe` and `releases/latest/download/latest.json` both return 200, and the release lists the installer, the portable zip, `SHA256SUMS.txt` and `latest.json`.
 
 ## Decisions locked
 
@@ -84,4 +99,6 @@ All of the following ran on 2026-12-15 with `RUSTUP_HOME` and `CARGO_HOME` point
 
 ## Next action
 
-Answer the open screenshot question: either regenerate the six shots with `tools/screenshots.ps1` so the repository matches the eight categories, or record the deferral and carry it into the release pass. Everything else for 0.11.0-alpha is written and green; nothing else blocks a commit.
+Run the three release steps in Release state, then confirm both URLs answer 200 and that a copy running `0.10.2-alpha` offers `0.11.0-alpha`.
+
+After that the only open engineering item is one manual GUI run of the update prompt paths: a visible window, a hidden window with the tray balloon, and the deferred prompt on the next show. None of the three has been exercised in a running app yet.
